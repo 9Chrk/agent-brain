@@ -1,0 +1,22 @@
+# Contexte Projet : {{NOM_DU_PROJET}}
+
+## Stack & Commandes exactes
+- **Langage / Runtime** : {{LANGAGE_ET_VERSION}}
+- **Installation** : `{{CMD_INSTALL}}`
+- **Tests** : `{{CMD_TEST}}` (toujours lancer le fichier ciblé en priorité)
+- **Lint / Build / Typecheck** : `{{CMD_CHECK}}`
+
+## Architecture & Dossiers clés
+- {{DOSSIER_1}} : {{ROLE_1}}
+- {{DOSSIER_2}} : {{ROLE_2}}
+
+## Conventions strictes du projet
+- **Qualité & Typage** : {{REGLES_TYPAGE_OU_LINT}}
+- **Base de données / Données** : toute modification de schéma inclut ses contraintes d'intégrité (`NOT NULL`, clés étrangères, index) et un rollback.
+- **Sécurité & Auth** : ne jamais logger de tokens, cookies, clés API ou headers `Authorization`.
+
+## Définition de "Terminé"
+Une tâche n'est validée que lorsque :
+1. `{{CMD_CHECK}}` passe sans erreur.
+2. Les tests associés à la modification passent.
+3. Les fichiers de suivi (`task_plan.md`, `progress.md`, `findings.md`) sont à jour ou supprimés s'ils sont obsolètes.
