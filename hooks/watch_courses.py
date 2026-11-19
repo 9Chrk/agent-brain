@@ -17,8 +17,48 @@ STATE_FILE = os.path.join(HOME, ".agents", "hooks", ".courses_state.json")
 GARDENER = os.path.join(HOME, ".agents", "hooks", "auto_obsidian.py")
 
 
+MAX_BODY = 300000  # caractères conservés par fiche (au-delà : avertissement + lien vers l'original)
+
+
 def slugify(text):
     return re.sub(r"[^a-zA-Z0-9À-ÿ_-]+", "-", text.strip()).strip("-") or "note"
+
+
+def write_if_changed(path, content):
+    """N'écrit que si le contenu change (évite les commits de sauvegarde inutiles)."""
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            if f.read() == content:
+                return False
+    except OSError:
+        pass
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(content)
+    return True
+
+
+def rewrite_internal_links(body, src_dir):
+    """Les notes .md sont renommées par slugify : on réécrit leurs [[liens]] internes en conséquence.
+
+    Les noms sur disque peuvent être en Unicode décomposé (NFD) alors que le texte des liens est
+    composé (NFC) : on part du vrai nom de fichier voisin pour produire exactement le même slug.
+    """
+    import unicodedata
+    siblings = {}
+    for r, _, files in os.walk(src_dir):
+        for f in files:
+            stem = os.path.splitext(f)[0]
+            siblings[unicodedata.normalize("NFC", stem).lower()] = stem
+
+    def repl(m):
+        target, anchor, alias = m.group(1), m.group(2) or "", m.group(3)
+        if "/" in target or target.startswith("00-Index"):
+            return m.group(0)
+        label = alias if alias is not None else target
+        real = siblings.get(unicodedata.normalize("NFC", target.strip()).lower(),
+                            unicodedata.normalize("NFD", target.strip()))
+        return f"[[{slugify(real)}{anchor}|{label}]]"
+    return re.sub(r"\[\[([^\]|#]+?)(#[^\]|]*)?(?:\|([^\]]*))?\]\]", repl, body)
 
 
 def parse_course_folder(theme, folder_name):
@@ -108,7 +148,7 @@ if let data = try? Data(contentsOf: URL(fileURLWithPath: manifestPath)),
         let url = URL(fileURLWithPath: path)
         if let doc = PDFDocument(url: url) {
             var out = ""
-            let maxPages = min(doc.pageCount, 120)
+            let maxPages = min(doc.pageCount, 400)
             for i in 0..<maxPages {
                 if let page = doc.page(at: i), let txt = page.string {
                     out += "\\n--- Page \\(i + 1) ---\\n" + txt
@@ -227,8 +267,7 @@ def rebuild_hierarchy_mocs():
                 if not has_docs:
                     c_lines.append("- *Dossier synchronisé (en attente de téléchargement local iCloud).*")
 
-                with open(course_moc_path, "w", encoding="utf-8") as cf:
-                    cf.write("\n".join(c_lines) + "\n")
+                write_if_changed(course_moc_path, "\n".join(c_lines) + "\n")
 
                 course_links.append(f"- [[{course_moc_rel}|{moc_name}]]")
 
@@ -242,8 +281,7 @@ def rebuild_hierarchy_mocs():
                 "## Cours de la thématique",
                 *course_links,
             ]
-            with open(os.path.join(ULB_VAULT, theme_moc_rel + ".md"), "w", encoding="utf-8") as tf:
-                tf.write("\n".join(t_lines) + "\n")
+            write_if_changed(os.path.join(ULB_VAULT, theme_moc_rel + ".md"), "\n".join(t_lines) + "\n")
 
         y_lines = [
             "---",
@@ -255,8 +293,7 @@ def rebuild_hierarchy_mocs():
             "## Thématiques",
             *theme_links,
         ]
-        with open(os.path.join(ULB_VAULT, year_moc_rel + ".md"), "w", encoding="utf-8") as yf:
-            yf.write("\n".join(y_lines) + "\n")
+        write_if_changed(os.path.join(ULB_VAULT, year_moc_rel + ".md"), "\n".join(y_lines) + "\n")
 
     mem_lines = [
         "---",
@@ -269,8 +306,7 @@ def rebuild_hierarchy_mocs():
         "## Années d'études",
         *year_links,
     ]
-    with open(os.path.join(INDEX_DIR, "MEMORY.md"), "w", encoding="utf-8") as mf:
-        mf.write("\n".join(mem_lines) + "\n")
+    write_if_changed(os.path.join(INDEX_DIR, "MEMORY.md"), "\n".join(mem_lines) + "\n")
 
 
 def sync_courses():
@@ -338,9 +374,20 @@ def sync_courses():
         else:
             with open(src_path, "r", encoding="utf-8", errors="ignore") as f:
                 body = f.read().strip()
+            # Retirer l'en-tête YAML d'origine (sinon double frontmatter)
+            body = re.sub(r"\A---\n[\s\S]*?\n---\n?", "", body).strip()
+            if ext == ".md":
+                body = rewrite_internal_links(body, os.path.dirname(root) if os.path.basename(root) else root)
 
         if not body:
             continue
+
+        # Deux sources de même nom (cours.pdf + cours.md) → ne pas s'écraser
+        if ext != ".md" and any(os.path.exists(os.path.join(root, stem + e)) for e in (".md", ".txt", ".pdf") if e != ext):
+            dest_md = os.path.join(dest_folder, f"{clean_stem}-{ext[1:]}.md")
+
+        truncated = len(body) > MAX_BODY
+        body = body[:MAX_BODY] + ("\n\n> [!warning] Texte tronqué — ouvrir le fichier original pour la suite." if truncated else "")
 
         file_uri = "file://" + urllib.parse.quote(src_path)
         now = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
@@ -358,11 +405,17 @@ def sync_courses():
             f"> [!info] Fiche support · {year} / {theme}\n"
             f"> **Cours :** {course_moc_link} · [[00-Index/MEMORY|Accueil ULB]]\n"
             f"> **Fichier original :** [Ouvrir `{fname}`]({file_uri})\n\n"
-            f"{body[:45000]}\n"
+            f"{body}\n"
         )
 
-        with open(dest_md, "w", encoding="utf-8") as f:
-            f.write(md_content)
+        # Fiche retravaillée à la main / par un agent (kb_lock: true) : ne jamais l'écraser
+        try:
+            with open(dest_md, "r", encoding="utf-8") as f:
+                locked = re.search(r"^kb_lock:\s*true\s*$", f.read(2000), re.M) is not None
+        except OSError:
+            locked = False
+        if not locked:
+            write_if_changed(dest_md, md_content)
 
         state[key] = mtime
         converted += 1
@@ -372,8 +425,7 @@ def sync_courses():
         save_state(state)
 
     print(f"Mise en page terminée : {converted} fiche(s) formatée(s).")
-    if os.path.exists(GARDENER):
-        subprocess.run(["python3", GARDENER, "garden"], check=False)
+    # Le jardinage (liens, qualité, couleurs) est fait par `kb garden` toutes les heures (launchd).
 
 
 if __name__ == "__main__":

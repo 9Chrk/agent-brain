@@ -48,3 +48,8 @@
   - Note rapide / idée en vrac -> dépose dans `00-Inbox/`.
 - **Confidentialité absolue** : n'écris **jamais** de tokens OAuth, mots de passe, clés API, cookies de session ou données bancaires dans `personal-vault`.
 - **Confirmation discrète** : ajoute simplement une petite mention entre crochets en fin de réponse uniquement lorsqu'une note a été enregistrée (ex. `[PersonalVault mis à jour]`).
+
+## 10. Pipeline automatique `kb` (hooks Obsidian)
+- La capture est **automatique** : les hooks Stop / PreCompact / SessionEnd extraient les faits durables et les récaps de session vers les coffres (`~/.agents/kb/`, doc : `~/.agents/kb/README.md`). Pas besoin de demander à l'utilisateur s'il faut « ajouter au coffre ».
+- Les §8 et §9 restent valables pour les décisions importantes, mais n'écris jamais dans `00-Index/AUTO-INDEX.md`, `00-Index/QUALITE.md` ni les MOC de ULBVault (générés).
+- Nouveau dossier, couleur de graphe ou règle de routage → modifier `~/.agents/kb/config.json`, jamais le code. Diagnostic : `~/.agents/bin/kb status`.

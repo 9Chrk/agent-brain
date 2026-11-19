@@ -3,3 +3,5 @@ __pycache__/
 *.pyc
 hooks/.courses_state.json
 logs/
+kb/state/
+logs/

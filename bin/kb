@@ -1,0 +1,3 @@
+#!/bin/bash
+# Wrapper CLI : kb garden | ingest | status | lint | graph | queue | import-chatgpt <zip> [--distill] | capture-now <transcript>
+cd "$HOME/.agents" && exec /usr/bin/python3 -m kb "$@"

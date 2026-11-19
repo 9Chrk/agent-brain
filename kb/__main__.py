@@ -1,0 +1,102 @@
+"""CLI du pipeline de connaissances.  Usage : python3 -m kb <commande>  (depuis ~/.agents)
+
+  garden                 liens + index + couleurs + rapport qualité + file d'attente + inbox (toutes les heures)
+  lint [--fix]           rapport qualité (--fix : complète les en-têtes manquants) (00-Index/QUALITE.md de chaque coffre)
+  graph                  couleurs du graphe seules
+  ingest                 traite le dossier de dépôt ~/Inbox-Obsidian
+  queue                  rejoue les tâches LLM en attente
+  import-chatgpt <zip|json> [--distill]
+  capture-hook <Event>   (appelé par les hooks Claude Code, lit le payload sur stdin)
+  capture-worker <Event> <transcript> <session> <cwd>
+  capture-now <transcript> [cwd] [--recap]   capture manuelle d'une session
+  status                 état : LLM, file d'attente, derniers journaux
+"""
+from __future__ import annotations
+
+import os
+import sys
+
+from . import capture, graph, ingest, linker, lint, llm
+from . import vaultlib as V
+
+
+def drain_queue() -> int:
+    return llm.drain({"capture": capture.run_job, "distill": ingest.run_distill_job})
+
+
+def garden() -> None:
+    cfg = V.config()
+    report = []
+    with V.vault_lock(timeout_s=300):
+        for name, vcfg in cfg["vaults"].items():
+            if not os.path.isdir(V.vault_path(name)):
+                continue
+            if vcfg.get("gardened"):
+                n = linker.link_vault(name)
+                linker.auto_index(name)
+                report.append(f"{name}: {n} note(s) liée(s)")
+            graph.apply(name)
+            report.append(f"{name}: {lint.write_report(name)} point(s) qualité")
+    done = drain_queue()
+    if done:
+        report.append(f"file d'attente : {done} tâche(s) rejouée(s)")
+    report += ingest.run()
+    for r in report:
+        V.log("garden", r)
+    print("\n".join(report))
+
+
+def status() -> None:
+    print("LLM (claude -p) :", llm.status())
+    pend = llm.pending()
+    print(f"File d'attente : {len(pend)} tâche(s)")
+    for p in pend[:5]:
+        print("  -", os.path.basename(p))
+    print("Dépôt :", os.path.expanduser(V.config()["routing"]["inbox_dir"]))
+    logf = os.path.join(V.LOG_DIR, "kb.log")
+    if os.path.exists(logf):
+        print("--- derniers journaux ---")
+        print("".join(open(logf, encoding="utf-8").readlines()[-15:]))
+
+
+def main(argv: list) -> int:
+    if not argv:
+        print(__doc__)
+        return 0
+    cmd, args = argv[0], argv[1:]
+    if cmd == "garden":
+        garden()
+    elif cmd == "lint":
+        for n in V.vault_names():
+            if "--fix" in args:
+                with V.vault_lock():
+                    print(n, "en-têtes complétés :", lint.fix_schema(n))
+            print(n, lint.write_report(n))
+    elif cmd == "graph":
+        for n in V.vault_names():
+            print(n, "modifié" if graph.apply(n) else "inchangé")
+    elif cmd == "ingest":
+        print("\n".join(ingest.run()) or "Dépôt vide.")
+    elif cmd == "queue":
+        print(f"{drain_queue()} tâche(s) rejouée(s), {len(llm.pending())} restante(s)")
+    elif cmd == "import-chatgpt":
+        from .importers import chatgpt
+        print(chatgpt.import_export(os.path.expanduser(args[0]), distill_new="--distill" in args))
+    elif cmd == "capture-hook":
+        return capture.hook_entry(args[0] if args else "Stop")
+    elif cmd == "capture-worker":
+        return capture.worker_entry(*args[:4])
+    elif cmd == "capture-now":
+        cwd = args[1] if len(args) > 1 and not args[1].startswith("--") else os.getcwd()
+        sid = os.path.splitext(os.path.basename(args[0]))[0]
+        print(capture.process("Manual", args[0], sid, cwd, force_recap="--recap" in args))
+    elif cmd == "status":
+        status()
+    else:
+        print(__doc__)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

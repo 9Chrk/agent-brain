@@ -1,85 +1,54 @@
 #!/usr/bin/env bash
-set -euo pipefail
+# Hooks de cycle de vie Claude Code (et compatibles Codex).
+#   PreToolUse   → guard.py (bloque secrets / commandes destructives)
+#   SessionStart → contexte : fichiers de suivi du projet + index mémoire + état du pipeline kb
+#   Stop / PreCompact / SessionEnd → capture automatique vers Obsidian (worker détaché, retour immédiat)
+set -uo pipefail
 
 EVENT="${1:-SessionStart}"
+AGENTS="$HOME/.agents"
 VAULT_INDEX="$HOME/Obsidian/AgentMemory/00-Index/MEMORY.md"
+PY=/usr/bin/python3
+mkdir -p "$AGENTS/logs"
+
+# Le claude headless lancé par la capture ne doit jamais redéclencher la capture
+if [ -n "${KB_CAPTURE_CHILD:-}" ]; then
+  [ "$EVENT" = "PreToolUse" ] && exec "$PY" "$AGENTS/hooks/guard.py"
+  exit 0
+fi
 
 case "$EVENT" in
   PreToolUse)
-    PAYLOAD=""
-    if [ ! -t 0 ]; then
-      PAYLOAD=$(cat || true)
-    fi
-    if [ -n "$PAYLOAD" ]; then
-      python3 - "$PAYLOAD" << 'INNER_PY'
-import json, re, sys
-
-raw = sys.argv[1]
-try:
-    data = json.loads(raw)
-except Exception:
-    sys.exit(0)
-
-tool_name = str(data.get("tool_name", ""))
-tool_input = json.dumps(data.get("tool_input", {}), ensure_ascii=False)
-
-secret_patterns = [
-    r'(^|[/\"'\s])\.env(\.[a-zA-Z0-9_-]+)?($|[/\"'\s])',
-    r'(id_rsa|id_ed25519|\.pem|\.p12|\.key|credentials\.json|secrets\.json)',
-]
-
-destructive_patterns = [
-    r'rm\s+(-[a-zA-Z]*r[a-zA-Z]*f|-[a-zA-Z]*f[a-zA-Z]*r)\s+(/|~|\$HOME|\.\.)',
-    r'git\s+push\s+.*(--force|-f)',
-    r'git\s+reset\s+--hard',
-    r'DROP\s+(TABLE|DATABASE)',
-]
-
-for pat in secret_patterns:
-    if re.search(pat, tool_input, re.IGNORECASE):
-        sys.stderr.write(f"[BLOQUÉ par PreToolUse] Accès interdit à un fichier sensible ({tool_name}).
-")
-        sys.exit(2)
-
-for pat in destructive_patterns:
-    if re.search(pat, tool_input, re.IGNORECASE):
-        sys.stderr.write(f"[BLOQUÉ par PreToolUse] Commande destructive bloquée ({tool_name}).
-")
-        sys.exit(2)
-
-sys.exit(0)
-INNER_PY
-    fi
+    exec "$PY" "$AGENTS/hooks/guard.py"
     ;;
 
   SessionStart)
+    cat >/dev/null 2>&1 || true   # payload non utilisé
     echo "=== CONTEXTE AUTOMATIQUE (HOOK SessionStart) ==="
-    if [ -f "task_plan.md" ] || [ -f "progress.md" ]; then
-      echo "[Projet] Fichiers de suivi detectes dans $(pwd) :"
+    if [ -f "task_plan.md" ] || [ -f "progress.md" ] || [ -f "findings.md" ]; then
+      echo "[Projet] Fichiers de suivi détectés dans $(pwd) :"
       [ -f "task_plan.md" ] && echo "--- task_plan.md ---" && head -n 30 task_plan.md
+      [ -f "findings.md" ] && echo "--- findings.md ---" && head -n 20 findings.md
       [ -f "progress.md" ] && echo "--- progress.md ---" && tail -n 25 progress.md
     fi
     if [ -f "$VAULT_INDEX" ]; then
-      echo "--- Memoire Obsidian (00-Index/MEMORY.md) ---"
-      head -n 40 "$VAULT_INDEX"
+      echo "--- Mémoire Obsidian (00-Index/MEMORY.md) ---"
+      head -n 45 "$VAULT_INDEX"
     fi
+    PENDING=$(ls "$AGENTS/kb/state/queue/"*.json 2>/dev/null | wc -l | tr -d ' ')
+    if [ "${PENDING:-0}" -gt 0 ]; then
+      echo "--- Pipeline kb : $PENDING capture(s) en attente (LLM headless indisponible). Diagnostic : ~/.agents/bin/kb status ---"
+    fi
+    echo "(La capture vers Obsidian est automatique via hooks ; continue néanmoins à noter les décisions importantes.)"
     ;;
 
-  PreCompact)
-    echo "=== ALERTE COMPACTION (HOOK PreCompact) ==="
-    echo "Le contexte va etre compresse. Sauvegarde l'etat dans progress.md / findings.md et dans Obsidian si une decision majeure a ete prise."
-    ;;
-
-  Stop)
-    nohup python3 "$HOME/.agents/hooks/auto_obsidian.py" session "$(pwd)" >/dev/null 2>&1 &
-    if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-      DIRTY=$(git status --porcelain 2>/dev/null | head -n 10 || true)
-      if [ -n "$DIRTY" ]; then
-        echo "=== VERIFICATION FIN DE TACHE (HOOK Stop)
-    nohup python3 "$HOME/.agents/hooks/auto_obsidian.py" session "$(pwd)" >/dev/null 2>&1 & ==="
-        echo "$DIRTY"
-        echo "Rappel : verifie les tests cibles et mets a jour progress.md / Obsidian si necessaire."
-      fi
+  Stop|PreCompact|SessionEnd)
+    # Lit le payload (transcript_path, session_id, cwd) et lance le worker en arrière-plan.
+    cd "$AGENTS" && "$PY" -m kb capture-hook "$EVENT" 2>>"$AGENTS/logs/hooks-errors.log" || true
+    if [ "$EVENT" = "PreCompact" ]; then
+      echo "=== COMPACTION : un récap de la session est envoyé automatiquement dans Obsidian (AgentMemory/05-Sessions). ==="
     fi
+    exit 0
     ;;
 esac
+exit 0
