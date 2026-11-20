@@ -42,6 +42,28 @@ def detect_project(cwd: str) -> Tuple[str, str]:
     return project_id, git_root or cwd
 
 
+def is_ephemeral(project_id: str) -> bool:
+    """Dossiers jetables (session sans projet de l'app desktop) : pas de fiche projet."""
+    return project_id.startswith(("scratch-", "tmp", "divers"))
+
+
+def _norm(name: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", V.nfc(name).lower()).strip("-")
+
+
+def find_project_note(project_id: str) -> Optional[str]:
+    """Fiche 01-Projets existante pour ce projet (« lic-booking » ↔ « LIC Booking.md »), sinon None."""
+    if is_ephemeral(project_id):
+        return None
+    exact = V.resolve_note("AgentMemory", f"01-Projets/{project_id}")
+    if exact:
+        return exact
+    for full, rel in V.iter_notes("AgentMemory"):
+        if rel.startswith("01-Projets/") and rel.count("/") == 1 and _norm(rel.split("/")[-1]) == project_id:
+            return full
+    return None
+
+
 def get_transcript_cursor(transcript_path: str) -> int:
     """Compte rapidement le nombre de lignes (tours) dans le transcript JSONL."""
     if not transcript_path or not os.path.isfile(transcript_path):
@@ -111,13 +133,7 @@ def handle_session_start() -> int:
     lines = [f"=== MÉMOIRE LOCALE OBSIDIAN (Projet: {project_id}) ==="]
 
     # 1. Vérifier si une note de projet existe dans AgentMemory/01-Projets/
-    project_note = V.resolve_note("AgentMemory", f"01-Projets/{project_id}")
-    if not project_note:
-        # Recherche tolérante par préfixe
-        for full, rel in V.iter_notes("AgentMemory"):
-            if rel.startswith("01-Projets/") and project_id in rel.lower():
-                project_note = full
-                break
+    project_note = find_project_note(project_id)
 
     if project_note:
         try:
@@ -153,7 +169,10 @@ def handle_session_start() -> int:
 def main() -> int:
     cmd = sys.argv[1] if len(sys.argv) > 1 else "checkpoint"
     if cmd in ("checkpoint", "stop", "pre-compact", "session-end"):
-        return handle_checkpoint(cmd)
+        # lifecycle.sh appelle `checkpoint <Event>` : on garde le vrai nom (Stop/PreCompact/SessionEnd),
+        # sinon le worker ne sait jamais qu'une session se termine et ne produit aucun récap.
+        event = sys.argv[2] if len(sys.argv) > 2 else cmd
+        return handle_checkpoint(event)
     elif cmd in ("session-start", "start"):
         return handle_session_start()
     return 0

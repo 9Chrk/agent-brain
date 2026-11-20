@@ -188,6 +188,17 @@ def mark_failed(job_id: str, error: str, db_path: Optional[str] = None) -> None:
         )
 
 
+def last_completed_cursor(session_id: str, before: int, db_path: Optional[str] = None) -> int:
+    """Curseur du dernier job terminé de la session (0 si aucun) : base du traitement incrémental."""
+    init_db(db_path)
+    with get_connection(db_path) as conn:
+        row = conn.execute(
+            "SELECT MAX(source_cursor) AS c FROM queue WHERE session_id = ? AND status = 'completed' AND source_cursor < ?",
+            (session_id, before),
+        ).fetchone()
+    return int(row["c"] or 0) if row else 0
+
+
 def get_queue_stats(db_path: Optional[str] = None) -> Dict[str, int]:
     init_db(db_path)
     with get_connection(db_path) as conn:

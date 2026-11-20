@@ -15,7 +15,7 @@ import re
 import sys
 from typing import Dict, List, Optional, Tuple
 
-from . import llm, queue
+from . import hook, llm, queue
 from . import vaultlib as V
 
 SCHEMA_V2 = {
@@ -67,7 +67,7 @@ SCHEMA_V2 = {
 }
 
 
-def parse_spool_transcript(path: str, max_lines: Optional[int] = None) -> List[dict]:
+def parse_spool_transcript(path: str, max_lines: Optional[int] = None, min_line: int = 0) -> List[dict]:
     """Parse le fichier JSONL spooled et extrait les tours substantiels."""
     turns: List[dict] = []
     if not os.path.isfile(path):
@@ -78,6 +78,8 @@ def parse_spool_transcript(path: str, max_lines: Optional[int] = None) -> List[d
             for i, line in enumerate(f):
                 if max_lines is not None and i >= max_lines:
                     break
+                if i < min_line:
+                    continue
                 line = line.strip()
                 if not line:
                     continue
@@ -221,7 +223,9 @@ def apply_fact(fact: dict, project_id: str, session_id: str) -> bool:
             return True
 
         elif ftype in ("technical_constraint", "business_rule", "project_milestone", "open_task"):
-            proj_note = V.resolve_note("AgentMemory", f"01-Projets/{project_id}")
+            if hook.is_ephemeral(project_id):
+                return False  # dossier jetable : pas de fiche projet poubelle
+            proj_note = hook.find_project_note(project_id)
             if not proj_note:
                 proj_note = V.create_note(
                     "AgentMemory", f"01-Projets/{project_id}", project_id,
@@ -280,7 +284,7 @@ def apply_recap(recap: Optional[dict], project_id: str, session_id: str) -> None
                 source=source_label
             )
             # Lien dans la fiche projet
-            proj_note = V.resolve_note("AgentMemory", f"01-Projets/{project_id}")
+            proj_note = hook.find_project_note(project_id)
             if proj_note:
                 V.append_bullet(proj_note, "Sessions récentes", f"[[{rel}|{title}]]", source_label)
 
@@ -293,9 +297,13 @@ def process_single_job(job: dict) -> bool:
     source_path = job["source_path"]
     cursor = job.get("source_cursor")
     event_type = job.get("event_type", "checkpoint")
-    is_final = event_type in ("SessionEnd", "session-end")
+    is_final = event_type in ("SessionEnd", "session-end", "PreCompact")
 
-    turns = parse_spool_transcript(source_path, max_lines=cursor)
+    # Incrémental : seuls les tours depuis le dernier job traité de la session (+ petit recouvrement
+    # pour le contexte). Avant, chaque Stop renvoyait toute la session au LLM → doublons et lenteur.
+    # Le récap final, lui, voit toute la fin de session.
+    prev = 0 if is_final else queue.last_completed_cursor(session_id, before=cursor)
+    turns = parse_spool_transcript(source_path, max_lines=cursor, min_line=max(0, prev - 6))
     if len(turns) < 2 and not is_final:
         # Moins de 2 tours significatifs : rien de durable à extraire
         queue.mark_completed(job_id)
