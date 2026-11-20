@@ -159,11 +159,14 @@ def process_file(path: str) -> str:
             return f"{name} : pas de texte exploitable"
         source = f"inbox · {name}"
         raw_rel = archive_raw(name, text, source)
-        try:
-            result = distill(text, source, forced=forced)
-        except llm.LLMUnavailable as e:
-            llm.enqueue("distill", {"raw_rel": raw_rel, "source": source, "forced": forced}, str(e))
-            result = f"archivé ({raw_rel}), distillation en file d'attente"
+        if not V.config()["capture"].get("enabled", True):
+            result = f"archivé ({raw_rel}), capture LLM en pause"
+        else:
+            try:
+                result = distill(text, source, forced=forced)
+            except llm.LLMUnavailable as e:
+                llm.enqueue("distill", {"raw_rel": raw_rel, "source": source, "forced": forced}, str(e))
+                result = f"archivé ({raw_rel}), distillation en file d'attente"
     st.setdefault("seen", {})[digest] = f"{V.today()} {name}"
     V.save_state("ingest", st)
     _move(path, "_traite")

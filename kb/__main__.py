@@ -21,6 +21,8 @@ from . import vaultlib as V
 
 
 def drain_queue() -> int:
+    if not V.config()["capture"].get("enabled", True):
+        return 0
     return llm.drain({"capture": capture.run_job, "distill": ingest.run_distill_job})
 
 

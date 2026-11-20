@@ -233,7 +233,7 @@
   },
   "capture": {
     "_doc": "Capture automatique via hooks Claude Code. Le LLM propose (JSON), le code écrit.",
-    "enabled": true,
+    "enabled": false,
     "model": "haiku",
     "recap_model": "sonnet",
     "timeout_s": 240,

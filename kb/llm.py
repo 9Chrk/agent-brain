@@ -73,6 +73,9 @@ def call_json(prompt: str, schema: dict, model: Optional[str] = None, timeout_s:
 
 
 def status() -> str:
+    cfg = V.config()["capture"]
+    if not cfg.get("enabled", True):
+        return "EN PAUSE (désactivé dans config.json)"
     try:
         r = call_json("Réponds ok.", {"type": "object", "properties": {"ok": {"type": "string"}}, "required": ["ok"]},
                       timeout_s=90)
