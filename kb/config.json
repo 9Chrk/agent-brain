@@ -232,24 +232,23 @@
     ]
   },
   "capture": {
-    "_doc": "Capture automatique via hooks Claude Code. Le LLM propose (JSON), le code écrit.",
-    "enabled": false,
-    "model": "haiku",
-    "recap_model": "sonnet",
-    "timeout_s": 240,
-    "min_new_user_turns": 4,
-    "min_new_chars": 6000,
-    "recap_min_user_turns": 5,
+    "_doc": "Capture automatique V2 locale via Ollama (Qwen 2.5 7B) et file persistante SQLite. Zéro coût API.",
+    "enabled": true,
+    "backend": "ollama",
+    "ollama_model": "qwen2.5:7b",
+    "timeout_s": 120,
+    "min_new_user_turns": 3,
+    "min_new_chars": 3000,
+    "recap_min_user_turns": 4,
     "min_confidence": 0.7,
     "milestone_patterns": [
       "git commit",
       "gh pr create",
       "git push",
       "vercel deploy",
-      "npm publish",
-      "mcp__ccd_turn__wrap_up"
+      "npm publish"
     ],
-    "max_transcript_chars": 60000
+    "max_transcript_chars": 15000
   },
   "secrets_regex": [
     "BE\\d{2}[ ]?\\d{4}[ ]?\\d{4}[ ]?\\d{4}",
