@@ -164,7 +164,8 @@ fn all_files(root: &Path) -> Vec<String> {
             if e.path().is_dir() {
                 st.push(e.path());
             } else {
-                out.push(e.path().strip_prefix(root).unwrap().to_string_lossy().into_owned());
+                // Séparateur `/` sur tous les OS : les assertions comparent des chemins de coffre.
+                out.push(e.path().strip_prefix(root).unwrap().to_string_lossy().replace('\\', "/"));
             }
         }
     }
