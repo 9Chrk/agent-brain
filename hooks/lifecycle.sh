@@ -23,31 +23,12 @@ case "$EVENT" in
     ;;
 
   SessionStart)
-    cat >/dev/null 2>&1 || true   # payload non utilisé
-    echo "=== CONTEXTE AUTOMATIQUE (HOOK SessionStart) ==="
-    if [ -f "task_plan.md" ] || [ -f "progress.md" ] || [ -f "findings.md" ]; then
-      echo "[Projet] Fichiers de suivi détectés dans $(pwd) :"
-      [ -f "task_plan.md" ] && echo "--- task_plan.md ---" && head -n 30 task_plan.md
-      [ -f "findings.md" ] && echo "--- findings.md ---" && head -n 20 findings.md
-      [ -f "progress.md" ] && echo "--- progress.md ---" && tail -n 25 progress.md
-    fi
-    if [ -f "$VAULT_INDEX" ]; then
-      echo "--- Mémoire Obsidian (00-Index/MEMORY.md) ---"
-      head -n 45 "$VAULT_INDEX"
-    fi
-    PENDING=$(ls "$AGENTS/kb/state/queue/"*.json 2>/dev/null | wc -l | tr -d ' ')
-    if [ "${PENDING:-0}" -gt 0 ]; then
-      echo "--- Pipeline kb : $PENDING capture(s) en attente (LLM headless indisponible). Diagnostic : ~/.agents/bin/kb status ---"
-    fi
-    echo "(La capture vers Obsidian est automatique via hooks ; continue néanmoins à noter les décisions importantes.)"
+    cd "$AGENTS" && "$PY" -m kb.hook session-start
     ;;
 
   Stop|PreCompact|SessionEnd)
-    # Lit le payload (transcript_path, session_id, cwd) et lance le worker en arrière-plan.
-    cd "$AGENTS" && "$PY" -m kb capture-hook "$EVENT" 2>>"$AGENTS/logs/hooks-errors.log" || true
-    if [ "$EVENT" = "PreCompact" ]; then
-      echo "=== COMPACTION : un récap de la session est envoyé automatiquement dans Obsidian (AgentMemory/05-Sessions). ==="
-    fi
+    # Enregistrement ultra-léger dans SQLite + Spool (< 15 ms, zéro appel LLM).
+    cd "$AGENTS" && "$PY" -m kb.hook checkpoint "$EVENT" 2>>"$AGENTS/logs/hooks-errors.log" || true
     exit 0
     ;;
 esac
