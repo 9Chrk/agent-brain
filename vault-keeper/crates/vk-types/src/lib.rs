@@ -476,13 +476,27 @@ pub enum VkError {
 
 pub type VkResult<T> = Result<T, VkError>;
 
-/// Horodatage ISO-8601 local (seule fonction d'horloge du crate).
+const ISO: &str = "%Y-%m-%dT%H:%M:%S%z";
+
+/// Horodatage ISO-8601 local. Les fonctions d'horloge du workspace sont toutes ici.
 pub fn now_iso() -> String {
-    chrono::Local::now().format("%Y-%m-%dT%H:%M:%S%z").to_string()
+    jiff::ZonedDateTime::now().strftime(ISO).to_string()
 }
 
 pub fn today() -> String {
-    chrono::Local::now().format("%Y-%m-%d").to_string()
+    jiff::ZonedDateTime::now().strftime("%Y-%m-%d").to_string()
+}
+
+/// Horodatage ISO-8601 d'il y a `hours` heures (« annuler les N dernières heures »).
+pub fn iso_hours_ago(hours: i64) -> String {
+    let now = jiff::ZonedDateTime::now();
+    now.checked_sub(jiff::SignedDuration::from_hours(hours)).unwrap_or(now).strftime(ISO).to_string()
+}
+
+/// (année, mois) courants sur 4 et 2 chiffres, pour le rangement des archives.
+pub fn year_month() -> (String, String) {
+    let n = jiff::ZonedDateTime::now();
+    (n.strftime("%Y").to_string(), n.strftime("%m").to_string())
 }
 
 #[cfg(test)]
@@ -529,6 +543,16 @@ mod tests {
         ] {
             assert_eq!(JobState::parse(s.as_str()), Some(s));
         }
+    }
+
+    #[test]
+    fn clock_formats() {
+        let n = now_iso();
+        assert_eq!(n.len(), 24, "{n}");
+        assert!(n.starts_with(&today()));
+        assert!(iso_hours_ago(2) < n);
+        let (y, m) = year_month();
+        assert_eq!((y.len(), m.len()), (4, 2));
     }
 
     #[test]

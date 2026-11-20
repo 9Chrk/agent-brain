@@ -84,6 +84,23 @@ fn segment_ok(seg: &str) -> bool {
 /// chemin → (avant, après, déplacé depuis)
 type SimState = BTreeMap<String, (Option<String>, String, Option<String>)>;
 
+/// `canonicalize` sans le préfixe verbatim `\\?\` de Windows (sous lequel `/`
+/// n'est plus un séparateur) quand le chemin a une forme classique `C:\…`.
+pub fn canonicalize(p: &Path) -> std::io::Result<PathBuf> {
+    let c = fs::canonicalize(p)?;
+    #[cfg(windows)]
+    {
+        let s = c.to_string_lossy();
+        if let Some(rest) = s.strip_prefix(r"\\?\") {
+            let b = rest.as_bytes();
+            if b.len() >= 3 && b[1] == b':' && b[2] == b'\\' && rest.len() < 260 {
+                return Ok(PathBuf::from(rest));
+            }
+        }
+    }
+    Ok(c)
+}
+
 static TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 impl Vault {
@@ -96,7 +113,7 @@ impl Vault {
         archive_dir: &str,
         lock_dir: &Path,
     ) -> VkResult<Self> {
-        let root = fs::canonicalize(root).map_err(|e| VkError::Config(format!("coffre {id} introuvable ({}): {e}", root.display())))?;
+        let root = canonicalize(root).map_err(|e| VkError::Config(format!("coffre {id} introuvable ({}): {e}", root.display())))?;
         if !root.is_dir() {
             return Err(VkError::Config(format!("coffre {id} : {} n'est pas un dossier", root.display())));
         }
@@ -149,7 +166,11 @@ impl Vault {
                 return deny("segment invalide ou réservé");
             }
         }
-        let candidate = self.root.join(&norm);
+        // Segment par segment : jamais de `/` littéral dans un PathBuf (Windows).
+        let mut candidate = self.root.clone();
+        for seg in norm.split('/') {
+            candidate.push(seg);
+        }
         if candidate.components().any(|c| matches!(c, Component::ParentDir)) {
             return deny("..");
         }
@@ -171,7 +192,7 @@ impl Vault {
                 _ => return deny("ancêtre introuvable"),
             }
         }
-        let canon = fs::canonicalize(&anc).map_err(|e| VkError::Jail(format!("{rel}: {e}")))?;
+        let canon = canonicalize(&anc).map_err(|e| VkError::Jail(format!("{rel}: {e}")))?;
         if !canon.starts_with(&self.root) {
             return deny("sort du coffre (lien symbolique ?)");
         }

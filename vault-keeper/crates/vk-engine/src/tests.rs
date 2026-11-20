@@ -87,7 +87,7 @@ fn env(policy: &str, extra: &str) -> Env {
 version = 1
 [[vaults]]
 id = "main"
-path = "{v}"
+path = '{v}'
 policy = "{policy}"
 auto_threshold = 0.8
   [vaults.folders."01-Cours"]
@@ -97,7 +97,7 @@ auto_threshold = 0.8
 
 [[watchers]]
 id = "inbox"
-path = "{i}"
+path = '{i}'
 vault = "main"
 
 [[providers]]

@@ -73,7 +73,7 @@ fn conflict_when_file_changed_since_planning() {
     v.apply(&plan(vec![create("01-Cours/C", "v1")]), "2026-01-01").unwrap();
     let fp = v.fingerprint("01-Cours/C.md").unwrap();
     // modification externe (Obsidian)
-    fs::write(v.root().join("01-Cours/C.md"), "modifié à la main").unwrap();
+    fs::write(v.root().join("01-Cours").join("C.md"), "modifié à la main").unwrap();
     let mut p = plan(vec![WriteOp::AppendSection { path: "01-Cours/C".into(), heading: "h".into(), body: "b".into() }]);
     p.base = vec![("01-Cours/C.md".into(), fp)];
     assert!(matches!(v.apply(&p, "2026-01-02"), Err(VkError::Conflict(_))));
@@ -83,7 +83,7 @@ fn conflict_when_file_changed_since_planning() {
 fn undo_refuses_if_modified_after_apply() {
     let (_d, v) = setup();
     let r = v.apply(&plan(vec![create("01-Cours/U", "x")]), "2026-01-01").unwrap();
-    fs::write(v.root().join("01-Cours/U.md"), "édité par l'utilisateur").unwrap();
+    fs::write(v.root().join("01-Cours").join("U.md"), "édité par l'utilisateur").unwrap();
     assert!(matches!(v.revert(&r.undo[0]), Err(VkError::Conflict(_))));
     assert!(v.exists("01-Cours/U.md"));
 }
@@ -91,7 +91,7 @@ fn undo_refuses_if_modified_after_apply() {
 #[test]
 fn locked_note_untouchable() {
     let (_d, v) = setup();
-    fs::write(v.root().join("01-Cours/L.md"), "---\nvk_lock: true\n---\nx").unwrap();
+    fs::write(v.root().join("01-Cours").join("L.md"), "---\nvk_lock: true\n---\nx").unwrap();
     let p = plan(vec![WriteOp::AppendBullet { path: "01-Cours/L".into(), section: "S".into(), bullet: "b".into() }]);
     assert!(matches!(v.apply(&p, "2026-01-01"), Err(VkError::Locked(_))));
 }

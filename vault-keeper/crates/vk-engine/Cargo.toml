@@ -24,7 +24,6 @@ serde_json.workspace = true
 toml.workspace = true
 sha2.workspace = true
 hex.workspace = true
-chrono.workspace = true
 vk-watch.workspace = true
 regex.workspace = true
 ts-rs = { version = "10", optional = true }

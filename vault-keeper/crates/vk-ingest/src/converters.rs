@@ -87,7 +87,7 @@ fn read_zip_entry(bytes: &[u8], entry: &str) -> VkResult<String> {
 }
 
 /// Extrait le texte d'un XML Office : paragraphes → lignes, tabulations, sauts.
-fn office_xml_to_text(xml: &str, para_tags: &[&[u8]], text_tags: &[&[u8]]) -> VkResult<String> {
+fn office_xml_to_text(xml: &str, para_tags: &[&str], text_tags: &[&str]) -> VkResult<String> {
     use quick_xml::events::Event;
     let mut r = quick_xml::Reader::from_str(xml);
     r.config_mut().trim_text(false);
@@ -96,26 +96,46 @@ fn office_xml_to_text(xml: &str, para_tags: &[&[u8]], text_tags: &[&[u8]]) -> Vk
     loop {
         match r.read_event() {
             Ok(Event::Start(e)) => {
-                if text_tags.contains(&e.local_name().as_ref()) {
+                let n = e.local_name();
+                let n: &str = n.as_ref();
+                if text_tags.contains(&n) {
                     in_text += 1;
                 }
             }
             Ok(Event::End(e)) => {
                 let n = e.local_name();
-                if text_tags.contains(&n.as_ref()) {
+                let n: &str = n.as_ref();
+                if text_tags.contains(&n) {
                     in_text = in_text.saturating_sub(1);
                 }
-                if para_tags.contains(&n.as_ref()) {
+                if para_tags.contains(&n) {
                     out.push('\n');
                 }
             }
             Ok(Event::Empty(e)) => match e.local_name().as_ref() {
-                b"tab" => out.push('\t'),
-                b"br" | b"line-break" => out.push('\n'),
+                "tab" => out.push('\t'),
+                "br" | "line-break" => out.push('\n'),
                 _ => {}
             },
             Ok(Event::Text(t)) if in_text > 0 => {
-                out.push_str(&t.unescape().map_err(|e| VkError::Other(e.to_string()))?);
+                out.push_str(&t.into_inner());
+            }
+            // Entités : seules les 5 prédéfinies et les références numériques sont
+            // résolues ; une entité déclarée (DTD, potentiellement externe) est ignorée.
+            Ok(Event::GeneralRef(r)) if in_text > 0 => {
+                if let Ok(Some(c)) = r.resolve_char_ref() {
+                    out.push(c);
+                } else {
+                    let name = r.into_inner();
+                    match name.as_ref() {
+                        "amp" => out.push('&'),
+                        "lt" => out.push('<'),
+                        "gt" => out.push('>'),
+                        "quot" => out.push('"'),
+                        "apos" => out.push('\''),
+                        _ => {}
+                    }
+                }
             }
             Ok(Event::Eof) => break,
             Err(e) => return Err(VkError::Other(format!("XML: {e}"))),
@@ -135,10 +155,10 @@ impl Converter for OfficeConverter {
     fn convert(&self, name: &str, bytes: &[u8]) -> VkResult<Converted> {
         let text = if ext(name) == "odt" {
             let xml = read_zip_entry(bytes, "content.xml")?;
-            office_xml_to_text(&xml, &[b"p", b"h"], &[b"p", b"h", b"span"])?
+            office_xml_to_text(&xml, &["p", "h"], &["p", "h", "span"])?
         } else {
             let xml = read_zip_entry(bytes, "word/document.xml")?;
-            office_xml_to_text(&xml, &[b"p"], &[b"t"])?
+            office_xml_to_text(&xml, &["p"], &["t"])?
         };
         Ok(Converted::Docs(vec![Doc { title: title_from_name(name), text, meta: vec![("format".into(), ext(name))] }]))
     }

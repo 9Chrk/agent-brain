@@ -18,6 +18,21 @@ pub struct WatchEvent {
     pub path: PathBuf,
 }
 
+/// `canonicalize` sans préfixe verbatim Windows (voir `vk_vault::canonicalize`).
+fn vk_canon(p: &Path) -> std::io::Result<PathBuf> {
+    let c = std::fs::canonicalize(p)?;
+    #[cfg(windows)]
+    {
+        let s = c.to_string_lossy();
+        if let Some(rest) = s.strip_prefix(r"\\?\") {
+            if rest.as_bytes().get(1) == Some(&b':') {
+                return Ok(PathBuf::from(rest));
+            }
+        }
+    }
+    Ok(c)
+}
+
 /// Fichier à ignorer quel que soit le filtre (temporaires d'éditeurs, synchro…).
 /// `path` est **relatif à la racine du watcher** (la racine elle-même peut être cachée).
 pub fn is_noise(path: &Path) -> bool {
@@ -76,8 +91,8 @@ pub fn start(cfgs: &[WatcherCfg], tx: Sender<WatchEvent>) -> VkResult<WatchHandl
     let mut ds = vec![];
     for cfg in cfgs.iter().filter(|c| !c.paused) {
         // Racine canonique : FSEvents rapporte des chemins résolus (/private/var/… sur macOS).
-        let root = std::fs::canonicalize(cfg.root())
-            .map_err(|_| VkError::Config(format!("watcher {} : {} introuvable", cfg.id, cfg.root().display())))?;
+        let root =
+            vk_canon(&cfg.root()).map_err(|_| VkError::Config(format!("watcher {} : {} introuvable", cfg.id, cfg.root().display())))?;
         if !root.is_dir() {
             return Err(VkError::Config(format!("watcher {} : {} n'est pas un dossier", cfg.id, root.display())));
         }
@@ -85,7 +100,7 @@ pub fn start(cfgs: &[WatcherCfg], tx: Sender<WatchEvent>) -> VkResult<WatchHandl
         let mut deb = new_debouncer(Duration::from_millis(1500), move |res: DebounceEventResult| {
             if let Ok(events) = res {
                 for ev in events {
-                    let p = std::fs::canonicalize(&ev.path).unwrap_or(ev.path);
+                    let p = vk_canon(&ev.path).unwrap_or(ev.path);
                     if accepts(&c, &r, &p) {
                         let _ = t.send(WatchEvent { watcher_id: c.id.clone(), path: p });
                     }

@@ -537,7 +537,7 @@ impl Engine {
 
     /// « Annuler les N dernières heures ».
     pub fn undo_since_hours(&self, hours: i64) -> VkResult<(usize, Vec<String>)> {
-        let since = (chrono::Local::now() - chrono::Duration::hours(hours)).format("%Y-%m-%dT%H:%M:%S%z").to_string();
+        let since = iso_hours_ago(hours);
         self.revert_entries(self.queue.undo_since(&since)?)
     }
 

@@ -258,8 +258,8 @@ impl Engine {
             Stage::Archive => {
                 let vault = self.open_vault(job.vault.as_deref().unwrap_or_default())?;
                 let raw = self.queue.get_artifact(&id, "raw")?.unwrap_or_default();
-                let now = chrono::Local::now();
-                let rel = vault.archive_raw(&raw, &job.source.name, (&now.format("%Y").to_string(), &now.format("%m").to_string()))?;
+                let (y, m) = year_month();
+                let rel = vault.archive_raw(&raw, &job.source.name, (&y, &m))?;
                 self.queue.put_json(&id, "archive", &rel)?;
                 Ok(Flow::Next)
             }
