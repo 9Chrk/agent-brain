@@ -55,7 +55,14 @@ except ImportError:
         if "type" in schema:
             _check_type(instance, schema["type"], path)
 
-        # 2. Vérification des enums
+        # 2. Vérification des chaînes
+        if isinstance(instance, str) and "maxLength" in schema:
+            if len(instance) > schema["maxLength"]:
+                raise ValidationError(
+                    f"Chaîne trop longue à '{path}': attendu au maximum {schema['maxLength']} caractères, reçu {len(instance)}"
+                )
+
+        # 3. Vérification des enums
         if "enum" in schema:
             if instance not in schema["enum"]:
                 raise ValidationError(

@@ -19,10 +19,14 @@ from . import vaultlib as V
 METADATA_SCHEMA = {
     "type": "object",
     "properties": {
-        "title": {"type": "string"},
-        "project_id": {"type": "string"},
-        "tags": {"type": "array", "items": {"type": "string"}, "maxItems": 4},
-        "summary": {"type": "string"},
+        "title": {"type": "string", "maxLength": 100},
+        "project_id": {"type": "string", "maxLength": 35},
+        "tags": {
+            "type": "array",
+            "items": {"type": "string", "maxLength": 30},
+            "maxItems": 4,
+        },
+        "summary": {"type": "string", "maxLength": 350},
     },
     "required": ["title", "summary"],
 }
@@ -93,8 +97,8 @@ Analyse cette note pour en extraire une synthèse et les bonnes métadonnées.
             prompt,
             METADATA_SCHEMA,
             model="qwen2.5:7b",
-            timeout_s=90,
-            num_predict=500,
+            timeout_s=60,
+            num_predict=350,
             num_ctx=4096,
         )
     except Exception as e:
