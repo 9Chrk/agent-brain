@@ -5,3 +5,4 @@ hooks/.courses_state.json
 logs/
 kb/state/
 logs/
+kb/runtime/
