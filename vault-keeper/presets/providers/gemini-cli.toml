@@ -1,0 +1,14 @@
+[[providers]]
+id = "gemini-cli"
+kind = "agent"
+command = "gemini"
+adapter = "gemini"
+timeout_s = 300
+
+[llm]
+policy = "cloud_first"
+
+[llm.routing]
+classify = "gemini-cli"
+distill = "gemini-cli"
+recap = "gemini-cli"

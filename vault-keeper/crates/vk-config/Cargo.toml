@@ -1,0 +1,23 @@
+[package]
+name = "vk-config"
+description = "Profil utilisateur TOML : chargement, validation, migrations, chemins de l'app, import de kb/config.json."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+vk-types.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+toml.workspace = true
+regex.workspace = true
+thiserror.workspace = true
+globset.workspace = true
+directories = "5"
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

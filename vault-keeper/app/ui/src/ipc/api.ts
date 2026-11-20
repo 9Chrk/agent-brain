@@ -1,0 +1,229 @@
+// Couche IPC typée. Les types de domaine sont GÉNÉRÉS depuis Rust
+// (`./generated`, via `just gen-bindings`) : ne pas les éditer à la main.
+// Hors Tauri (navigateur, tests), un backend simulé est utilisé.
+
+import type { Event } from "./generated/Event";
+import type { Job } from "./generated/Job";
+import type { JobState } from "./generated/JobState";
+import type { OpPreview } from "./generated/OpPreview";
+import type { EgressRecord } from "./generated/EgressRecord";
+import type { Status } from "./generated/Status";
+import type { Usage } from "./generated/Usage";
+import type { WritePlan } from "./generated/WritePlan";
+import type { PauseScope } from "./generated/PauseScope";
+import { mockBackend } from "./mock";
+
+export type { Event, Job, JobState, OpPreview, EgressRecord, Status, Usage, WritePlan, PauseScope };
+
+/** Rapport qualité (miroir de `vk_garden::LintReport`). */
+export interface LintReport {
+  notes: number;
+  missing_fields: [string, string[]][];
+  broken_links: [string, string][];
+  orphans: string[];
+  outside_allowed: string[];
+}
+
+/** Décision de routage (miroir de `vk_route::RouteDecision`). */
+export type RouteDecision =
+  | { decision: "route"; vault: string; folder: string; note_type: string | null; rule: string }
+  | { decision: "skip"; reason: string }
+  | { decision: "inbox"; vault: string; reason: string }
+  | { decision: "archive_only"; vault: string }
+  | { decision: "needs_llm"; vault: string };
+
+/** Profil (miroir partiel de `vk_config::Profile`, sérialisé en JSON par le cœur). */
+export interface FolderCfg {
+  color?: string;
+  default_type?: string;
+  sensitivity?: "public" | "private" | "secret";
+  desc?: string;
+}
+export interface VaultCfg {
+  id: string;
+  path: string;
+  archive_dir: string;
+  inbox_dir: string;
+  sensitivity: "public" | "private" | "secret";
+  policy: "auto" | "review" | "never_llm";
+  auto_threshold: number;
+  git_snapshot: boolean;
+  folders: Record<string, FolderCfg>;
+}
+export interface WatcherCfg {
+  id: string;
+  path: string;
+  vault: string;
+  pipeline: string;
+  policy?: "auto" | "review" | "never_llm";
+  sensitivity?: "public" | "private" | "secret";
+  folder?: string;
+  include: string[];
+  exclude: string[];
+  paused: boolean;
+}
+export interface ProviderCfg {
+  id: string;
+  kind: "api" | "local" | "agent";
+  flavor?: string;
+  base_url?: string;
+  model_fast?: string;
+  model_smart?: string;
+  command?: string;
+  adapter?: string;
+  budget?: { daily_tokens?: number; monthly_cost?: number; mode: "soft" | "hard" };
+  timeout_s: number;
+}
+export interface RoutingRule {
+  pattern: string;
+  on: "name" | "content";
+  action: "route" | "skip" | "inbox" | "archive_only";
+  vault?: string;
+  folder?: string;
+  note_type?: string;
+}
+export interface ProfileJson {
+  version: number;
+  vaults: VaultCfg[];
+  watchers: WatcherCfg[];
+  providers: ProviderCfg[];
+  llm: { policy: "local_only" | "local_first" | "cloud_first" | "off"; routing: Record<string, string>; local_fallback: boolean; monthly_budget?: number };
+  routing: { rules: RoutingRule[] };
+  redact: { extra_patterns: string[]; entropy: boolean };
+  app: { ascii_background: boolean; updates: boolean; language: string; default_pipeline: string; preview_prompts: boolean };
+}
+
+export interface QuestionOption {
+  id: string;
+  label: string;
+}
+export interface Question {
+  id: string;
+  question: string;
+  kind: "single" | "multi" | "text" | "path" | "number";
+  help?: string | null;
+  options: QuestionOption[];
+  next: Record<string, string>;
+  default?: string | null;
+  only_if?: string | null;
+}
+export type Answer = string[] | string;
+
+export interface Backend {
+  status(): Promise<Status>;
+  listJobs(state?: JobState, limit?: number): Promise<Job[]>;
+  submitPaths(paths: string[], vault?: string): Promise<Job[]>;
+  submitText(title: string, text: string): Promise<Job>;
+  preview(job: string): Promise<OpPreview[]>;
+  planOf(job: string): Promise<WritePlan | null>;
+  promptOf(job: string): Promise<string | null>;
+  approve(job: string, plan?: WritePlan): Promise<Job>;
+  reject(job: string): Promise<void>;
+  sendToInbox(job: string): Promise<Job>;
+  retry(job: string): Promise<void>;
+  cancel(job: string): Promise<void>;
+  setPriority(job: string, priority: number): Promise<void>;
+  undoJob(job: string): Promise<[number, string[]]>;
+  undoHours(hours: number): Promise<[number, string[]]>;
+  setPause(scope: PauseScope, paused: boolean): Promise<void>;
+  getProfile(): Promise<string>;
+  saveProfile(toml: string): Promise<void>;
+  profileJson(): Promise<ProfileJson>;
+  saveProfileJson(p: ProfileJson): Promise<void>;
+  /** Écriture seule : aucune commande ne permet de relire une clé. */
+  setSecret(provider: string, key: string): Promise<void>;
+  deleteSecret(provider: string): Promise<void>;
+  testProvider(id: string): Promise<Usage>;
+  recentUsage(limit: number): Promise<Usage[]>;
+  audit(limit: number): Promise<EgressRecord[]>;
+  lint(vault: string): Promise<LintReport>;
+  garden(vault: string): Promise<number>;
+  routeTest(name: string, content: string): Promise<RouteDecision>;
+  questionnaire(): Promise<Question[]>;
+  finishOnboarding(answers: Record<string, Answer>): Promise<string | null>;
+  onEvent(cb: (e: Event) => void): Promise<() => void>;
+}
+
+type Invoke = <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
+
+function tauriBackend(invoke: Invoke, listen: (cb: (e: Event) => void) => Promise<() => void>): Backend {
+  return {
+    status: () => invoke("status"),
+    listJobs: (state, limit = 200) => invoke("list_jobs", { state: state ?? null, limit }),
+    submitPaths: (paths, vault) => invoke("submit_paths", { paths, vault: vault ?? null }),
+    submitText: (title, text) => invoke("submit_text", { title, text }),
+    preview: (job) => invoke("preview", { job }),
+    planOf: (job) => invoke("plan_of", { job }),
+    promptOf: (job) => invoke("prompt_of", { job }),
+    approve: (job, plan) => invoke("approve", { job, plan: plan ?? null }),
+    reject: (job) => invoke("reject", { job }),
+    sendToInbox: (job) => invoke("send_to_inbox", { job }),
+    retry: (job) => invoke("retry", { job }),
+    cancel: (job) => invoke("cancel", { job }),
+    setPriority: (job, priority) => invoke("set_priority", { job, priority }),
+    undoJob: (job) => invoke("undo_job", { job }),
+    undoHours: (hours) => invoke("undo_hours", { hours }),
+    setPause: (scope, paused) => invoke("set_pause", { scope, paused }),
+    getProfile: () => invoke("get_profile"),
+    saveProfile: (toml) => invoke("save_profile", { toml }),
+    profileJson: () => invoke("profile_json"),
+    saveProfileJson: (profile) => invoke("save_profile_json", { profile }),
+    setSecret: (provider, key) => invoke("set_secret", { provider, key }),
+    deleteSecret: (provider) => invoke("delete_secret", { provider }),
+    testProvider: (id) => invoke("test_provider", { id }),
+    recentUsage: (limit) => invoke("recent_usage", { limit }),
+    audit: (limit) => invoke("audit", { limit }),
+    lint: (vault) => invoke("lint", { vault }),
+    garden: (vault) => invoke("garden", { vault }),
+    routeTest: (name, content) => invoke("route_test", { name, content }),
+    questionnaire: () => invoke("questionnaire"),
+    finishOnboarding: (answers) => invoke("finish_onboarding", { answers }),
+    onEvent: listen,
+  };
+}
+
+let backend: Backend | null = null;
+
+export function isTauri(): boolean {
+  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+}
+
+export async function api(): Promise<Backend> {
+  if (backend) return backend;
+  if (isTauri()) {
+    const core = await import("@tauri-apps/api/core");
+    const ev = await import("@tauri-apps/api/event");
+    backend = tauriBackend(core.invoke as Invoke, async (cb) => ev.listen<Event>("vk-event", (m) => cb(m.payload)));
+  } else {
+    backend = mockBackend();
+  }
+  return backend;
+}
+
+/** Pour les tests. */
+export function setBackend(b: Backend | null) {
+  backend = b;
+}
+
+/** Affichage compact des nombres de tokens (12 345 → « 12,3 k »). */
+export function fmtTokens(n: number): string {
+  if (n < 1000) return String(n);
+  if (n < 1_000_000) return `${(n / 1000).toFixed(n < 10_000 ? 1 : 0).replace(".", ",")} k`;
+  return `${(n / 1_000_000).toFixed(1).replace(".", ",")} M`;
+}
+
+export function fmtCost(usd: number): string {
+  return usd === 0 ? "0 $" : usd < 0.01 ? "< 0,01 $" : `${usd.toFixed(2).replace(".", ",")} $`;
+}
+
+export const STATE_LABEL: Record<JobState, string> = {
+  queued: "en file",
+  running: "en cours",
+  paused: "en pause",
+  waiting_budget: "budget",
+  needs_review: "à revoir",
+  applied: "appliqué",
+  failed: "échec",
+  cancelled: "annulé",
+  skipped: "ignoré",
+};

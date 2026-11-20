@@ -1,0 +1,129 @@
+# Questionnaire d'onboarding de Vault Keeper.
+# C'est une DONNÉE : ajouter / modifier une question ne demande aucun code.
+# Recette : docs/extending/add-question.md
+#
+# kind : single | multi | text | path | number
+# effects d'une option : { preset: <fichier sous presets/> } ou { set: { chemin.pointé: valeur } }
+# effects d'une question libre : idem, avec {{value}} (texte) ou {{number}} (nombre)
+# next : { id_option: id_question }  — only_if : "id_question=id_option"
+
+- id: vault_path
+  question: "Où se trouve ton coffre Obsidian ? (existant, ou dossier à créer)"
+  kind: path
+  default: "~/Obsidian/Main"
+  effects:
+    - set: { "vaults.main.path": "{{value}}" }
+
+- id: usage
+  question: "À quoi va servir ton coffre principalement ?"
+  kind: multi
+  options:
+    - { id: cours,     label: "Cours / études",           effects: [{ preset: profiles/etudiant.toml }] }
+    - { id: dev,       label: "Mémoire technique de dev", effects: [{ preset: profiles/dev.toml }] }
+    - { id: recherche, label: "Recherche / lectures",     effects: [{ preset: profiles/chercheur.toml }] }
+    - { id: perso,     label: "Vie perso / admin",        effects: [{ preset: profiles/perso.toml }] }
+
+- id: structure
+  question: "Quelle organisation de dossiers veux-tu ?"
+  kind: single
+  default: keep
+  options:
+    - { id: para,   label: "PARA (Projets, Domaines, Ressources, Archives)", effects: [{ preset: profiles/para.toml }] }
+    - { id: zettel, label: "Zettelkasten (notes atomiques)",                 effects: [{ preset: profiles/zettel.toml }] }
+    - { id: johnny, label: "Johnny.Decimal (10-19, 20-29…)",                 effects: [{ preset: profiles/johnny.toml }] }
+    - { id: keep,   label: "Garde la mienne (détection automatique des dossiers)" }
+
+- id: llm_mode
+  question: "Quel moteur d'IA veux-tu utiliser ?"
+  kind: single
+  default: local
+  options:
+    - { id: local, label: "100 % local (Ollama…) — rien ne sort", effects: [{ preset: providers/ollama.toml }, { set: { "llm.policy": "local_only" } }] }
+    - { id: api,   label: "Clé API (Anthropic, OpenAI, Mistral…)" }
+    - { id: agent, label: "Mon agent CLI (Claude Code, Codex, Gemini…)" }
+    - { id: none,  label: "Pas d'IA : classement par règles seulement", effects: [{ set: { "llm.policy": "off" } }] }
+  next: { api: api_provider, agent: agent_choice, local: local_model }
+
+- id: api_provider
+  question: "Quel fournisseur API ? (la clé sera demandée ensuite et rangée dans le trousseau)"
+  kind: single
+  only_if: "llm_mode=api"
+  options:
+    - { id: anthropic,  label: "Anthropic",  effects: [{ preset: providers/anthropic.toml }] }
+    - { id: openai,     label: "OpenAI",     effects: [{ preset: providers/openai.toml }] }
+    - { id: mistral,    label: "Mistral",    effects: [{ preset: providers/mistral.toml }] }
+    - { id: openrouter, label: "OpenRouter", effects: [{ preset: providers/openrouter.toml }] }
+  next: { anthropic: sensitivity, openai: sensitivity, mistral: sensitivity, openrouter: sensitivity }
+
+- id: agent_choice
+  question: "Quel agent CLI ? (il doit déjà être installé et connecté)"
+  kind: single
+  only_if: "llm_mode=agent"
+  options:
+    - { id: claude, label: "Claude Code", effects: [{ preset: providers/claude-cli.toml }] }
+    - { id: codex,  label: "Codex",       effects: [{ preset: providers/codex-cli.toml }] }
+    - { id: gemini, label: "Gemini CLI",  effects: [{ preset: providers/gemini-cli.toml }] }
+  next: { claude: sensitivity, codex: sensitivity, gemini: sensitivity }
+
+- id: local_model
+  question: "Quel modèle local utiliser ? (doit être installé dans Ollama)"
+  kind: text
+  only_if: "llm_mode=local"
+  default: "qwen2.5:7b"
+  effects:
+    - set: { "providers.ollama.model_fast": "{{value}}" }
+
+- id: sensitivity
+  question: "Par défaut, tes notes sont plutôt…"
+  kind: single
+  default: private
+  help: "« secret » = ne quitte jamais la machine (LLM local uniquement)."
+  options:
+    - { id: public,  label: "Publiques (rien de sensible)", effects: [{ set: { "vaults.main.sensitivity": "public" } }] }
+    - { id: private, label: "Privées (cloud autorisé après masquage des secrets)", effects: [{ set: { "vaults.main.sensitivity": "private" } }] }
+    - { id: secret,  label: "Secrètes (100 % local)", effects: [{ set: { "vaults.main.sensitivity": "secret" } }] }
+
+- id: automation
+  question: "Quel niveau d'automatisation ?"
+  kind: single
+  default: review
+  options:
+    - { id: review, label: "Je valide tout (recommandé au début)", effects: [{ set: { "vaults.main.policy": "review" } }] }
+    - { id: auto,   label: "Auto si la confiance est haute (≥ 0,8)", effects: [{ set: { "vaults.main.policy": "auto", "vaults.main.auto_threshold": 0.8 } }] }
+    - { id: full,   label: "Auto total (tout est appliqué, annulable)", effects: [{ set: { "vaults.main.policy": "auto", "vaults.main.auto_threshold": 0.0 } }] }
+
+- id: file_types
+  question: "Quels types de fichiers vas-tu déposer ?"
+  kind: multi
+  options:
+    - { id: pdf,    label: "PDF",                         effects: [{ set: { "watchers.inbox.include": ["*.pdf", "*.md", "*.txt"] } }] }
+    - { id: office, label: "Word / LibreOffice",          effects: [{ set: { "watchers.inbox.include": ["*.pdf", "*.docx", "*.odt", "*.md", "*.txt"] } }] }
+    - { id: web,    label: "Pages web enregistrées (HTML)", effects: [{ set: { "watchers.inbox.include": ["*.html", "*.htm", "*.md", "*.txt", "*.pdf"] } }] }
+    - { id: all,    label: "Un peu de tout",              effects: [{ set: { "watchers.inbox.include": ["*"] } }] }
+
+- id: watch_dir
+  question: "Un dossier à surveiller ? (laisser vide pour aucun)"
+  kind: path
+  default: "~/Inbox-Obsidian"
+  effects:
+    - set: { "watchers.inbox.path": "{{value}}", "watchers.inbox.vault": "main", "watchers.inbox.exclude": [".*", "*.tmp"] }
+
+- id: language
+  question: "Langue des notes générées ?"
+  kind: single
+  default: fr
+  options:
+    - { id: fr, label: "Français", effects: [{ set: { "app.language": "fr" } }] }
+    - { id: en, label: "English",  effects: [{ set: { "app.language": "en" } }] }
+
+- id: budget
+  question: "Budget mensuel maximum pour les IA cloud (USD, 0 = pas de limite) ?"
+  kind: number
+  default: "5"
+  effects:
+    - set: { "llm.monthly_budget": "{{number}}" }
+
+- id: custom_needs
+  question: "Un besoin que ces options ne couvrent pas ? (texte libre, facultatif)"
+  kind: text
+  help: "Génère CUSTOM_NEEDS.md + un prompt prêt à coller dans ton agent."

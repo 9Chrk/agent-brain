@@ -1,0 +1,11 @@
+# Preset Zettelkasten.
+[[vaults]]
+id = "main"
+[vaults.folders."Fleeting"]
+color = "#fbbf24"
+[vaults.folders."Literature"]
+color = "#22d3ee"
+default_type = "fiche"
+[vaults.folders."Permanent"]
+color = "#a752e0"
+default_type = "fiche"

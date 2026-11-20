@@ -1,0 +1,27 @@
+[package]
+name = "vk-ingest"
+description = "Registre de convertisseurs (md, txt, pdf, docx/odt, html, csv/json, export ChatGPT) et masquage des secrets."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+vk-types.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+regex.workspace = true
+sha2.workspace = true
+hex.workspace = true
+zip = { version = "2", default-features = false, features = ["deflate"] }
+quick-xml = "0.36"
+pdf-extract = "0.7"
+html2text = "0.12"
+csv = "1"
+
+[dev-dependencies]
+tempfile.workspace = true
+
+
+[lints]
+workspace = true

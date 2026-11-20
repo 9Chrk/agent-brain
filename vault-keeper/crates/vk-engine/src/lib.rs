@@ -1,0 +1,622 @@
+//! Orchestrateur : pipeline par étapes, file, pause à 3 niveaux, budgets,
+//! bus d'événements. Le même cœur sert l'app Tauri et la CLI `vk`.
+//!
+//! Ce crate ne fait **ni réseau ni écriture directe** : il délègue à
+//! `vk-llm` (réseau), `vk-agents` (sous-process), `vk-vault` (coffres) et
+//! `vk-queue` (base interne).
+
+pub mod budget;
+pub mod pipeline;
+pub mod prompts;
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+use std::sync::{mpsc, Arc, Mutex, RwLock};
+use vk_config::{AppPaths, Profile};
+use vk_ingest::{redact::Redactor, Registry};
+use vk_llm::{EgressGuard, EgressSink, GuardedHttp, Pricing};
+use vk_queue::Queue;
+use vk_secrets::SecretStore;
+use vk_types::provider::{CancelToken, Provider};
+use vk_types::*;
+use vk_vault::Vault;
+
+pub use pipeline::PipelineCfg;
+
+/// Diffuseur d'événements (UI, CLI `--follow`).
+#[derive(Default)]
+pub struct EventHub {
+    subs: Mutex<Vec<mpsc::Sender<Event>>>,
+}
+
+impl EventHub {
+    pub fn subscribe(&self) -> mpsc::Receiver<Event> {
+        let (tx, rx) = mpsc::channel();
+        self.subs.lock().unwrap_or_else(|p| p.into_inner()).push(tx);
+        rx
+    }
+    pub fn emit(&self, e: Event) {
+        self.subs.lock().unwrap_or_else(|p| p.into_inner()).retain(|s| s.send(e.clone()).is_ok());
+    }
+    pub fn log(&self, level: &str, message: impl Into<String>) {
+        self.emit(Event::Log { level: level.into(), message: message.into() });
+    }
+}
+
+/// Puits d'audit réseau : base interne + événement UI.
+struct AuditSink {
+    queue: Arc<Queue>,
+    hub: Arc<EventHub>,
+}
+
+impl EgressSink for AuditSink {
+    fn record(&self, r: EgressRecord) {
+        let _ = self.queue.record_egress(&r);
+        self.hub.emit(Event::Egress { record: r });
+    }
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct ProviderStatus {
+    pub id: String,
+    pub kind: ProviderKind,
+    pub model: String,
+    pub paused: bool,
+    pub has_key: bool,
+    pub tokens_today: u64,
+    pub cost_today: f64,
+    pub tokens_month: u64,
+    pub cost_month: f64,
+    pub calls_today: u64,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct Status {
+    pub counts: BTreeMap<String, u64>,
+    pub pending_jobs: u64,
+    pub pending_tokens: u64,
+    pub paused: Vec<PauseScope>,
+    pub providers: Vec<ProviderStatus>,
+    pub vaults: Vec<(String, String, bool)>,
+    pub allowed_hosts: Vec<(String, String)>,
+    pub profile_errors: Vec<String>,
+}
+
+pub struct Engine {
+    pub paths: AppPaths,
+    /// Presets livrés avec l'app (les presets utilisateur sont prioritaires).
+    pub presets_dir: PathBuf,
+    profile: RwLock<Profile>,
+    pub queue: Arc<Queue>,
+    pub hub: Arc<EventHub>,
+    registry: Registry,
+    pricing: Arc<Pricing>,
+    http: RwLock<GuardedHttp>,
+    secrets: Arc<dyn SecretStore>,
+    overrides: RwLock<BTreeMap<String, Arc<dyn Provider>>>,
+    cancel_global: RwLock<CancelToken>,
+    cancel_provider: Mutex<BTreeMap<String, CancelToken>>,
+    lock_dir: PathBuf,
+}
+
+impl Engine {
+    /// Ouvre le moteur : profil (défaut si absent), base, reprise après crash.
+    pub fn open(paths: AppPaths, presets_dir: PathBuf, secrets: Arc<dyn SecretStore>) -> VkResult<Arc<Self>> {
+        paths.ensure()?;
+        let profile = if paths.profile().exists() { Profile::load(&paths.profile())? } else { Profile::default() };
+        let queue = Arc::new(Queue::open(&paths.db())?);
+        let recovered = queue.recover()?;
+        let hub = Arc::new(EventHub::default());
+        let pricing = Arc::new(load_pricing(&paths, &presets_dir));
+        let sink: Arc<dyn EgressSink> = Arc::new(AuditSink { queue: queue.clone(), hub: hub.clone() });
+        let http = GuardedHttp::new(EgressGuard::from_profile(&profile)?, sink);
+        let lock_dir = paths.data_dir.join("locks");
+        let e = Arc::new(Self {
+            paths,
+            presets_dir,
+            profile: RwLock::new(profile),
+            queue,
+            hub,
+            registry: Registry::default(),
+            pricing,
+            http: RwLock::new(http),
+            secrets,
+            overrides: RwLock::new(BTreeMap::new()),
+            cancel_global: RwLock::new(CancelToken::new()),
+            cancel_provider: Mutex::new(BTreeMap::new()),
+            lock_dir,
+        });
+        if recovered > 0 {
+            e.hub.log("info", format!("{recovered} job(s) repris après un arrêt inattendu"));
+        }
+        Ok(e)
+    }
+
+    pub fn profile(&self) -> Profile {
+        self.profile.read().unwrap_or_else(|p| p.into_inner()).clone()
+    }
+
+    /// Remplace le profil (validé), le sauvegarde et reconstruit la liste blanche réseau.
+    pub fn set_profile(&self, p: Profile) -> VkResult<()> {
+        let errs = p.validate();
+        if !errs.is_empty() {
+            return Err(VkError::Config(errs.join(" ; ")));
+        }
+        let guard = EgressGuard::from_profile(&p)?;
+        p.save(&self.paths.profile())?;
+        let sink: Arc<dyn EgressSink> = Arc::new(AuditSink { queue: self.queue.clone(), hub: self.hub.clone() });
+        *self.http.write().unwrap_or_else(|x| x.into_inner()) = GuardedHttp::new(guard, sink);
+        *self.profile.write().unwrap_or_else(|x| x.into_inner()) = p;
+        Ok(())
+    }
+
+    pub fn secrets(&self) -> &dyn SecretStore {
+        self.secrets.as_ref()
+    }
+
+    /// Remplace un fournisseur (tests golden, LLM simulé).
+    pub fn set_provider_override(&self, id: &str, p: Arc<dyn Provider>) {
+        self.overrides.write().unwrap_or_else(|x| x.into_inner()).insert(id.into(), p);
+    }
+
+    pub fn subscribe(&self) -> mpsc::Receiver<Event> {
+        self.hub.subscribe()
+    }
+
+    // ------------------------------------------------------------ coffres
+
+    pub fn open_vault(&self, id: &str) -> VkResult<Vault> {
+        let p = self.profile();
+        let v = p.vault(id).ok_or_else(|| VkError::Config(format!("coffre inconnu : {id}")))?;
+        let root = v.root();
+        if !root.exists() {
+            vk_vault_bootstrap(&root)?;
+        }
+        Vault::open(&v.id, &root, v.allowed_folders(), &v.inbox_dir, &v.archive_dir, &self.lock_dir)
+    }
+
+    pub fn default_vault(&self) -> Option<String> {
+        self.profile().vaults.first().map(|v| v.id.clone())
+    }
+
+    // ------------------------------------------------------------ soumission
+
+    /// Dépose un fichier (drop, watcher, CLI). Déduplication par contenu.
+    pub fn submit_file(&self, path: &Path, origin: SourceKind, vault: Option<&str>) -> VkResult<(Job, bool)> {
+        let meta = std::fs::metadata(path).map_err(|e| VkError::Other(format!("{} : {e}", path.display())))?;
+        if !meta.is_file() {
+            return Err(VkError::Other(format!("{} n'est pas un fichier", path.display())));
+        }
+        if meta.len() as usize > vk_ingest::MAX_INPUT {
+            return Err(VkError::Other(format!("{} : fichier trop gros", path.display())));
+        }
+        let bytes = std::fs::read(path).map_err(|e| VkError::Other(e.to_string()))?;
+        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("fichier").to_string();
+        self.submit_bytes(&name, Some(path.display().to_string()), bytes, origin, vault)
+    }
+
+    pub fn submit_bytes(
+        &self,
+        name: &str,
+        path: Option<String>,
+        bytes: Vec<u8>,
+        origin: SourceKind,
+        vault: Option<&str>,
+    ) -> VkResult<(Job, bool)> {
+        let profile = self.profile();
+        let watcher = match &origin {
+            SourceKind::Watcher { id } => profile.watcher(id).cloned(),
+            _ => None,
+        };
+        let vault = vault.map(String::from).or_else(|| watcher.as_ref().map(|w| w.vault.clone())).or_else(|| self.default_vault());
+        let vault = vault.ok_or_else(|| VkError::Config("aucun coffre configuré : lancez l'onboarding (vk init)".into()))?;
+        if profile.vault(&vault).is_none() {
+            return Err(VkError::Config(format!("coffre inconnu : {vault}")));
+        }
+        let pipeline = watcher.as_ref().map(|w| w.pipeline.clone()).unwrap_or_else(|| profile.app.default_pipeline.clone());
+        let sha = vk_ingest::sha256_hex(&bytes);
+        let source = SourceRef { origin, path, name: name.to_string(), sha256: sha };
+        let est = estimate_tokens(&String::from_utf8_lossy(&bytes[..bytes.len().min(400_000)])).min(200_000);
+        let (job, created) = self.queue.enqueue(JobKind::Ingest, source, &pipeline, Some(&vault), 0, est)?;
+        if created {
+            self.queue.put_artifact(&job.id, "raw", &bytes)?;
+            self.hub.emit(Event::JobUpdated { job: job.clone() });
+        }
+        Ok((job, created))
+    }
+
+    /// Texte pur (ex. récap envoyé par un hook d'agent).
+    pub fn submit_text(&self, title: &str, text: &str, vault: Option<&str>, pipeline: Option<&str>) -> VkResult<(Job, bool)> {
+        let name = format!("{}.md", vk_vault::render::slugify(title, 80));
+        let body = if text.trim_start().starts_with("# ") { text.to_string() } else { format!("# {title}\n\n{text}") };
+        let (job, created) = self.submit_bytes(&name, None, body.into_bytes(), SourceKind::Hook, vault)?;
+        if created {
+            if let Some(p) = pipeline {
+                let mut j = job.clone();
+                j.pipeline = p.into();
+                j.kind = JobKind::Text;
+                return Ok((self.queue.update(&j)?, true));
+            }
+        }
+        Ok((job, created))
+    }
+
+    // ------------------------------------------------------------ exécution
+
+    /// Traite le prochain job exécutable. Renvoie son id, ou `None` si rien à faire.
+    pub fn run_once(&self) -> VkResult<Option<JobId>> {
+        if self.queue.is_paused(&PauseScope::Global)? {
+            // En pause globale, seules les étapes gratuites avancent (jusqu'à Redact).
+            return self.run_free_stages_once();
+        }
+        let Some(job) = self.queue.next_runnable(&[])? else { return Ok(None) };
+        let id = job.id.clone();
+        self.process(job);
+        Ok(Some(id))
+    }
+
+    fn run_free_stages_once(&self) -> VkResult<Option<JobId>> {
+        for job in self.queue.list(Some(JobState::Queued), 200)? {
+            if job.stage < Stage::Route {
+                let id = job.id.clone();
+                self.process(job);
+                return Ok(Some(id));
+            }
+        }
+        Ok(None)
+    }
+
+    /// Traite jusqu'à ce que la file soit vide (ou `max` jobs).
+    pub fn run_until_idle(&self, max: usize) -> VkResult<usize> {
+        let mut n = 0;
+        let mut seen = BTreeSet::new();
+        while n < max {
+            match self.run_once()? {
+                Some(id) => {
+                    n += 1;
+                    // Un job qui revient `queued` sans avancer (ex. pause) ne boucle pas indéfiniment.
+                    if !seen.insert((id.clone(), self.queue.get(&id)?.map(|j| j.stage))) {
+                        break;
+                    }
+                }
+                None => break,
+            }
+        }
+        Ok(n)
+    }
+
+    pub(crate) fn emit_job(&self, j: &Job) {
+        self.hub.emit(Event::JobUpdated { job: j.clone() });
+    }
+
+    // ------------------------------------------------------------ pause
+
+    pub fn set_pause(&self, scope: PauseScope, paused: bool) -> VkResult<()> {
+        self.queue.set_pause(&scope, paused)?;
+        match (&scope, paused) {
+            (PauseScope::Global, true) => self.cancel_global.read().unwrap_or_else(|p| p.into_inner()).cancel(),
+            (PauseScope::Global, false) => *self.cancel_global.write().unwrap_or_else(|p| p.into_inner()) = CancelToken::new(),
+            (PauseScope::Provider(id), true) => {
+                if let Some(t) = self.cancel_provider.lock().unwrap_or_else(|p| p.into_inner()).get(id) {
+                    t.cancel();
+                }
+            }
+            (PauseScope::Provider(id), false) => {
+                self.cancel_provider.lock().unwrap_or_else(|p| p.into_inner()).insert(id.clone(), CancelToken::new());
+            }
+            _ => {}
+        }
+        if !paused {
+            // Les jobs en pause / en attente de budget repartent.
+            for st in [JobState::Paused, JobState::WaitingBudget] {
+                for j in self.queue.list(Some(st), 10_000)? {
+                    if let Some(u) = self.queue.set_state(&j.id, JobState::Queued, None)? {
+                        self.emit_job(&u);
+                    }
+                }
+            }
+        }
+        self.hub.emit(Event::PauseChanged { scope, paused });
+        Ok(())
+    }
+
+    pub(crate) fn cancel_token_for(&self, provider: &str) -> CancelToken {
+        // Jeton combiné : annulé si la pause globale OU celle du fournisseur est déclenchée.
+        let g = self.cancel_global.read().unwrap_or_else(|p| p.into_inner()).clone();
+        let p = self.cancel_provider.lock().unwrap_or_else(|x| x.into_inner()).entry(provider.into()).or_default().clone();
+        CancelToken::child_of(&[&g, &p])
+    }
+
+    pub fn paused_providers(&self) -> VkResult<BTreeSet<String>> {
+        Ok(self
+            .queue
+            .paused_scopes()?
+            .into_iter()
+            .filter_map(|s| match s {
+                PauseScope::Provider(p) => Some(p),
+                _ => None,
+            })
+            .collect())
+    }
+
+    // ------------------------------------------------------------ fournisseurs
+
+    pub(crate) fn provider(&self, id: &str) -> VkResult<Arc<dyn Provider>> {
+        if let Some(p) = self.overrides.read().unwrap_or_else(|x| x.into_inner()).get(id) {
+            return Ok(p.clone());
+        }
+        let profile = self.profile();
+        let cfg = profile.provider(id).ok_or_else(|| VkError::Config(format!("fournisseur inconnu : {id}")))?;
+        if cfg.kind == ProviderKind::Agent {
+            let a = vk_agents::AgentProvider::from_cfg(&vk_agents::vk_config_shim::ProviderLike {
+                id: cfg.id.clone(),
+                command: cfg.command.clone().unwrap_or_default(),
+                adapter: cfg.adapter.clone(),
+                model_fast: cfg.model_fast.clone(),
+                model_smart: cfg.model_smart.clone(),
+                timeout_s: cfg.timeout_s,
+            })?;
+            return Ok(Arc::new(a));
+        }
+        let key = if cfg.kind == ProviderKind::Api { self.secrets.reveal_for_provider(id)? } else { None };
+        let http = self.http.read().unwrap_or_else(|x| x.into_inner()).clone();
+        Ok(Arc::new(vk_llm::providers::build(cfg, http, key, self.pricing.clone())?))
+    }
+
+    /// Test de connexion d'un fournisseur (bouton « tester » de l'écran LLM).
+    pub fn test_provider(&self, id: &str) -> VkResult<Usage> {
+        let p = self.provider(id)?;
+        let req = LlmRequest {
+            task: LlmTask::Classify,
+            system: "Réponds par un objet JSON {\"ok\": true}.".into(),
+            prompt: "test de connexion".into(),
+            max_output_tokens: 50,
+            sensitivity: Sensitivity::Public,
+            job_id: None,
+        };
+        let schema =
+            serde_json::json!({"type":"object","additionalProperties":false,"required":["ok"],"properties":{"ok":{"type":"boolean"}}});
+        let (_, u) = p.call_json(&req, &schema, &self.cancel_token_for(id))?;
+        self.queue.record_usage(&u)?;
+        self.hub.emit(Event::UsageRecorded { usage: u.clone() });
+        Ok(u)
+    }
+
+    // ------------------------------------------------------------ état
+
+    pub fn status(&self) -> VkResult<Status> {
+        let p = self.profile();
+        let (pending_jobs, pending_tokens) = self.queue.pending_estimate()?;
+        let paused = self.queue.paused_scopes()?;
+        let day = today();
+        let month: String = day.chars().take(7).collect();
+        let mut providers = vec![];
+        for pc in &p.providers {
+            let d = self.queue.usage_since(&pc.id, &day)?;
+            let m = self.queue.usage_since(&pc.id, &month)?;
+            providers.push(ProviderStatus {
+                id: pc.id.clone(),
+                kind: pc.kind,
+                model: pc.model_smart.clone().or(pc.model_fast.clone()).unwrap_or_default(),
+                paused: paused.contains(&PauseScope::Provider(pc.id.clone())),
+                has_key: pc.kind != ProviderKind::Api || self.secrets.has(&pc.id),
+                tokens_today: d.tokens,
+                cost_today: d.cost,
+                tokens_month: m.tokens,
+                cost_month: m.cost,
+                calls_today: d.calls,
+            });
+        }
+        let http = self.http.read().unwrap_or_else(|x| x.into_inner()).clone();
+        Ok(Status {
+            counts: self.queue.counts()?,
+            pending_jobs,
+            pending_tokens,
+            paused,
+            providers,
+            vaults: p.vaults.iter().map(|v| (v.id.clone(), v.path.clone(), v.root().is_dir())).collect(),
+            allowed_hosts: http
+                .guard()
+                .hosts()
+                .iter()
+                .map(|h| (h.provider.clone(), format!("{}://{}:{}", h.scheme, h.host, h.port)))
+                .collect(),
+            profile_errors: p.validate(),
+        })
+    }
+
+    // ------------------------------------------------------------ revue / annulation
+
+    pub fn plan_of(&self, job: &str) -> VkResult<Option<WritePlan>> {
+        self.queue.get_json(job, "plan")
+    }
+
+    pub fn preview(&self, job: &str) -> VkResult<Vec<OpPreview>> {
+        let plan = self.plan_of(job)?.ok_or_else(|| VkError::Other("aucun plan pour ce job".into()))?;
+        self.open_vault(&plan.vault)?.preview(&plan, &today())
+    }
+
+    /// Prompt exact envoyé (ou à envoyer) au LLM — option « voir ce qui part ».
+    pub fn prompt_of(&self, job: &str) -> VkResult<Option<String>> {
+        Ok(self.queue.get_artifact(job, "prompt")?.map(|b| String::from_utf8_lossy(&b).into_owned()))
+    }
+
+    /// Accepte un plan en revue (éventuellement modifié par l'utilisateur).
+    pub fn approve(&self, job: &str, edited: Option<WritePlan>) -> VkResult<Job> {
+        let mut j = self.queue.get(job)?.ok_or_else(|| VkError::Other("job inconnu".into()))?;
+        if j.state != JobState::NeedsReview {
+            return Err(VkError::Other(format!("job {job} n'est pas en revue ({})", j.state.as_str())));
+        }
+        if let Some(mut p) = edited {
+            // Un plan édité garde le job et le coffre d'origine ; sa base est recalculée.
+            let orig = self.plan_of(job)?.ok_or_else(|| VkError::Other("plan manquant".into()))?;
+            p.job_id = orig.job_id;
+            p.vault = orig.vault;
+            let v = self.open_vault(&p.vault)?;
+            vk_plan::rebase(&mut p, &v)?;
+            self.queue.put_json(job, "plan", &p)?;
+        }
+        self.queue.put_json(job, "approved", &true)?;
+        j.state = JobState::Queued;
+        j.stage = Stage::Apply;
+        let j = self.queue.update(&j)?;
+        self.emit_job(&j);
+        let id = j.id.clone();
+        self.process(j);
+        self.queue.get(&id)?.ok_or_else(|| VkError::Other("job disparu".into()))
+    }
+
+    pub fn reject(&self, job: &str) -> VkResult<()> {
+        if let Some(j) = self.queue.set_state(job, JobState::Cancelled, Some("rejeté en revue"))? {
+            self.emit_job(&j);
+        }
+        Ok(())
+    }
+
+    /// « Envoyer en Inbox » depuis la revue.
+    pub fn send_to_inbox(&self, job: &str) -> VkResult<Job> {
+        let mut p = self.plan_of(job)?.ok_or_else(|| VkError::Other("plan manquant".into()))?;
+        let v = self.open_vault(&p.vault)?;
+        vk_plan::redirect_to_inbox(&mut p, &v)?;
+        self.approve(job, Some(p))
+    }
+
+    pub fn retry(&self, job: &str) -> VkResult<()> {
+        let mut j = self.queue.get(job)?.ok_or_else(|| VkError::Other("job inconnu".into()))?;
+        if !matches!(j.state, JobState::Failed | JobState::Cancelled | JobState::WaitingBudget | JobState::Paused) {
+            return Err(VkError::Other("seul un job échoué, annulé ou bloqué peut être relancé".into()));
+        }
+        j.state = JobState::Queued;
+        j.last_error = None;
+        let j = self.queue.update(&j)?;
+        self.emit_job(&j);
+        Ok(())
+    }
+
+    pub fn set_priority(&self, job: &str, priority: i32) -> VkResult<()> {
+        let mut j = self.queue.get(job)?.ok_or_else(|| VkError::Other("job inconnu".into()))?;
+        j.priority = priority.clamp(-100, 100);
+        self.emit_job(&self.queue.update(&j)?);
+        Ok(())
+    }
+
+    pub fn cancel(&self, job: &str) -> VkResult<()> {
+        if let Some(j) = self.queue.set_state(job, JobState::Cancelled, Some("annulé par l'utilisateur"))? {
+            self.emit_job(&j);
+        }
+        Ok(())
+    }
+
+    fn revert_entries(&self, entries: Vec<(i64, String, String)>) -> VkResult<(usize, Vec<String>)> {
+        let mut ok = 0;
+        let mut conflicts = vec![];
+        for (id, vault, entry) in entries {
+            let u: vk_vault::UndoEntry = serde_json::from_str(&entry).map_err(|e| VkError::Other(e.to_string()))?;
+            match self.open_vault(&vault).and_then(|v| v.revert(&u)) {
+                Ok(()) => {
+                    self.queue.mark_reverted(id)?;
+                    ok += 1;
+                }
+                Err(VkError::Conflict(p)) => conflicts.push(p),
+                Err(e) => return Err(e),
+            }
+        }
+        Ok((ok, conflicts))
+    }
+
+    /// « Annuler ce job » : restaure l'état d'avant chaque écriture (sauf fichiers modifiés depuis).
+    pub fn undo_job(&self, job: &str) -> VkResult<(usize, Vec<String>)> {
+        let r = self.revert_entries(self.queue.undo_for_job(job)?)?;
+        if let Some(j) = self.queue.set_state(job, JobState::Cancelled, Some("annulé (undo)"))? {
+            self.emit_job(&j);
+        }
+        Ok(r)
+    }
+
+    /// « Annuler les N dernières heures ».
+    pub fn undo_since_hours(&self, hours: i64) -> VkResult<(usize, Vec<String>)> {
+        let since = (chrono::Local::now() - chrono::Duration::hours(hours)).format("%Y-%m-%dT%H:%M:%S%z").to_string();
+        self.revert_entries(self.queue.undo_since(&since)?)
+    }
+
+    // ------------------------------------------------------------ jardinage
+
+    pub fn lint(&self, vault: &str) -> VkResult<vk_garden::LintReport> {
+        vk_garden::lint(&self.open_vault(vault)?)
+    }
+
+    /// Jardinage manuel : liens automatiques + couleurs du graphe.
+    pub fn garden(&self, vault: &str) -> VkResult<usize> {
+        let v = self.open_vault(vault)?;
+        let mut n = 0;
+        if let Some(plan) = vk_garden::autolink_plan(&v, None, 5)? {
+            let r = v.apply(&plan, &today())?;
+            self.queue.record_undo(&plan.job_id, vault, &r.undo)?;
+            n += r.written.len();
+        }
+        let profile = self.profile();
+        if let Some(cfg) = profile.vault(vault) {
+            let existing = v.read(".obsidian/graph.json").ok().flatten();
+            let merged = vk_garden::graph_json(existing.as_deref(), cfg);
+            if let Some(u) = v.write_graph_config(&merged)? {
+                self.queue.record_undo(&format!("garden-graph-{}", today()), vault, &[u])?;
+                n += 1;
+            }
+        }
+        Ok(n)
+    }
+
+    /// « Où irait ce fichier ? » (écran Règles) : décision sans rien écrire.
+    pub fn route_test(&self, file_name: &str, text_head: &str, vault: Option<&str>) -> VkResult<vk_route::RouteDecision> {
+        let p = self.profile();
+        let v = vault.map(String::from).or_else(|| self.default_vault()).ok_or_else(|| VkError::Config("aucun coffre".into()))?;
+        let llm = p.llm.policy != vk_config::LlmPolicy::Off;
+        let router = vk_route::Router::new(&p)?;
+        Ok(router.decide(&p, &vk_route::RouteInput { file_name, text_head, vault: &v, forced_folder: None, llm_allowed: llm }))
+    }
+
+    pub fn pipeline(&self, name: &str) -> VkResult<PipelineCfg> {
+        pipeline::load(&self.paths.user_presets(), &self.presets_dir, name)
+    }
+
+    pub fn pricing(&self) -> &Pricing {
+        &self.pricing
+    }
+
+    pub fn registry(&self) -> &Registry {
+        &self.registry
+    }
+
+    pub(crate) fn redactor(&self) -> Redactor {
+        let p = self.profile();
+        Redactor::new(&p.redact.extra_patterns, p.redact.entropy)
+    }
+
+    /// Démarre les watchers et un worker en tâche de fond (mode daemon / app).
+    pub fn spawn_daemon(self: &Arc<Self>) -> VkResult<vk_watch_handle::Handle> {
+        vk_watch_handle::spawn(self.clone())
+    }
+}
+
+/// Crée le dossier d'un coffre neuf (onboarding « nouveau coffre »).
+fn vk_vault_bootstrap(root: &Path) -> VkResult<()> {
+    std::fs::create_dir_all(root).map_err(|e| VkError::Config(format!("création du coffre {} : {e}", root.display())))
+}
+
+fn load_pricing(paths: &AppPaths, presets: &Path) -> Pricing {
+    for p in [paths.user_presets().join("pricing.toml"), presets.join("pricing.toml")] {
+        if let Ok(t) = std::fs::read_to_string(&p) {
+            if let Ok(pr) = Pricing::parse(&t) {
+                return pr;
+            }
+        }
+    }
+    Pricing::default()
+}
+
+pub mod vk_watch_handle;
+
+#[cfg(test)]
+mod tests;

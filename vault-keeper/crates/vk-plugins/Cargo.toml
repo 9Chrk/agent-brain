@@ -1,0 +1,22 @@
+[package]
+name = "vk-plugins"
+description = "Hôte de plugins WebAssembly (wasmi) : sans réseau ni FS par construction, carburant limité."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+vk-types.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+wasmi = "0.38"
+wat = "1"
+toml.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+
+[lints]
+workspace = true

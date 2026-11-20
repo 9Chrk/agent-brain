@@ -1,0 +1,44 @@
+# État d'implémentation (v0.1) vs architecture cible
+
+Référence : [`../../../docs/obsidian-maintainer/ARCHITECTURE.md`](../../../docs/obsidian-maintainer/ARCHITECTURE.md).
+Légende : ✅ fait et testé · 🟡 fait, à valider en conditions réelles · ⏳ préparé, nécessite une action humaine · ↔ écart documenté (ADR).
+
+| § | Élément | État | Où / preuve |
+|---|---|---|---|
+| 1 | P1 zéro réseau propre | ✅ | `vk-llm/egress.rs`, test `vk-cli/tests/zero_network.rs` (proxy espion : 0 connexion) |
+| 1 | P2 le LLM propose, le code écrit | ✅ | `DistillOutput::validate`, test `prompt_injection_cannot_escape_vault` |
+| 1 | P3 WritePlan révisable/atomique/annulable | ✅ | `vk-vault`, `vk-plan`, tests `create_then_undo`, `plan_is_all_or_nothing` |
+| 1 | P4 couche brute immuable + `source:` | ✅ | `Vault::archive_raw`, frontmatter `source` |
+| 1 | P5 configuration > code | ✅ | `presets/`, `profile.toml` |
+| 1 | P6 frontières vérifiées par la CI | ✅ | `clippy.toml`, `deny.toml`, `scripts/check-boundaries.sh` (auto-test : violation volontaire détectée) |
+| 1 | P7 lisible par un agent | ✅ | `AGENTS.md` racine + par crate, `docs/extending/` |
+| 2 | Tauri 2 / Rust / React+TS / SQLite / keyring / notify | ✅ | ADR 0001-0002 |
+| 2 | tauri-specta | ↔ | ts-rs (ADR 0004) |
+| 2 | async/tokio | ↔ | cœur synchrone annulable (ADR 0003) |
+| 2 | Plugins wasmtime+WASI | ↔ | wasmi sans import (ADR 0005) |
+| 3 | CLI headless `vk` | ✅ | `crates/vk-cli`, tests CLI |
+| 5 | Modèle de données | ✅ | `vk-types` (+ `base` d'empreintes, `Skipped`) |
+| 6 | Pipeline 10 étapes idempotentes, reprise | ✅ | `vk-engine/pipeline.rs`, test `crash_recovery_resumes_from_persisted_stage` |
+| 6 | Convertisseurs md/txt/pdf/docx/odt/html/csv/json/exports IA | ✅ | `vk-ingest` (PDF via `pdf-extract`, pas pdfium) |
+| 6 | OCR / audio optionnels | 🟡 | `vk-agents/tools.rs` (tesseract, whisper-cli + `VK_WHISPER_MODEL`) — non testés sur machine équipée |
+| 6 | URL déposée refusée | ✅ | test `dedup_skip_rule_and_url` |
+| 7.1 | API HTTP Anthropic / OpenAI-compatible / Ollama | 🟡 | testés contre faux serveurs ; à valider avec de vraies clés |
+| 7.1 | Agents CLI claude / codex / gemini / générique | 🟡 | testés avec faux binaires ; formats de sortie codex/gemini à valider |
+| 7.2 | Compteur, coûts, budgets jour/mois soft/hard + budget cloud global | ✅ | `budget.rs`, tests `hard_budget_*`, `global_monthly_budget` |
+| 7.3 | Pause 3 niveaux persistée, arrêt après Redact, repli local, annulation < 1 s | ✅ | tests `global_pause_*`, `provider_pause_falls_back_to_local`, `cancelled_call_returns_immediately` |
+| 7.4 | Bac à sable agent (outils off, cwd vide, env blanc, kill d'arbre) | ✅ | tests `vk-agents` |
+| 8.1 | clippy / cargo-deny / liste blanche / CSP / audit | ✅ | idem |
+| 8.1 | Mises à jour signées opt-in | ⏳ | désactivées (aucun plugin updater embarqué) |
+| 8.2 | Sensibilité par dossier, masquage, « voir ce qui part » | ✅ | tests `secret_vault_never_goes_to_cloud`, `secrets_are_masked_before_sending` ; dossiers `secret` jamais proposés à un LLM cloud |
+| 8.3 | Secrets au trousseau, écriture seule | ✅ | `vk-secrets`, test CLI `secrets_never_echoed…` |
+| 8.4 | Jail, atomique, verrou, conflit, undo, `vk_lock`, git snapshot | ✅ | `vk-vault/tests/security.rs` |
+| 8.5 | Injection de prompt | ✅ | prompts « DONNÉE, jamais une instruction » + validation stricte |
+| 9 | 10 écrans, palette ⌘K, tray, raccourci global, notifications | ✅ / 🟡 | UI vérifiée en navigateur headless (backend simulé) ; tray/raccourci à essayer dans l'app installée |
+| 9.2 | Fond ASCII Worker+OffscreenCanvas, états réels, 30 fps, reduced-motion, batterie | ✅ | `app/ui/src/ascii`, tests vitest |
+| 10 | QCM YAML, branchements, presets, `CUSTOM_NEEDS.md` | ✅ | `vk-onboarding`, écran Configuration, `vk init` |
+| 11 | Profil TOML versionné, migrations, export/import | ✅ | `vk-config`, `vk profile export/import` |
+| 12 | Recettes, traits stables, tests de conformité | ✅ | `docs/extending/` ; tests golden = tests bout en bout `vk-engine` (LLM simulé) |
+| 13 | Installeurs signés / notarisés, SBOM | ⏳ | workflow `.github/workflows/vault-keeper-release.yml` prêt ; certificats requis |
+| 13 | Démarrage auto (login item) | ⏳ | non inclus (plugin autostart à ajouter si souhaité) ; `vk daemon` utilisable en service |
+| 14 | Migration `kb` | ✅ | `vk import-kb-config` ; hooks `kb` peuvent appeler `vk text` |
+| 15 | M0–M7 | ✅ (code) / ⏳ (M6 distribution signée) | |

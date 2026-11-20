@@ -1,0 +1,6 @@
+name = "majuscules"
+version = "0.1.0"
+description = "Exemple : met le texte ASCII en majuscules (démontre l'ABI)."
+stage = "redact"
+permissions = ["text"]
+module = "majuscules.wat"

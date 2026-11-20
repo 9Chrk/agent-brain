@@ -1,0 +1,14 @@
+[[providers]]
+id = "claude-cli"
+kind = "agent"
+command = "claude"
+adapter = "claude-code"
+timeout_s = 300
+
+[llm]
+policy = "cloud_first"
+
+[llm.routing]
+classify = "claude-cli"
+distill = "claude-cli"
+recap = "claude-cli"

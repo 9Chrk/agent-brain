@@ -1,0 +1,24 @@
+# Garde-fous compilés (P6). Ces méthodes/types sont INTERDITS partout.
+# Seuls les crates propriétaires d'une frontière lèvent l'interdiction
+# localement avec `#![allow(clippy::disallowed_methods, clippy::disallowed_types)]`
+# et `scripts/check-boundaries.sh` vérifie que ces exceptions n'apparaissent
+# QUE dans ces crates :
+#   réseau        -> vk-llm
+#   sous-process  -> vk-agents (et vk-engine pour `git` snapshot, via vk-vault)
+#   écriture FS   -> vk-vault (coffres), vk-queue (base interne), vk-config (profil),
+#                    vk-onboarding (CUSTOM_NEEDS.md hors coffre)
+disallowed-methods = [
+  { path = "std::fs::write", reason = "écriture disque : passer par vk-vault (coffre) ou vk-queue (données internes)" },
+  { path = "std::fs::remove_file", reason = "aucune suppression hors vk-vault (undo)" },
+  { path = "std::fs::remove_dir_all", reason = "aucune suppression récursive" },
+  { path = "std::fs::rename", reason = "renommage : vk-vault uniquement (écriture atomique)" },
+  { path = "std::fs::File::create", reason = "création de fichier : vk-vault / vk-queue uniquement" },
+  { path = "std::process::Command::new", reason = "sous-process : vk-agents uniquement" },
+  { path = "std::net::TcpStream::connect", reason = "réseau : vk-llm uniquement" },
+  { path = "std::net::TcpStream::connect_timeout", reason = "réseau : vk-llm uniquement" },
+  { path = "std::net::UdpSocket::bind", reason = "réseau : vk-llm uniquement" },
+]
+disallowed-types = [
+  { path = "std::net::TcpStream", reason = "réseau : vk-llm uniquement" },
+  { path = "std::net::UdpSocket", reason = "réseau : vk-llm uniquement" },
+]

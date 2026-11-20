@@ -1,7 +1,7 @@
 ---
 title: Obsidian Maintainer — Architecture cible
 type: architecture
-status: proposition (v0.1)
+status: implémentée (v0.1) — voir vault-keeper/ et vault-keeper/docs/architecture/STATUS.md
 created: 2026-11-20
 tags: [architecture, obsidian, desktop-app, securite, llm]
 ---

@@ -1,0 +1,6 @@
+target/
+app/ui/node_modules/
+app/ui/dist/
+app/src-tauri/gen/
+*.tsbuildinfo
+.DS_Store

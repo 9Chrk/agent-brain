@@ -1,0 +1,18 @@
+# Preset « Vie perso / admin » : l'administratif et la santé ne quittent jamais la machine.
+[[vaults]]
+id = "main"
+[vaults.folders."20-Perso"]
+color = "#818cf8"
+default_type = "note"
+[vaults.folders."21-Administratif"]
+color = "#f87171"
+sensitivity = "secret"
+[vaults.folders."22-Sante"]
+color = "#4ade80"
+sensitivity = "secret"
+
+[[routing.rules]]
+pattern = "(recu|reçu|facture|factuur|invoice|fiche.de.paie|avertissement|impot|impôt)"
+action = "route"
+vault = "main"
+folder = "21-Administratif"

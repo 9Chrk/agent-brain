@@ -1,0 +1,6 @@
+# Transcriptions (audio, export de conversation IA) : récap + décisions.
+name = "transcript"
+stages = ["detect", "convert", "archive", "redact", "route", "distill", "plan", "review", "apply", "garden"]
+prompt = "recap"
+max_input_chars = 30000
+max_output_tokens = 3000

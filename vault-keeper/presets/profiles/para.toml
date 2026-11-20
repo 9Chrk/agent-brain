@@ -1,0 +1,12 @@
+# Preset PARA (Tiago Forte).
+[[vaults]]
+id = "main"
+[vaults.folders."1-Projets"]
+color = "#1f56f9"
+default_type = "projet"
+[vaults.folders."2-Domaines"]
+color = "#a752e0"
+[vaults.folders."3-Ressources"]
+color = "#71e052"
+[vaults.folders."4-Archives"]
+color = "#6b7280"

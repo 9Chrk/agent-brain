@@ -1,0 +1,20 @@
+[package]
+name = "vk-watch"
+description = "Surveillance de dossiers (notify) avec debounce et filtres glob."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+vk-types.workspace = true
+vk-config.workspace = true
+notify = "6"
+notify-debouncer-mini = "0.4"
+
+[dev-dependencies]
+tempfile.workspace = true
+
+
+[lints]
+workspace = true

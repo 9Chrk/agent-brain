@@ -1,0 +1,587 @@
+//! `vk` — CLI headless de Vault Keeper. Même cœur que l'app : utile sur un
+//! serveur, dans un script, depuis un hook d'agent, et pour qu'un agent teste
+//! une modification sans lancer l'interface.
+
+use anyhow::{bail, Context, Result};
+use clap::{Parser, Subcommand};
+use std::io::{BufRead, Read, Write};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use vk_config::{AppPaths, Profile};
+use vk_engine::Engine;
+use vk_onboarding::{Answer, Answers, Questionnaire};
+use vk_types::*;
+
+#[derive(Parser)]
+#[command(name = "vk", version, about = "Vault Keeper — ingestion sûre vers des coffres Obsidian")]
+struct Cli {
+    /// Sortie JSON (pour scripts et agents).
+    #[arg(long, global = true)]
+    json: bool,
+    #[command(subcommand)]
+    cmd: Cmd,
+}
+
+#[derive(Subcommand)]
+enum Cmd {
+    /// Questionnaire d'onboarding → profile.toml (et CUSTOM_NEEDS.md si besoin).
+    Init {
+        /// Réponses pré-remplies (JSON : {"id_question": "texte" | ["option", …]}).
+        #[arg(long)]
+        answers: Option<PathBuf>,
+        /// Écraser un profil existant.
+        #[arg(long)]
+        force: bool,
+    },
+    /// État : file, pauses, fournisseurs, tokens du jour / du mois.
+    Status,
+    /// Déposer des fichiers.
+    Add {
+        files: Vec<PathBuf>,
+        #[arg(long)]
+        vault: Option<String>,
+    },
+    /// Déposer un texte lu sur stdin (hooks d'agents).
+    Text {
+        #[arg(long)]
+        title: String,
+        #[arg(long)]
+        vault: Option<String>,
+        #[arg(long)]
+        pipeline: Option<String>,
+    },
+    /// Traiter la file jusqu'à ce qu'elle soit vide.
+    Run {
+        #[arg(long, default_value_t = 1000)]
+        max: usize,
+    },
+    /// Watchers + worker en continu (service launchd / systemd).
+    Daemon,
+    /// Lister les jobs.
+    Queue {
+        #[arg(long)]
+        state: Option<String>,
+        #[arg(long, default_value_t = 50)]
+        limit: usize,
+    },
+    /// Revue des WritePlan.
+    Review {
+        #[command(subcommand)]
+        action: ReviewCmd,
+    },
+    /// Relancer un job échoué / annulé / bloqué.
+    Retry { job: String },
+    /// Annuler un job (en attente) ou défaire ses écritures (`--undo`).
+    Cancel { job: String },
+    /// Défaire : un job, ou les N dernières heures.
+    Undo {
+        job: Option<String>,
+        #[arg(long)]
+        hours: Option<i64>,
+    },
+    /// Mettre en pause : `global`, `provider:<id>`, `source:<watcher>` ou `source:vault:<id>`.
+    Pause { scope: Option<String> },
+    /// Reprendre (même syntaxe que pause).
+    Resume { scope: Option<String> },
+    /// Clés API dans le trousseau de l'OS.
+    Secrets {
+        #[command(subcommand)]
+        action: SecretCmd,
+    },
+    /// Tester la connexion d'un fournisseur.
+    TestProvider { id: String },
+    /// Rapport qualité d'un coffre.
+    Lint { vault: Option<String> },
+    /// Jardinage : liens automatiques + couleurs du graphe.
+    Garden { vault: Option<String> },
+    /// Journal des sorties réseau.
+    Audit {
+        #[arg(long, default_value_t = 50)]
+        limit: usize,
+    },
+    /// Où irait ce fichier ?
+    RouteTest {
+        name: String,
+        #[arg(long, default_value = "")]
+        content: String,
+    },
+    /// Importer kb/config.json (pipeline Python) en profil.
+    ImportKbConfig {
+        path: PathBuf,
+        #[arg(long)]
+        force: bool,
+    },
+    /// Exporter / importer le profil (sans secret) pour recréer un setup.
+    Profile {
+        #[command(subcommand)]
+        action: ProfileCmd,
+    },
+    /// Diagnostic : profil, coffres, trousseau, fournisseurs, outils.
+    Doctor,
+}
+
+#[derive(Subcommand)]
+enum ReviewCmd {
+    List,
+    Show { job: String },
+    Approve { job: String },
+    Reject { job: String },
+    Inbox { job: String },
+}
+
+#[derive(Subcommand)]
+enum SecretCmd {
+    /// Lit la clé sans écho (ou sur stdin si redirigé).
+    Set {
+        provider: String,
+    },
+    Delete {
+        provider: String,
+    },
+    Has {
+        provider: String,
+    },
+}
+
+#[derive(Subcommand)]
+enum ProfileCmd {
+    Show,
+    Export {
+        path: PathBuf,
+    },
+    Import {
+        path: PathBuf,
+        #[arg(long)]
+        force: bool,
+    },
+    Validate {
+        path: Option<PathBuf>,
+    },
+}
+
+/// Presets livrés : `VK_PRESETS`, à côté du binaire, ou dans les sources.
+fn presets_dir() -> PathBuf {
+    if let Ok(p) = std::env::var("VK_PRESETS") {
+        return PathBuf::from(p);
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        for c in ["../presets", "../share/vault-keeper/presets", "../Resources/presets", "presets"] {
+            if let Some(d) = exe.parent().map(|p| p.join(c)) {
+                if d.join("questionnaire.yaml").is_file() {
+                    return d;
+                }
+            }
+        }
+    }
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../presets")
+}
+
+fn engine() -> Result<Arc<Engine>> {
+    let paths = AppPaths::resolve()?;
+    let secrets: Arc<dyn vk_secrets::SecretStore> = Arc::from(vk_secrets::default_store());
+    Ok(Engine::open(paths, presets_dir(), secrets)?)
+}
+
+fn out<T: serde::Serialize>(json: bool, v: &T, human: impl FnOnce()) {
+    if json {
+        println!("{}", serde_json::to_string_pretty(v).unwrap_or_default());
+    } else {
+        human();
+    }
+}
+
+fn parse_scope(s: Option<&str>) -> Result<PauseScope> {
+    let s = s.unwrap_or("global");
+    if s == "global" {
+        return Ok(PauseScope::Global);
+    }
+    PauseScope::from_key(s).with_context(|| format!("portée inconnue « {s} » (global | provider:<id> | source:<id>)"))
+}
+
+fn vault_or_default(e: &Engine, v: Option<String>) -> Result<String> {
+    v.or_else(|| e.default_vault()).context("aucun coffre : lancez `vk init`")
+}
+
+fn prompt_line(q: &str, default: Option<&str>) -> Result<String> {
+    print!("{q}{} ", default.map(|d| format!(" [{d}]")).unwrap_or_default());
+    std::io::stdout().flush()?;
+    let mut s = String::new();
+    std::io::stdin().lock().read_line(&mut s)?;
+    let s = s.trim().to_string();
+    Ok(if s.is_empty() { default.unwrap_or("").to_string() } else { s })
+}
+
+fn ask(q: &vk_onboarding::Question) -> Result<Option<Answer>> {
+    use vk_onboarding::Kind;
+    println!("\n▸ {}", q.question);
+    if let Some(h) = &q.help {
+        println!("  ({h})");
+    }
+    match q.kind {
+        Kind::Single | Kind::Multi => {
+            for (i, o) in q.options.iter().enumerate() {
+                println!("  {}. {}", i + 1, o.label);
+            }
+            let hint = if q.kind == Kind::Multi { "numéros séparés par des virgules" } else { "numéro" };
+            let def = q.default.as_ref().and_then(|d| q.options.iter().position(|o| &o.id == d)).map(|i| (i + 1).to_string());
+            loop {
+                let a = prompt_line(&format!("  → {hint} :"), def.as_deref())?;
+                if a.is_empty() {
+                    return Ok(None);
+                }
+                let ids: Option<Vec<String>> = a
+                    .split(',')
+                    .map(|x| x.trim().parse::<usize>().ok().and_then(|n| q.options.get(n.wrapping_sub(1))).map(|o| o.id.clone()))
+                    .collect();
+                match ids {
+                    Some(v) if !v.is_empty() && (q.kind == Kind::Multi || v.len() == 1) => return Ok(Some(Answer::Choices(v))),
+                    _ => println!("  réponse invalide"),
+                }
+            }
+        }
+        _ => {
+            let a = prompt_line("  →", q.default.as_deref())?;
+            Ok(if a.is_empty() { None } else { Some(Answer::Free(a)) })
+        }
+    }
+}
+
+fn cmd_init(e: &Engine, answers: Option<PathBuf>, force: bool) -> Result<()> {
+    if e.paths.profile().exists() && !force {
+        bail!("un profil existe déjà ({}) : --force pour le remplacer", e.paths.profile().display());
+    }
+    let presets = presets_dir();
+    let q = Questionnaire::parse(&std::fs::read_to_string(presets.join("questionnaire.yaml"))?)?;
+    let mut a: Answers = match &answers {
+        Some(p) => serde_json::from_str(&std::fs::read_to_string(p)?)?,
+        None => Answers::new(),
+    };
+    if answers.is_none() {
+        println!("Vault Keeper — configuration (≈ 3 min). Entrée = valeur par défaut.");
+        let mut cur: Option<String> = None;
+        while let Some(question) = q.next_after(cur.as_deref(), &a).cloned() {
+            if let Some(ans) = ask(&question)? {
+                a.insert(question.id.clone(), ans);
+            }
+            cur = Some(question.id);
+        }
+    }
+    let mut p = q.build_profile(&a, &presets, None)?;
+    vk_onboarding::detect_folders(&mut p);
+    e.set_profile(p.clone())?;
+    println!("✓ profil écrit : {}", e.paths.profile().display());
+    if let Some(Answer::Free(need)) = a.get(vk_onboarding::CUSTOM_NEEDS_ID) {
+        if !need.trim().is_empty() {
+            let docs = vk_onboarding::extending_index(&presets.join("../docs/extending"));
+            let md = vk_onboarding::custom_needs_md(need, &p, &docs);
+            let path = e.paths.config_dir.join("CUSTOM_NEEDS.md");
+            vk_onboarding::write_custom_needs(&path, &md)?;
+            println!("✓ besoin spécifique décrit dans {} (prompt prêt à coller dans ton agent)", path.display());
+        }
+    }
+    for pc in p.providers.iter().filter(|x| x.kind == ProviderKind::Api) {
+        println!("→ enregistre la clé de {} : vk secrets set {}", pc.id, pc.id);
+        if pc.model_fast.as_deref() == Some("A-RENSEIGNER") {
+            println!("→ renseigne model_fast / model_smart de {} dans {}", pc.id, e.paths.profile().display());
+        }
+    }
+    Ok(())
+}
+
+fn print_job(j: &Job) {
+    println!(
+        "{}  {:<14} {:<8} {:<30} {}",
+        j.id,
+        j.state.as_str(),
+        j.stage.as_str(),
+        j.source.name.chars().take(30).collect::<String>(),
+        j.last_error.clone().unwrap_or_default().chars().take(80).collect::<String>()
+    );
+}
+
+fn main() -> Result<()> {
+    let cli = Cli::parse();
+    let json = cli.json;
+    if std::env::var("VK_CHILD").is_ok() && matches!(cli.cmd, Cmd::Text { .. } | Cmd::Add { .. }) {
+        // Appel depuis un agent lancé par Vault Keeper lui-même : pas de boucle.
+        return Ok(());
+    }
+    let e = engine()?;
+    match cli.cmd {
+        Cmd::Init { answers, force } => cmd_init(&e, answers, force)?,
+        Cmd::Status => {
+            let s = e.status()?;
+            out(json, &s, || {
+                println!("File : {:?}", s.counts);
+                println!("En attente : {} job(s) ≈ {} tokens", s.pending_jobs, s.pending_tokens);
+                println!("Pauses : {:?}", s.paused.iter().map(|p| p.key()).collect::<Vec<_>>());
+                for p in &s.providers {
+                    println!(
+                        "  {:<14} {:?}{}  aujourd'hui {} tok / {:.3} $  ·  mois {} tok / {:.3} $",
+                        p.id,
+                        p.kind,
+                        if p.paused { " [PAUSE]" } else { "" },
+                        p.tokens_today,
+                        p.cost_today,
+                        p.tokens_month,
+                        p.cost_month
+                    );
+                }
+                println!("Hôtes réseau autorisés : {:?}", s.allowed_hosts);
+                for err in &s.profile_errors {
+                    println!("⚠ {err}");
+                }
+            });
+        }
+        Cmd::Add { files, vault } => {
+            for f in files {
+                match e.submit_file(&f, SourceKind::Cli, vault.as_deref()) {
+                    Ok((j, true)) => println!("+ {} {}", j.id, f.display()),
+                    Ok((j, false)) => println!("= {} déjà en file ({})", j.id, f.display()),
+                    Err(err) => eprintln!("✗ {} : {err}", f.display()),
+                }
+            }
+        }
+        Cmd::Text { title, vault, pipeline } => {
+            let mut s = String::new();
+            std::io::stdin().read_to_string(&mut s)?;
+            let (j, created) = e.submit_text(&title, &s, vault.as_deref(), pipeline.as_deref())?;
+            out(json, &j, || println!("{} {}", if created { "+" } else { "=" }, j.id));
+        }
+        Cmd::Run { max } => {
+            let n = e.run_until_idle(max)?;
+            println!("{n} job(s) traité(s)");
+        }
+        Cmd::Daemon => {
+            let rx = e.subscribe();
+            let _h = e.spawn_daemon()?;
+            println!("vault-keeper : watchers actifs (Ctrl+C pour arrêter)");
+            for ev in rx {
+                match ev {
+                    Event::JobUpdated { job } => print_job(&job),
+                    Event::Log { level, message } => println!("[{level}] {message}"),
+                    Event::Egress { record } => println!("[réseau] {} → {} ({})", record.provider, record.host, record.reason),
+                    _ => {}
+                }
+            }
+        }
+        Cmd::Queue { state, limit } => {
+            let st = state.as_deref().map(|s| JobState::parse(s).with_context(|| format!("état inconnu {s}"))).transpose()?;
+            let jobs = e.queue.list(st, limit)?;
+            out(json, &jobs, || jobs.iter().for_each(print_job));
+        }
+        Cmd::Review { action } => match action {
+            ReviewCmd::List => {
+                let jobs = e.queue.list(Some(JobState::NeedsReview), 500)?;
+                out(json, &jobs, || jobs.iter().for_each(print_job));
+            }
+            ReviewCmd::Show { job } => {
+                let plan = e.plan_of(&job)?.context("aucun plan")?;
+                let pv = e.preview(&job)?;
+                out(json, &(plan.clone(), pv.clone()), || {
+                    println!("Confiance {:.2} — {}", plan.confidence, plan.rationale);
+                    for p in &pv {
+                        println!("\n── {} {} ──", p.op, p.path);
+                        println!("{}", p.after);
+                    }
+                    if let Ok(Some(pr)) = e.prompt_of(&job) {
+                        println!("\n── prompt envoyé ({} caractères) ──", pr.chars().count());
+                    }
+                });
+            }
+            ReviewCmd::Approve { job } => print_job(&e.approve(&job, None)?),
+            ReviewCmd::Reject { job } => e.reject(&job)?,
+            ReviewCmd::Inbox { job } => print_job(&e.send_to_inbox(&job)?),
+        },
+        Cmd::Retry { job } => e.retry(&job)?,
+        Cmd::Cancel { job } => e.cancel(&job)?,
+        Cmd::Undo { job, hours } => {
+            let (n, conflicts) = match (job, hours) {
+                (Some(j), _) => e.undo_job(&j)?,
+                (None, Some(h)) => e.undo_since_hours(h)?,
+                _ => bail!("préciser un job ou --hours N"),
+            };
+            println!("{n} écriture(s) annulée(s)");
+            for c in conflicts {
+                println!("⚠ {c} modifié depuis : non annulé (vérifiez à la main)");
+            }
+        }
+        Cmd::Pause { scope } => {
+            let s = parse_scope(scope.as_deref())?;
+            e.set_pause(s.clone(), true)?;
+            println!("⏸ {}", s.key());
+        }
+        Cmd::Resume { scope } => {
+            let s = parse_scope(scope.as_deref())?;
+            e.set_pause(s.clone(), false)?;
+            println!("▶ {}", s.key());
+        }
+        Cmd::Secrets { action } => match action {
+            SecretCmd::Set { provider } => {
+                if e.profile().provider(&provider).is_none() {
+                    bail!("fournisseur inconnu dans le profil : {provider}");
+                }
+                let key = if atty_stdin() {
+                    rpassword::prompt_password(format!("Clé pour {provider} (masquée) : "))?
+                } else {
+                    let mut s = String::new();
+                    std::io::stdin().read_line(&mut s)?;
+                    s
+                };
+                e.secrets().set(&provider, key.trim())?;
+                println!("✓ clé enregistrée dans le trousseau de l'OS (jamais sur disque en clair)");
+            }
+            SecretCmd::Delete { provider } => e.secrets().delete(&provider)?,
+            SecretCmd::Has { provider } => println!("{}", e.secrets().has(&provider)),
+        },
+        Cmd::TestProvider { id } => {
+            let u = e.test_provider(&id)?;
+            out(json, &u, || {
+                println!("✓ {} répond ({} ms, {} tokens{})", id, u.latency_ms, u.total_tokens(), if u.measured { "" } else { ", estimés" })
+            });
+        }
+        Cmd::Lint { vault } => {
+            let v = vault_or_default(&e, vault)?;
+            let r = e.lint(&v)?;
+            out(json, &r, || {
+                println!("{} notes, {} problème(s)", r.notes, r.issues());
+                for (n, m) in &r.missing_fields {
+                    println!("  champs manquants {n} : {}", m.join(", "));
+                }
+                for (n, l) in &r.broken_links {
+                    println!("  lien cassé {n} → [[{l}]]");
+                }
+                for n in &r.orphans {
+                    println!("  orpheline {n}");
+                }
+                for n in &r.outside_allowed {
+                    println!("  hors dossiers autorisés {n}");
+                }
+            });
+        }
+        Cmd::Garden { vault } => {
+            let v = vault_or_default(&e, vault)?;
+            println!("{} fichier(s) mis à jour (annulable : vk undo --hours 1)", e.garden(&v)?);
+        }
+        Cmd::Audit { limit } => {
+            let r = e.queue.list_egress(limit)?;
+            out(json, &r, || {
+                for x in &r {
+                    println!(
+                        "{} {:<5} {:<12} {:<28} ↑{} ↓{} {} {}",
+                        x.at,
+                        if x.allowed { "OK" } else { "REFUS" },
+                        x.provider,
+                        x.host,
+                        x.bytes_out,
+                        x.bytes_in,
+                        &x.payload_sha256[..12.min(x.payload_sha256.len())],
+                        x.reason
+                    );
+                }
+            });
+        }
+        Cmd::RouteTest { name, content } => {
+            let d = e.route_test(&name, &content, None)?;
+            out(json, &d, || println!("{d:?}"));
+        }
+        Cmd::ImportKbConfig { path, force } => {
+            if e.paths.profile().exists() && !force {
+                bail!("un profil existe déjà : --force pour le remplacer");
+            }
+            let (p, warns) = vk_config::kb_import::from_kb_json(&std::fs::read_to_string(&path)?)?;
+            e.set_profile(p)?;
+            println!("✓ profil importé depuis {}", path.display());
+            for w in warns {
+                println!("⚠ {w}");
+            }
+        }
+        Cmd::Profile { action } => match action {
+            ProfileCmd::Show => println!("{}", e.profile().to_toml()?),
+            ProfileCmd::Export { path } => {
+                export_profile(&e.profile(), &path)?;
+                println!("✓ exporté (sans secret) : {}", path.display());
+            }
+            ProfileCmd::Import { path, force } => {
+                if e.paths.profile().exists() && !force {
+                    bail!("un profil existe déjà : --force pour le remplacer");
+                }
+                e.set_profile(Profile::load(&path)?)?;
+                println!("✓ importé. Ressaisis les clés API : vk secrets set <id>");
+            }
+            ProfileCmd::Validate { path } => {
+                let p = match path {
+                    Some(p) => Profile::load(&p)?,
+                    None => e.profile(),
+                };
+                let errs = p.validate();
+                if errs.is_empty() {
+                    println!("✓ profil valide");
+                } else {
+                    for x in &errs {
+                        println!("✗ {x}");
+                    }
+                    std::process::exit(1);
+                }
+            }
+        },
+        Cmd::Doctor => doctor(&e)?,
+    }
+    Ok(())
+}
+
+fn atty_stdin() -> bool {
+    use std::io::IsTerminal;
+    std::io::stdin().is_terminal()
+}
+
+fn export_profile(p: &Profile, path: &Path) -> Result<()> {
+    // `save` valide (refuse un secret) et écrit de façon atomique.
+    p.save(path)?;
+    Ok(())
+}
+
+fn doctor(e: &Engine) -> Result<()> {
+    let mut ok = true;
+    let mut line = |good: bool, msg: String| {
+        println!("{} {msg}", if good { "✓" } else { "✗" });
+        ok &= good;
+    };
+    let p = e.profile();
+    line(e.paths.profile().exists(), format!("profil : {}", e.paths.profile().display()));
+    let errs = p.validate();
+    line(errs.is_empty(), format!("profil valide{}", if errs.is_empty() { String::new() } else { format!(" : {}", errs.join(" ; ")) }));
+    line(!p.vaults.is_empty(), format!("{} coffre(s) configuré(s)", p.vaults.len()));
+    for v in &p.vaults {
+        let r = v.root();
+        let writable = std::fs::metadata(&r).map(|m| !m.permissions().readonly()).unwrap_or(false);
+        line(r.is_dir() && writable, format!("coffre {} : {} {}", v.id, r.display(), if r.is_dir() { "" } else { "(introuvable)" }));
+    }
+    for w in &p.watchers {
+        line(w.root().is_dir(), format!("watcher {} : {}", w.id, w.root().display()));
+    }
+    for pc in &p.providers {
+        match pc.kind {
+            ProviderKind::Api => line(e.secrets().has(&pc.id), format!("{} : clé dans le trousseau", pc.id)),
+            ProviderKind::Agent => line(
+                vk_agents::which(pc.command.as_deref().unwrap_or("")).is_some(),
+                format!("{} : commande « {} » trouvée", pc.id, pc.command.clone().unwrap_or_default()),
+            ),
+            ProviderKind::Local => line(
+                true,
+                format!("{} : local ({}) — testez avec `vk test-provider {}`", pc.id, pc.base_url.clone().unwrap_or_default(), pc.id),
+            ),
+        }
+    }
+    for (t, present) in vk_agents::tools::available() {
+        println!("{} outil optionnel {t}", if present { "✓" } else { "·" });
+    }
+    println!("{} git (snapshots optionnels)", if vk_agents::which("git").is_some() { "✓" } else { "·" });
+    println!("· agents détectés : {:?}", vk_agents::detect_agents().iter().map(|a| a.0.clone()).collect::<Vec<_>>());
+    println!("· presets : {}", presets_dir().display());
+    println!("· données : {}", e.paths.data_dir.display());
+    if !ok {
+        std::process::exit(1);
+    }
+    Ok(())
+}

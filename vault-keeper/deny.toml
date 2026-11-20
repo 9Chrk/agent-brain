@@ -1,0 +1,55 @@
+# Garde-fous de dépendances (P6) — `cargo deny check`.
+# Chaque capacité dangereuse n'est atteignable QUE par le crate propriétaire
+# de la frontière (`wrappers`). Un autre crate qui importe ces dépendances → CI rouge.
+
+[graph]
+all-features = false
+# Cibles desktop uniquement : Tauri ne tire `reqwest`/`hyper` que pour Android/iOS.
+targets = [
+  "x86_64-apple-darwin", "aarch64-apple-darwin",
+  "x86_64-pc-windows-msvc", "aarch64-pc-windows-msvc",
+  "x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu",
+]
+
+[advisories]
+version = 2
+yanked = "deny"
+
+[licenses]
+version = 2
+confidence-threshold = 0.8
+allow = [
+  "MIT", "Apache-2.0", "Apache-2.0 WITH LLVM-exception", "BSD-2-Clause", "BSD-3-Clause",
+  "ISC", "Unicode-3.0", "Unicode-DFS-2016", "Zlib", "MPL-2.0", "CC0-1.0", "BSL-1.0", "0BSD",
+  "CDLA-Permissive-2.0", "MIT-0",
+]
+
+[bans]
+multiple-versions = "allow"
+wildcards = "deny"
+allow-wildcard-paths = true
+deny = [
+  # Réseau : uniquement vk-llm.
+  { crate = "ureq", wrappers = ["vk-llm"] },
+  { crate = "reqwest" },
+  { crate = "hyper" },
+  { crate = "tokio-tungstenite" },
+  { crate = "curl" },
+  # Base interne : uniquement vk-queue.
+  { crate = "rusqlite", wrappers = ["vk-queue"] },
+  # Trousseau : uniquement vk-secrets.
+  { crate = "keyring", wrappers = ["vk-secrets"] },
+  # Exécution de code tiers : uniquement vk-plugins.
+  { crate = "wasmi", wrappers = ["vk-plugins"] },
+  { crate = "wasmtime" },
+  # Surveillance FS : uniquement vk-watch.
+  { crate = "notify", wrappers = ["vk-watch", "notify-debouncer-mini"] },
+  { crate = "notify-debouncer-mini", wrappers = ["vk-watch"] },
+  # Télémétrie : jamais.
+  { crate = "sentry" },
+  { crate = "opentelemetry" },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

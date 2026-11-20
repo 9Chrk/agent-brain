@@ -1,0 +1,25 @@
+[package]
+name = "vk-vault"
+description = "SEUL crate qui écrit dans un coffre : jail, écriture atomique, verrou, mtime, journal d'annulation."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+vk-types.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+regex.workspace = true
+sha2.workspace = true
+hex.workspace = true
+strsim.workspace = true
+unicode-normalization.workspace = true
+
+
+[dev-dependencies]
+tempfile.workspace = true
+
+
+[lints]
+workspace = true

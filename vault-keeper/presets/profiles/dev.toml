@@ -1,0 +1,24 @@
+# Preset « Mémoire technique de dev » (structure de l'AgentMemory de kb).
+[[vaults]]
+id = "main"
+[vaults.folders."01-Projets"]
+color = "#1f56f9"
+default_type = "projet"
+[vaults.folders."02-Architecture"]
+color = "#a752e0"
+default_type = "note"
+[vaults.folders."03-Debug-Runbooks"]
+color = "#f58e2e"
+default_type = "runbook"
+[vaults.folders."04-APIs"]
+color = "#71e052"
+default_type = "note"
+[vaults.folders."05-Sessions"]
+color = "#14b8a6"
+default_type = "session"
+
+[[routing.rules]]
+pattern = "(runbook|postmortem|incident)"
+action = "route"
+vault = "main"
+folder = "03-Debug-Runbooks"

@@ -1,0 +1,6 @@
+name = "espaces"
+version = "0.1.0"
+description = "Exemple : fusionne les espaces consécutifs et retire les espaces de fin de ligne."
+stage = "redact"
+permissions = ["text"]
+module = "espaces.wat"

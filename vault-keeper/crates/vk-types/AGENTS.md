@@ -1,0 +1,13 @@
+# vk-types
+
+**Rôle** : types de domaine partagés par tous les crates et par l'UI (via ts-rs) : `Job`, `Stage`, `WritePlan`, `WriteOp`, `Usage`, `Event`, `PauseScope`, `EgressRecord`, `Sensitivity`, `DistillOutput`, trait `Provider`, `CancelToken`.
+
+**Invariants**
+- Aucune IO (ni fichier, ni réseau, ni process). Seule horloge : `now_iso()` / `today()`.
+- `WriteOp` n'a ni `Delete` ni `Overwrite`.
+- `ProviderKind::allows(Secret)` n'est vrai que pour `Local`.
+- `DistillOutput::validate` est la barrière contre une sortie LLM malveillante : longueurs, enums, chemins relatifs (`is_safe_relative`).
+
+**Étendre** : ajouter un champ → `just gen-bindings` (types TS régénérés). Ajouter une étape → `Stage::ALL` + `vk-engine/src/pipeline.rs`.
+
+**Tests** : `cargo test -p vk-types`
