@@ -1,22 +1,21 @@
 """CLI du pipeline de connaissances.  Usage : python3 -m kb <commande>  (depuis ~/.agents)
 
-  garden                 liens + index + couleurs + rapport qualité + file d'attente + inbox (toutes les heures)
-  lint [--fix]           rapport qualité (--fix : complète les en-têtes manquants) (00-Index/QUALITE.md de chaque coffre)
+  garden                 liens + index + couleurs + rapport qualité + worker SQLite + FTS5
+  search "<requête>"     recherche plein texte instantanée (< 10 ms, SQLite FTS5)
+  index                  reconstruit l'index plein texte FTS5
+  worker [max]           traite les tâches en attente de la file SQLite avec Qwen local
+  status                 état : LLM local, file SQLite, derniers journaux
+  lint [--fix]           rapport qualité (00-Index/QUALITE.md de chaque coffre)
   graph                  couleurs du graphe seules
   ingest                 traite le dossier de dépôt ~/Inbox-Obsidian
-  queue                  rejoue les tâches LLM en attente
-  import-chatgpt <zip|json> [--distill]
-  capture-hook <Event>   (appelé par les hooks Claude Code, lit le payload sur stdin)
-  capture-worker <Event> <transcript> <session> <cwd>
-  capture-now <transcript> [cwd] [--recap]   capture manuelle d'une session
-  status                 état : LLM, file d'attente, derniers journaux
 """
 from __future__ import annotations
 
+import argparse
 import os
 import sys
 
-from . import capture, graph, ingest, linker, lint, llm, queue, worker
+from . import capture, graph, ingest, linker, lint, llm, queue, search, worker
 from . import vaultlib as V
 
 
@@ -90,6 +89,21 @@ def main(argv: list) -> int:
         max_j = int(args[0]) if args and args[0].isdigit() else 10
         done = worker.run_worker(max_jobs=max_j)
         print(f"Worker local : {done} tâche(s) traitée(s)")
+    elif cmd == "index":
+        n = search.rebuild_index()
+        print(f"Index FTS5 reconstruit : {n} note(s) indexée(s).")
+    elif cmd == "search":
+        if not args:
+            print("Usage: kb search \"<mots-clés>\" [--project P] [--vault V] [--limit N]")
+            return 1
+        query = args[0]
+        parser = argparse.ArgumentParser()
+        parser.add_argument("--project", "-p", default=None)
+        parser.add_argument("--vault", "-v", default=None)
+        parser.add_argument("--limit", "-l", type=int, default=5)
+        parsed, _ = parser.parse_known_args(args[1:])
+        results = search.search(query, project_id=parsed.project, vault=parsed.vault, limit=parsed.limit)
+        print(search.format_search_results(results))
     elif cmd == "import-chatgpt":
         from .importers import chatgpt
         print(chatgpt.import_export(os.path.expanduser(args[0]), distill_new="--distill" in args))
