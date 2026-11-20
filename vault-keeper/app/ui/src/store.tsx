@@ -1,0 +1,115 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { api, type Backend, type Event, type Job, type Status } from "./ipc/api";
+import type { SceneState } from "./ascii/engine";
+
+export interface FeedItem {
+  at: number;
+  text: string;
+  level: "info" | "warn" | "error" | "ok";
+}
+
+interface Ctx {
+  b: Backend | null;
+  status: Status | null;
+  jobs: Job[];
+  feed: FeedItem[];
+  scene: Partial<SceneState>;
+  refresh: () => Promise<void>;
+  toast: (text: string, level?: FeedItem["level"]) => void;
+  setHover: (h: boolean) => void;
+  globalPaused: boolean;
+}
+
+const C = createContext<Ctx | null>(null);
+
+export function VkProvider({ children }: { children: ReactNode }) {
+  const [b, setB] = useState<Backend | null>(null);
+  const [status, setStatus] = useState<Status | null>(null);
+  const [jobs, setJobs] = useState<Job[]>([]);
+  const [feed, setFeed] = useState<FeedItem[]>([]);
+  const [hover, setHover] = useState(false);
+  const [pulseAt, setPulseAt] = useState(-1e9);
+  const [tps, setTps] = useState(0);
+  const [errorAt, setErrorAt] = useState(0);
+  const t0 = useRef(performance.now());
+
+  const toast = useCallback((text: string, level: FeedItem["level"] = "info") => {
+    setFeed((f) => [{ at: Date.now(), text, level }, ...f].slice(0, 200));
+  }, []);
+
+  const refresh = useCallback(async () => {
+    if (!b) return;
+    const [s, j] = await Promise.all([b.status(), b.listJobs(undefined, 300)]);
+    setStatus(s);
+    setJobs(j);
+  }, [b]);
+
+  useEffect(() => {
+    api().then(setB);
+  }, []);
+
+  useEffect(() => {
+    if (!b) return;
+    refresh();
+    let un: (() => void) | undefined;
+    b.onEvent((e: Event) => {
+      switch (e.type) {
+        case "job_updated":
+          setJobs((js) => [e.job, ...js.filter((x) => x.id !== e.job.id)]);
+          if (e.job.state === "queued" && e.job.stage === "detect") setPulseAt(performance.now() - t0.current);
+          if (e.job.state === "failed") {
+            setErrorAt(Date.now());
+            toast(`Échec : ${e.job.source.name} — ${e.job.last_error ?? ""}`, "error");
+          }
+          if (e.job.state === "applied") toast(`Appliqué : ${e.job.source.name}`, "ok");
+          if (e.job.state === "needs_review") toast(`À revoir : ${e.job.source.name}`, "warn");
+          break;
+        case "usage_recorded":
+          setTps(Math.round((e.usage.output_tokens * 1000) / Math.max(e.usage.latency_ms, 1)));
+          setTimeout(() => setTps(0), 4000);
+          break;
+        case "pause_changed":
+          toast(e.paused ? "Pause activée" : "Reprise", "info");
+          refresh();
+          break;
+        case "egress":
+          if (!e.record.allowed) toast(`Réseau refusé : ${e.record.host} (${e.record.reason})`, "error");
+          break;
+        case "log":
+          toast(e.message, e.level === "error" ? "error" : e.level === "warn" ? "warn" : "info");
+          break;
+      }
+    }).then((u) => (un = u));
+    const id = setInterval(refresh, 5000);
+    return () => {
+      un?.();
+      clearInterval(id);
+    };
+  }, [b, refresh, toast]);
+
+  const globalPaused = !!status?.paused.some((p) => p.scope === "global");
+  const active = jobs.filter((j) => j.state === "running" || j.state === "queued").length;
+
+  const scene = useMemo<Partial<SceneState>>(() => {
+    const mode: SceneState["mode"] = globalPaused
+      ? "pause"
+      : Date.now() - errorAt < 1500
+        ? "error"
+        : hover
+          ? "hover"
+          : tps > 0
+            ? "llm"
+            : active > 0
+              ? "ingest"
+              : "idle";
+    return { mode, activeJobs: active, tokensPerSec: tps, pulseAt, focusX: 0.42, focusY: 0.5 };
+  }, [globalPaused, errorAt, hover, tps, active, pulseAt]);
+
+  return <C.Provider value={{ b, status, jobs, feed, scene, refresh, toast, setHover, globalPaused }}>{children}</C.Provider>;
+}
+
+export function useVk(): Ctx {
+  const c = useContext(C);
+  if (!c) throw new Error("VkProvider manquant");
+  return c;
+}

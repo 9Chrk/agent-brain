@@ -1,0 +1,22 @@
+# Preset « Cours / études ».
+[[vaults]]
+id = "main"
+[vaults.folders."00-Inbox"]
+color = "#9ca3af"
+desc = "À valider / classer"
+[vaults.folders."01-Cours"]
+color = "#38bdf8"
+default_type = "fiche"
+desc = "Fiches atomiques de notions"
+[vaults.folders."02-Exercices"]
+color = "#a3e635"
+default_type = "note"
+[vaults.folders."03-Examens"]
+color = "#f43f5e"
+default_type = "note"
+
+[[routing.rules]]
+pattern = "(cours|chapitre|lecture|slides?|td|tp)"
+action = "route"
+vault = "main"
+folder = "01-Cours"

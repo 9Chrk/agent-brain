@@ -1,0 +1,6 @@
+# Cours en PDF : fiche de synthèse détaillée.
+name = "cours-pdf"
+stages = ["detect", "convert", "archive", "redact", "route", "distill", "plan", "review", "apply", "garden"]
+prompt = "cours"
+max_input_chars = 40000
+max_output_tokens = 6000

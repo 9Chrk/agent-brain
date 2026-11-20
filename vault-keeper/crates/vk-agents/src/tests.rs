@@ -1,0 +1,160 @@
+//! Tests du bac à sable avec un faux agent (script shell).
+#![allow(clippy::disallowed_methods)]
+
+use super::*;
+use adapters::AgentAdapter;
+use std::time::Duration;
+use vk_types::{LlmRequest, Sensitivity};
+
+fn req(s: Sensitivity) -> LlmRequest {
+    LlmRequest { task: LlmTask::Distill, system: "sys".into(), prompt: "doc".into(), max_output_tokens: 10, sensitivity: s, job_id: None }
+}
+
+#[cfg(unix)]
+fn fake_agent(dir: &Path, script: &str) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let p = dir.join("fake-agent");
+    std::fs::write(&p, format!("#!/bin/sh\n{script}\n")).unwrap();
+    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+    p
+}
+
+#[cfg(unix)]
+#[test]
+fn env_is_whitelisted_and_cwd_is_empty_temp() {
+    let d = tempfile::tempdir().unwrap();
+    std::env::set_var("VK_TEST_SECRET_ENV", "leak");
+    let p = fake_agent(d.path(), "echo \"{\\\"env\\\":\\\"$VK_TEST_SECRET_ENV\\\",\\\"cwd\\\":\\\"$(pwd)\\\",\\\"n\\\":\\\"$(ls -A | wc -l | tr -d ' ')\\\",\\\"child\\\":\\\"$VK_CHILD\\\"}\"");
+    let out = run_sandboxed(
+        RunSpec { program: &p, args: vec![], stdin: None, extra_env: &[], timeout: Duration::from_secs(5), cwd: None },
+        &CancelToken::new(),
+    )
+    .unwrap();
+    let v: serde_json::Value = serde_json::from_str(out.stdout.trim()).unwrap();
+    assert_eq!(v["env"], "", "variable non listée transmise : {v}");
+    assert_eq!(v["n"], "0", "cwd non vide");
+    assert_eq!(v["child"], "1");
+    assert!(v["cwd"].as_str().unwrap().contains("vk-agent-"));
+    assert!(!Path::new(v["cwd"].as_str().unwrap()).exists(), "dossier temporaire supprimé");
+}
+
+#[cfg(unix)]
+#[test]
+fn timeout_kills_process_tree() {
+    let d = tempfile::tempdir().unwrap();
+    let marker = d.path().join("survived");
+    let p = fake_agent(d.path(), &format!("(sleep 2; touch {}) & sleep 30", marker.display()));
+    let t = std::time::Instant::now();
+    let r = run_sandboxed(
+        RunSpec { program: &p, args: vec![], stdin: None, extra_env: &[], timeout: Duration::from_millis(300), cwd: None },
+        &CancelToken::new(),
+    );
+    assert!(r.is_err());
+    assert!(t.elapsed() < Duration::from_secs(2));
+    std::thread::sleep(Duration::from_millis(2500));
+    assert!(!marker.exists(), "le petit-fils a survécu au kill");
+}
+
+#[cfg(unix)]
+#[test]
+fn cancel_is_fast() {
+    let d = tempfile::tempdir().unwrap();
+    let p = fake_agent(d.path(), "sleep 30");
+    let c = CancelToken::new();
+    let c2 = c.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(150));
+        c2.cancel();
+    });
+    let t = std::time::Instant::now();
+    let r =
+        run_sandboxed(RunSpec { program: &p, args: vec![], stdin: None, extra_env: &[], timeout: Duration::from_secs(60), cwd: None }, &c);
+    assert!(matches!(r, Err(VkError::Cancelled)));
+    assert!(t.elapsed() < Duration::from_secs(1));
+}
+
+#[cfg(unix)]
+#[test]
+fn claude_adapter_end_to_end_with_fake_binary() {
+    let d = tempfile::tempdir().unwrap();
+    // Le faux « claude » vérifie qu'on lui a bien passé --tools "" et renvoie une sortie au format Claude Code.
+    let p = fake_agent(
+        d.path(),
+        r#"tools_ok=0; prev=""; for a in "$@"; do if [ "$prev" = "--tools" ] && [ -z "$a" ]; then tools_ok=1; fi; prev="$a"; done
+cat > /dev/null
+if [ $tools_ok -eq 1 ]; then echo '{"is_error":false,"structured_output":{"title":"T"},"usage":{"input_tokens":10,"output_tokens":4,"cache_read_input_tokens":2},"total_cost_usd":0.001}'; else echo '{"is_error":true,"result":"outils non désactivés"}'; fi"#,
+    );
+    let prov = AgentProvider {
+        id: "claude-cli".into(),
+        program: p,
+        adapter: adapters::by_name("claude"),
+        model_fast: None,
+        model_smart: Some("m".into()),
+        timeout: Duration::from_secs(5),
+    };
+    let (v, u) = prov.call_json(&req(Sensitivity::Private), &serde_json::json!({}), &CancelToken::new()).unwrap();
+    assert_eq!(v["title"], "T");
+    assert_eq!((u.input_tokens, u.output_tokens, u.measured), (12, 4, true));
+    assert!((u.cost_estimate - 0.001).abs() < 1e-9);
+}
+
+#[cfg(unix)]
+#[test]
+fn generic_adapter_estimates_usage() {
+    let d = tempfile::tempdir().unwrap();
+    let p = fake_agent(d.path(), "cat > /dev/null; echo 'blabla {\"a\": 1} fin'");
+    let prov = AgentProvider {
+        id: "g".into(),
+        program: p,
+        adapter: adapters::by_name("generic"),
+        model_fast: None,
+        model_smart: None,
+        timeout: Duration::from_secs(5),
+    };
+    let (v, u) = prov.call_json(&req(Sensitivity::Public), &serde_json::json!({}), &CancelToken::new()).unwrap();
+    assert_eq!(v["a"], 1);
+    assert!(!u.measured, "usage estimé et marqué comme tel");
+}
+
+#[test]
+fn agent_refuses_secret_content() {
+    let prov = AgentProvider {
+        id: "g".into(),
+        program: PathBuf::from("/nonexistent"),
+        adapter: adapters::by_name("generic"),
+        model_fast: None,
+        model_smart: None,
+        timeout: Duration::from_secs(1),
+    };
+    assert!(matches!(prov.call_json(&req(Sensitivity::Secret), &serde_json::json!({}), &CancelToken::new()), Err(VkError::Sensitivity(_))));
+}
+
+#[test]
+fn git_snapshot_on_missing_dir_fails() {
+    assert!(git::snapshot(Path::new("/nonexistent-vk"), "x").is_err());
+}
+
+#[cfg(unix)]
+#[test]
+fn git_snapshot_commits_locally() {
+    if which("git").is_none() {
+        return;
+    }
+    let d = tempfile::tempdir().unwrap();
+    std::fs::write(d.path().join("a.md"), "x").unwrap();
+    assert!(git::snapshot(d.path(), "vk: lot 1").unwrap());
+    assert!(!git::snapshot(d.path(), "vk: rien").unwrap(), "pas de commit vide");
+}
+
+#[test]
+fn adapters_parse_formats() {
+    let o = |s: &str| RunOutput { status: Some(0), stdout: s.into(), stderr: String::new(), elapsed: Duration::ZERO };
+    let p = adapters::Codex.parse(&o("log...\n{\"x\":1}\nmore {\"title\":\"t\",\"b\":2}\n")).unwrap();
+    assert_eq!(p.value["title"], "t");
+    let g = adapters::Gemini
+        .parse(&o(r#"{"response":"{\"t\":1,\"u\":2}","stats":{"models":{"m":{"tokens":{"prompt":5,"candidates":3,"cached":1}}}}}"#))
+        .unwrap();
+    assert_eq!((g.value["t"].as_u64(), g.input_tokens, g.output_tokens), (Some(1), Some(5), Some(3)));
+    let bad = RunOutput { status: Some(1), stdout: String::new(), stderr: "boom".into(), elapsed: Duration::ZERO };
+    assert!(adapters::Generic.parse(&bad).is_err());
+}

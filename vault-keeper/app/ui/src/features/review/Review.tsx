@@ -1,0 +1,120 @@
+import { useEffect, useState } from "react";
+import type { OpPreview, WritePlan } from "../../ipc/api";
+import { useVk } from "../../store";
+import { Empty, Panel, Pre } from "../../components/ui";
+import { diffLines } from "./diff";
+
+/** Revue des WritePlan : diff avant/après, confiance, justification, prompt envoyé. */
+export function Review() {
+  const { b, jobs, toast, refresh } = useVk();
+  const pending = jobs.filter((j) => j.state === "needs_review");
+  const [sel, setSel] = useState<string | null>(null);
+  const [pv, setPv] = useState<OpPreview[]>([]);
+  const [plan, setPlan] = useState<WritePlan | null>(null);
+  const [prompt, setPrompt] = useState<string | null>(null);
+  const [showPrompt, setShowPrompt] = useState(false);
+  const [editTitle, setEditTitle] = useState<string | null>(null);
+  const current = sel ?? pending[0]?.id ?? null;
+
+  useEffect(() => {
+    if (!b || !current) return;
+    setShowPrompt(false);
+    setEditTitle(null);
+    Promise.all([b.preview(current), b.planOf(current), b.promptOf(current)])
+      .then(([p, pl, pr]) => {
+        setPv(p);
+        setPlan(pl);
+        setPrompt(pr);
+      })
+      .catch((e) => toast(String(e), "error"));
+  }, [b, current, toast]);
+
+  const act = async (f: () => Promise<unknown>, msg: string) => {
+    try {
+      await f();
+      toast(msg, "ok");
+      setSel(null);
+      refresh();
+    } catch (e) {
+      toast(String(e), "error");
+    }
+  };
+
+  /** Modification simple : renommer la note créée (le chemin est recalculé côté cœur). */
+  const editedPlan = (): WritePlan | undefined => {
+    if (!plan || !editTitle) return undefined;
+    const ops = plan.ops.map((o) => {
+      if (o.op !== "create_note") return o;
+      const dir = o.path.split("/").slice(0, -1).join("/");
+      const safe = editTitle.replace(/[\\/:*?"<>|#^[\]]/g, " ").trim();
+      return { ...o, path: `${dir}/${safe}.md`, frontmatter: o.frontmatter.map(([k, v]) => [k, k === "title" ? editTitle : v] as [string, string]) };
+    });
+    return { ...plan, ops };
+  };
+
+  if (pending.length === 0) return <Panel title="Revue">{<Empty>Rien à revoir. Les plans en attente apparaîtront ici.</Empty>}</Panel>;
+
+  return (
+    <div className="review">
+      <Panel title={`Revue (${pending.length})`}>
+        <ul className="list">
+          {pending.map((j) => (
+            <li key={j.id} className={j.id === current ? "sel" : ""} onClick={() => setSel(j.id)}>
+              {j.source.name}
+            </li>
+          ))}
+        </ul>
+      </Panel>
+      <Panel
+        title="Plan d'écriture"
+        actions={
+          current && (
+            <>
+              <button className="btn btn-primary" onClick={() => act(() => b!.approve(current, editedPlan()), "Plan appliqué (annulable)")}>
+                Accepter
+              </button>
+              <button className="btn" onClick={() => act(() => b!.sendToInbox(current), "Envoyé en Inbox")}>
+                Envoyer en Inbox
+              </button>
+              <button className="btn btn-danger" onClick={() => act(() => b!.reject(current), "Rejeté")}>
+                Rejeter
+              </button>
+            </>
+          )
+        }
+      >
+        {plan && (
+          <p className="meta">
+            Confiance <b>{Math.round(plan.confidence * 100)} %</b> — {plan.rationale}
+          </p>
+        )}
+        {pv.map((p, i) => (
+          <div key={i} className="op">
+            <div className="op-head">
+              <code>{p.op}</code> <span>{p.path}</span>
+              {p.op === "create_note" && (
+                <input className="inline-edit" placeholder="Renommer la note…" value={editTitle ?? ""} onChange={(e) => setEditTitle(e.target.value || null)} aria-label="Nouveau titre" />
+              )}
+            </div>
+            <div className="diff" role="table" aria-label="Différences">
+              {diffLines(p.before ?? "", p.after).map((l, k) => (
+                <div key={k} className={`dl dl-${l.kind}`}>
+                  <span className="dl-sign">{l.kind === "add" ? "+" : l.kind === "del" ? "−" : " "}</span>
+                  {l.text}
+                </div>
+              ))}
+            </div>
+          </div>
+        ))}
+        {prompt && (
+          <div className="prompt">
+            <button className="btn btn-ghost" onClick={() => setShowPrompt((s) => !s)}>
+              {showPrompt ? "Masquer" : "Voir ce qui est parti"} ({prompt.length.toLocaleString()} caractères, secrets masqués)
+            </button>
+            {showPrompt && <Pre text={prompt} />}
+          </div>
+        )}
+      </Panel>
+    </div>
+  );
+}

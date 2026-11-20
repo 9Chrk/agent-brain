@@ -1,0 +1,11 @@
+# Preset Johnny.Decimal.
+[[vaults]]
+id = "main"
+[vaults.folders."10-19 Administration"]
+color = "#f87171"
+sensitivity = "secret"
+[vaults.folders."20-29 Projets"]
+color = "#1f56f9"
+[vaults.folders."30-39 Savoirs"]
+color = "#71e052"
+default_type = "fiche"

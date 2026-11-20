@@ -1,0 +1,12 @@
+# Preset « Recherche / lectures ».
+[[vaults]]
+id = "main"
+[vaults.folders."10-Lectures"]
+color = "#22d3ee"
+default_type = "fiche"
+[vaults.folders."11-Concepts"]
+color = "#e879f9"
+default_type = "fiche"
+[vaults.folders."12-Syntheses"]
+color = "#fbbf24"
+default_type = "synthese"

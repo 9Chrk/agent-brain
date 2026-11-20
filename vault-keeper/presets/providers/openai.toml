@@ -1,0 +1,16 @@
+# Les identifiants de modèles ne sont JAMAIS codés en dur dans l'app :
+# renseigne-les ici ou dans l'écran LLM (voir la doc du fournisseur).
+[[providers]]
+id = "openai"
+kind = "api"
+flavor = "openai"
+model_fast = "A-RENSEIGNER"
+budget = { monthly_cost = 5.0, mode = "hard" }
+
+[llm]
+policy = "cloud_first"
+
+[llm.routing]
+classify = "openai"
+distill = "openai"
+recap = "openai"

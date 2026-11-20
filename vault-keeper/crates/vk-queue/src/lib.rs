@@ -1,0 +1,580 @@
+//! Base interne SQLite (WAL) : file de jobs, artefacts par étape (reprise),
+//! pauses persistées, compteur d'usage, journal d'annulation, audit réseau.
+//!
+//! Invariant : ce crate ne stocke **jamais** de secret ni le contenu envoyé à
+//! un fournisseur (l'audit ne garde qu'un hash). Il vit dans le dossier de
+//! données de l'app, jamais dans un coffre.
+
+// Exception de frontière : ce crate écrit la base interne.
+#![allow(clippy::disallowed_methods)]
+
+use rusqlite::{params, Connection, OptionalExtension};
+use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Mutex;
+use vk_types::*;
+
+const SCHEMA: &str = r#"
+PRAGMA journal_mode = WAL;
+PRAGMA foreign_keys = ON;
+CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS jobs (
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL,
+  source TEXT NOT NULL,
+  sha256 TEXT NOT NULL,
+  state TEXT NOT NULL,
+  stage TEXT NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  priority INTEGER NOT NULL DEFAULT 0,
+  est_tokens INTEGER NOT NULL DEFAULT 0,
+  vault TEXT,
+  pipeline TEXT NOT NULL,
+  last_error TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS jobs_state ON jobs(state, priority DESC, created_at);
+CREATE INDEX IF NOT EXISTS jobs_sha ON jobs(sha256);
+CREATE TABLE IF NOT EXISTS artifacts (
+  job_id TEXT NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+  key TEXT NOT NULL,
+  value BLOB NOT NULL,
+  PRIMARY KEY (job_id, key)
+);
+CREATE TABLE IF NOT EXISTS pauses (scope TEXT PRIMARY KEY, paused INTEGER NOT NULL, updated_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS usage (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  provider TEXT NOT NULL, model TEXT NOT NULL,
+  input_tokens INTEGER NOT NULL, output_tokens INTEGER NOT NULL, cached_tokens INTEGER NOT NULL,
+  cost REAL NOT NULL, measured INTEGER NOT NULL, job_id TEXT, at TEXT NOT NULL, latency_ms INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS usage_at ON usage(provider, at);
+CREATE TABLE IF NOT EXISTS undo (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  job_id TEXT NOT NULL, vault TEXT NOT NULL, entry TEXT NOT NULL,
+  applied_at TEXT NOT NULL, reverted INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS audit (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  at TEXT NOT NULL, provider TEXT NOT NULL, host TEXT NOT NULL,
+  bytes_out INTEGER NOT NULL, bytes_in INTEGER NOT NULL, tokens INTEGER NOT NULL,
+  payload_sha256 TEXT NOT NULL, allowed INTEGER NOT NULL, reason TEXT NOT NULL
+);
+"#;
+
+pub const SCHEMA_VERSION: i64 = 1;
+
+pub struct Queue {
+    conn: Mutex<Connection>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct UsageTotals {
+    pub tokens: u64,
+    pub cost: f64,
+    pub calls: u64,
+}
+
+static ID_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+fn new_id(seed: &str) -> JobId {
+    let n = ID_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    let h = Sha256::digest(format!("{seed}|{nanos}|{n}|{}", std::process::id()));
+    hex::encode(&h[..8])
+}
+
+fn e(err: rusqlite::Error) -> VkError {
+    VkError::Other(format!("sqlite: {err}"))
+}
+
+impl Queue {
+    pub fn open(path: &Path) -> VkResult<Self> {
+        if let Some(d) = path.parent() {
+            std::fs::create_dir_all(d).map_err(|x| VkError::Other(x.to_string()))?;
+        }
+        Self::init(Connection::open(path).map_err(e)?)
+    }
+
+    pub fn open_in_memory() -> VkResult<Self> {
+        Self::init(Connection::open_in_memory().map_err(e)?)
+    }
+
+    fn init(conn: Connection) -> VkResult<Self> {
+        conn.busy_timeout(std::time::Duration::from_secs(5)).map_err(e)?;
+        conn.execute_batch(SCHEMA).map_err(e)?;
+        let v: Option<String> = conn.query_row("SELECT value FROM meta WHERE key='schema'", [], |r| r.get(0)).optional().map_err(e)?;
+        match v.and_then(|s| s.parse::<i64>().ok()) {
+            None => {
+                conn.execute("INSERT OR REPLACE INTO meta(key,value) VALUES('schema',?1)", [SCHEMA_VERSION.to_string()]).map_err(e)?;
+            }
+            Some(x) if x > SCHEMA_VERSION => {
+                return Err(VkError::Config(format!("base v{x} plus récente que l'app (v{SCHEMA_VERSION})")));
+            }
+            Some(_) => {}
+        }
+        Ok(Self { conn: Mutex::new(conn) })
+    }
+
+    fn c(&self) -> std::sync::MutexGuard<'_, Connection> {
+        self.conn.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    // ------------------------------------------------------------ jobs
+
+    /// Ajoute un job. Déduplication : si un job non annulé existe pour le même
+    /// contenu (sha256) et le même coffre, il est renvoyé avec `false`.
+    pub fn enqueue(
+        &self,
+        kind: JobKind,
+        source: SourceRef,
+        pipeline: &str,
+        vault: Option<&str>,
+        priority: i32,
+        est_tokens: u64,
+    ) -> VkResult<(Job, bool)> {
+        if let Some(existing) = self.find_by_sha(&source.sha256, vault)? {
+            return Ok((existing, false));
+        }
+        let now = now_iso();
+        let job = Job {
+            id: new_id(&source.sha256),
+            kind,
+            source,
+            state: JobState::Queued,
+            stage: Stage::Detect,
+            attempts: 0,
+            priority,
+            est_tokens,
+            vault: vault.map(String::from),
+            pipeline: pipeline.into(),
+            last_error: None,
+            created_at: now.clone(),
+            updated_at: now,
+        };
+        self.c()
+            .execute(
+                "INSERT INTO jobs(id,kind,source,sha256,state,stage,attempts,priority,est_tokens,vault,pipeline,last_error,created_at,updated_at)
+                 VALUES(?1,?2,?3,?4,?5,?6,0,?7,?8,?9,?10,NULL,?11,?11)",
+                params![
+                    job.id,
+                    serde_json::to_string(&job.kind).unwrap_or_default(),
+                    serde_json::to_string(&job.source).unwrap_or_default(),
+                    job.source.sha256,
+                    job.state.as_str(),
+                    job.stage.as_str(),
+                    job.priority,
+                    job.est_tokens as i64,
+                    job.vault,
+                    job.pipeline,
+                    job.created_at
+                ],
+            )
+            .map_err(e)?;
+        Ok((job, true))
+    }
+
+    fn find_by_sha(&self, sha: &str, vault: Option<&str>) -> VkResult<Option<Job>> {
+        let c = self.c();
+        let mut st = c
+            .prepare("SELECT * FROM jobs WHERE sha256=?1 AND state NOT IN ('cancelled','failed') AND (vault IS ?2 OR vault IS NULL OR ?2 IS NULL) LIMIT 1")
+            .map_err(e)?;
+        st.query_row(params![sha, vault], row_to_job).optional().map_err(e)
+    }
+
+    pub fn get(&self, id: &str) -> VkResult<Option<Job>> {
+        let c = self.c();
+        let mut st = c.prepare("SELECT * FROM jobs WHERE id=?1").map_err(e)?;
+        st.query_row([id], row_to_job).optional().map_err(e)
+    }
+
+    pub fn list(&self, state: Option<JobState>, limit: usize) -> VkResult<Vec<Job>> {
+        let c = self.c();
+        let (sql, p): (&str, Vec<String>) = match state {
+            Some(s) => ("SELECT * FROM jobs WHERE state=?1 ORDER BY updated_at DESC LIMIT ?2", vec![s.as_str().into(), limit.to_string()]),
+            None => ("SELECT * FROM jobs ORDER BY updated_at DESC LIMIT ?1", vec![limit.to_string()]),
+        };
+        let mut st = c.prepare(sql).map_err(e)?;
+        let rows = st.query_map(rusqlite::params_from_iter(p.iter()), row_to_job).map_err(e)?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(e)
+    }
+
+    /// Prochain job exécutable : `queued`, par priorité puis ancienneté.
+    pub fn next_runnable(&self, exclude: &[JobId]) -> VkResult<Option<Job>> {
+        let c = self.c();
+        let mut st = c.prepare("SELECT * FROM jobs WHERE state='queued' ORDER BY priority DESC, created_at ASC LIMIT 50").map_err(e)?;
+        let rows = st.query_map([], row_to_job).map_err(e)?;
+        for r in rows {
+            let j = r.map_err(e)?;
+            if !exclude.contains(&j.id) {
+                return Ok(Some(j));
+            }
+        }
+        Ok(None)
+    }
+
+    pub fn update(&self, job: &Job) -> VkResult<Job> {
+        let mut j = job.clone();
+        j.updated_at = now_iso();
+        self.c()
+            .execute(
+                "UPDATE jobs SET state=?2, stage=?3, attempts=?4, priority=?5, est_tokens=?6, vault=?7, last_error=?8, updated_at=?9, pipeline=?10 WHERE id=?1",
+                params![j.id, j.state.as_str(), j.stage.as_str(), j.attempts, j.priority, j.est_tokens as i64, j.vault, j.last_error, j.updated_at, j.pipeline],
+            )
+            .map_err(e)?;
+        Ok(j)
+    }
+
+    pub fn set_state(&self, id: &str, state: JobState, err: Option<&str>) -> VkResult<Option<Job>> {
+        let Some(mut j) = self.get(id)? else { return Ok(None) };
+        j.state = state;
+        j.last_error = err.map(String::from);
+        Ok(Some(self.update(&j)?))
+    }
+
+    /// Reprise après crash : un job resté `running` repart en `queued`
+    /// (ses étapes déjà faites sont dans `artifacts`).
+    pub fn recover(&self) -> VkResult<usize> {
+        self.c().execute("UPDATE jobs SET state='queued' WHERE state='running'", []).map_err(e)
+    }
+
+    pub fn counts(&self) -> VkResult<BTreeMap<String, u64>> {
+        let c = self.c();
+        let mut st = c.prepare("SELECT state, COUNT(*) FROM jobs GROUP BY state").map_err(e)?;
+        let rows = st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)? as u64))).map_err(e)?;
+        rows.collect::<Result<BTreeMap<_, _>, _>>().map_err(e)
+    }
+
+    /// Somme des estimations de tokens des jobs en attente (« 12 jobs ≈ 48 k tokens »).
+    pub fn pending_estimate(&self) -> VkResult<(u64, u64)> {
+        self.c()
+            .query_row(
+                "SELECT COUNT(*), COALESCE(SUM(est_tokens),0) FROM jobs WHERE state IN ('queued','paused','waiting_budget')",
+                [],
+                |r| Ok((r.get::<_, i64>(0)? as u64, r.get::<_, i64>(1)? as u64)),
+            )
+            .map_err(e)
+    }
+
+    // ------------------------------------------------------------ artefacts
+
+    pub fn put_artifact(&self, job: &str, key: &str, value: &[u8]) -> VkResult<()> {
+        self.c().execute("INSERT OR REPLACE INTO artifacts(job_id,key,value) VALUES(?1,?2,?3)", params![job, key, value]).map_err(e)?;
+        Ok(())
+    }
+
+    pub fn get_artifact(&self, job: &str, key: &str) -> VkResult<Option<Vec<u8>>> {
+        self.c().query_row("SELECT value FROM artifacts WHERE job_id=?1 AND key=?2", params![job, key], |r| r.get(0)).optional().map_err(e)
+    }
+
+    pub fn put_json<T: serde::Serialize>(&self, job: &str, key: &str, v: &T) -> VkResult<()> {
+        self.put_artifact(job, key, &serde_json::to_vec(v).map_err(|x| VkError::Other(x.to_string()))?)
+    }
+
+    pub fn get_json<T: serde::de::DeserializeOwned>(&self, job: &str, key: &str) -> VkResult<Option<T>> {
+        match self.get_artifact(job, key)? {
+            Some(b) => serde_json::from_slice(&b).map(Some).map_err(|x| VkError::Other(x.to_string())),
+            None => Ok(None),
+        }
+    }
+
+    // ------------------------------------------------------------ pauses
+
+    pub fn set_pause(&self, scope: &PauseScope, paused: bool) -> VkResult<()> {
+        self.c()
+            .execute(
+                "INSERT OR REPLACE INTO pauses(scope,paused,updated_at) VALUES(?1,?2,?3)",
+                params![scope.key(), paused as i64, now_iso()],
+            )
+            .map_err(e)?;
+        Ok(())
+    }
+
+    pub fn paused_scopes(&self) -> VkResult<Vec<PauseScope>> {
+        let c = self.c();
+        let mut st = c.prepare("SELECT scope FROM pauses WHERE paused=1").map_err(e)?;
+        let rows = st.query_map([], |r| r.get::<_, String>(0)).map_err(e)?;
+        Ok(rows.filter_map(|r| r.ok()).filter_map(|k| PauseScope::from_key(&k)).collect())
+    }
+
+    pub fn is_paused(&self, scope: &PauseScope) -> VkResult<bool> {
+        Ok(self.paused_scopes()?.contains(scope))
+    }
+
+    // ------------------------------------------------------------ usage
+
+    pub fn record_usage(&self, u: &Usage) -> VkResult<()> {
+        self.c()
+            .execute(
+                "INSERT INTO usage(provider,model,input_tokens,output_tokens,cached_tokens,cost,measured,job_id,at,latency_ms) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",
+                params![
+                    u.provider,
+                    u.model,
+                    u.input_tokens as i64,
+                    u.output_tokens as i64,
+                    u.cached_tokens as i64,
+                    u.cost_estimate,
+                    u.measured as i64,
+                    u.job_id,
+                    u.at,
+                    u.latency_ms as i64
+                ],
+            )
+            .map_err(e)?;
+        Ok(())
+    }
+
+    /// Totaux d'un fournisseur depuis un préfixe de date ISO (`2026-11-20` = jour, `2026-11` = mois).
+    pub fn usage_since(&self, provider: &str, prefix: &str) -> VkResult<UsageTotals> {
+        self.c()
+            .query_row(
+                "SELECT COALESCE(SUM(input_tokens+output_tokens),0), COALESCE(SUM(cost),0), COUNT(*) FROM usage WHERE provider=?1 AND substr(at,1,?3)=?2",
+                params![provider, prefix, prefix.len() as i64],
+                |r| Ok(UsageTotals { tokens: r.get::<_, i64>(0)? as u64, cost: r.get(1)?, calls: r.get::<_, i64>(2)? as u64 }),
+            )
+            .map_err(e)
+    }
+
+    pub fn recent_usage(&self, limit: usize) -> VkResult<Vec<Usage>> {
+        let c = self.c();
+        let mut st = c
+            .prepare("SELECT provider,model,input_tokens,output_tokens,cached_tokens,cost,measured,job_id,at,latency_ms FROM usage ORDER BY id DESC LIMIT ?1")
+            .map_err(e)?;
+        let rows = st
+            .query_map([limit as i64], |r| {
+                Ok(Usage {
+                    provider: r.get(0)?,
+                    model: r.get(1)?,
+                    input_tokens: r.get::<_, i64>(2)? as u64,
+                    output_tokens: r.get::<_, i64>(3)? as u64,
+                    cached_tokens: r.get::<_, i64>(4)? as u64,
+                    cost_estimate: r.get(5)?,
+                    measured: r.get::<_, i64>(6)? != 0,
+                    job_id: r.get(7)?,
+                    at: r.get(8)?,
+                    latency_ms: r.get::<_, i64>(9)? as u64,
+                })
+            })
+            .map_err(e)?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(e)
+    }
+
+    // ------------------------------------------------------------ undo
+
+    pub fn record_undo<T: serde::Serialize>(&self, job: &str, vault: &str, entries: &[T]) -> VkResult<()> {
+        let c = self.c();
+        let now = now_iso();
+        for en in entries {
+            c.execute(
+                "INSERT INTO undo(job_id,vault,entry,applied_at) VALUES(?1,?2,?3,?4)",
+                params![job, vault, serde_json::to_string(en).map_err(|x| VkError::Other(x.to_string()))?, now],
+            )
+            .map_err(e)?;
+        }
+        Ok(())
+    }
+
+    /// Entrées non annulées d'un job, plus récentes d'abord : (id, coffre, json).
+    pub fn undo_for_job(&self, job: &str) -> VkResult<Vec<(i64, String, String)>> {
+        self.undo_query("SELECT id,vault,entry FROM undo WHERE job_id=?1 AND reverted=0 ORDER BY id DESC", job)
+    }
+
+    /// Entrées non annulées appliquées depuis un horodatage ISO.
+    pub fn undo_since(&self, since_iso: &str) -> VkResult<Vec<(i64, String, String)>> {
+        self.undo_query("SELECT id,vault,entry FROM undo WHERE applied_at>=?1 AND reverted=0 ORDER BY id DESC", since_iso)
+    }
+
+    fn undo_query(&self, sql: &str, arg: &str) -> VkResult<Vec<(i64, String, String)>> {
+        let c = self.c();
+        let mut st = c.prepare(sql).map_err(e)?;
+        let rows = st.query_map([arg], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).map_err(e)?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(e)
+    }
+
+    pub fn mark_reverted(&self, undo_id: i64) -> VkResult<()> {
+        self.c().execute("UPDATE undo SET reverted=1 WHERE id=?1", [undo_id]).map_err(e)?;
+        Ok(())
+    }
+
+    // ------------------------------------------------------------ audit
+
+    pub fn record_egress(&self, r: &EgressRecord) -> VkResult<()> {
+        self.c()
+            .execute(
+                "INSERT INTO audit(at,provider,host,bytes_out,bytes_in,tokens,payload_sha256,allowed,reason) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)",
+                params![r.at, r.provider, r.host, r.bytes_out as i64, r.bytes_in as i64, r.tokens as i64, r.payload_sha256, r.allowed as i64, r.reason],
+            )
+            .map_err(e)?;
+        Ok(())
+    }
+
+    pub fn list_egress(&self, limit: usize) -> VkResult<Vec<EgressRecord>> {
+        let c = self.c();
+        let mut st = c
+            .prepare("SELECT at,provider,host,bytes_out,bytes_in,tokens,payload_sha256,allowed,reason FROM audit ORDER BY id DESC LIMIT ?1")
+            .map_err(e)?;
+        let rows = st
+            .query_map([limit as i64], |r| {
+                Ok(EgressRecord {
+                    at: r.get(0)?,
+                    provider: r.get(1)?,
+                    host: r.get(2)?,
+                    bytes_out: r.get::<_, i64>(3)? as u64,
+                    bytes_in: r.get::<_, i64>(4)? as u64,
+                    tokens: r.get::<_, i64>(5)? as u64,
+                    payload_sha256: r.get(6)?,
+                    allowed: r.get::<_, i64>(7)? != 0,
+                    reason: r.get(8)?,
+                })
+            })
+            .map_err(e)?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(e)
+    }
+}
+
+fn row_to_job(r: &rusqlite::Row<'_>) -> rusqlite::Result<Job> {
+    let kind: String = r.get("kind")?;
+    let source: String = r.get("source")?;
+    let state: String = r.get("state")?;
+    let stage: String = r.get("stage")?;
+    let conv = |m: String| rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, m.into());
+    Ok(Job {
+        id: r.get("id")?,
+        kind: serde_json::from_str(&kind).map_err(|x| conv(x.to_string()))?,
+        source: serde_json::from_str(&source).map_err(|x| conv(x.to_string()))?,
+        state: JobState::parse(&state).ok_or_else(|| conv(state.clone()))?,
+        stage: Stage::parse(&stage).ok_or_else(|| conv(stage.clone()))?,
+        attempts: r.get::<_, i64>("attempts")? as u32,
+        priority: r.get::<_, i64>("priority")? as i32,
+        est_tokens: r.get::<_, i64>("est_tokens")? as u64,
+        vault: r.get("vault")?,
+        pipeline: r.get("pipeline")?,
+        last_error: r.get("last_error")?,
+        created_at: r.get("created_at")?,
+        updated_at: r.get("updated_at")?,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn src(sha: &str) -> SourceRef {
+        SourceRef { origin: SourceKind::Drop, path: Some("/x/a.md".into()), name: "a.md".into(), sha256: sha.into() }
+    }
+
+    #[test]
+    fn enqueue_dedup_and_order() {
+        let q = Queue::open_in_memory().unwrap();
+        let (a, new_a) = q.enqueue(JobKind::Ingest, src("aa"), "p", Some("main"), 0, 10).unwrap();
+        let (a2, new_a2) = q.enqueue(JobKind::Ingest, src("aa"), "p", Some("main"), 0, 10).unwrap();
+        assert!(new_a && !new_a2);
+        assert_eq!(a.id, a2.id);
+        let (b, _) = q.enqueue(JobKind::Ingest, src("bb"), "p", Some("main"), 5, 20).unwrap();
+        assert_eq!(q.next_runnable(&[]).unwrap().unwrap().id, b.id, "priorité d'abord");
+        assert_eq!(q.next_runnable(std::slice::from_ref(&b.id)).unwrap().unwrap().id, a.id);
+        assert_eq!(q.pending_estimate().unwrap(), (2, 30));
+    }
+
+    #[test]
+    fn dedup_released_after_cancel() {
+        let q = Queue::open_in_memory().unwrap();
+        let (a, _) = q.enqueue(JobKind::Ingest, src("cc"), "p", None, 0, 1).unwrap();
+        q.set_state(&a.id, JobState::Cancelled, None).unwrap();
+        let (_, created) = q.enqueue(JobKind::Ingest, src("cc"), "p", None, 0, 1).unwrap();
+        assert!(created);
+    }
+
+    #[test]
+    fn recover_running_jobs() {
+        let q = Queue::open_in_memory().unwrap();
+        let (a, _) = q.enqueue(JobKind::Ingest, src("dd"), "p", None, 0, 1).unwrap();
+        q.set_state(&a.id, JobState::Running, None).unwrap();
+        assert_eq!(q.recover().unwrap(), 1);
+        assert_eq!(q.get(&a.id).unwrap().unwrap().state, JobState::Queued);
+    }
+
+    #[test]
+    fn artifacts_and_pauses_persist() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("db/vk.sqlite");
+        {
+            let q = Queue::open(&p).unwrap();
+            let (a, _) = q.enqueue(JobKind::Ingest, src("ee"), "p", None, 0, 1).unwrap();
+            q.put_json(&a.id, "text", &"bonjour").unwrap();
+            q.set_pause(&PauseScope::Provider("anthropic".into()), true).unwrap();
+            q.set_pause(&PauseScope::Global, true).unwrap();
+            q.set_pause(&PauseScope::Global, false).unwrap();
+        }
+        let q = Queue::open(&p).unwrap();
+        let j = q.list(None, 10).unwrap().pop().unwrap();
+        assert_eq!(q.get_json::<String>(&j.id, "text").unwrap().unwrap(), "bonjour");
+        assert_eq!(q.paused_scopes().unwrap(), vec![PauseScope::Provider("anthropic".into())]);
+    }
+
+    #[test]
+    fn usage_totals_by_prefix() {
+        let q = Queue::open_in_memory().unwrap();
+        for (at, t) in [("2026-11-20T10:00:00+0100", 100), ("2026-11-19T10:00:00+0100", 50), ("2026-10-01T10:00:00+0100", 7)] {
+            q.record_usage(&Usage {
+                provider: "p".into(),
+                model: "m".into(),
+                input_tokens: t,
+                output_tokens: 0,
+                cached_tokens: 0,
+                cost_estimate: 0.5,
+                measured: true,
+                job_id: None,
+                at: at.into(),
+                latency_ms: 1,
+            })
+            .unwrap();
+        }
+        assert_eq!(q.usage_since("p", "2026-11-20").unwrap().tokens, 100);
+        let m = q.usage_since("p", "2026-11").unwrap();
+        assert_eq!((m.tokens, m.calls), (150, 2));
+        assert_eq!(q.usage_since("autre", "2026").unwrap().calls, 0);
+    }
+
+    #[test]
+    fn undo_journal() {
+        let q = Queue::open_in_memory().unwrap();
+        q.record_undo("j1", "main", &["e1", "e2"]).unwrap();
+        let u = q.undo_for_job("j1").unwrap();
+        assert_eq!(u.len(), 2);
+        assert_eq!(u[0].2, "\"e2\"", "plus récent d'abord");
+        q.mark_reverted(u[0].0).unwrap();
+        assert_eq!(q.undo_for_job("j1").unwrap().len(), 1);
+        assert_eq!(q.undo_since("2000").unwrap().len(), 1);
+    }
+
+    #[test]
+    fn audit_never_stores_payload() {
+        let q = Queue::open_in_memory().unwrap();
+        q.record_egress(&EgressRecord {
+            at: now_iso(),
+            provider: "p".into(),
+            host: "api.example.com".into(),
+            bytes_out: 10,
+            bytes_in: 20,
+            tokens: 5,
+            payload_sha256: "abc".into(),
+            allowed: true,
+            reason: "ok".into(),
+        })
+        .unwrap();
+        let r = q.list_egress(5).unwrap();
+        assert_eq!(r[0].host, "api.example.com");
+    }
+
+    #[test]
+    fn sql_injection_in_ids_is_inert() {
+        let q = Queue::open_in_memory().unwrap();
+        assert!(q.get("x' OR '1'='1").unwrap().is_none());
+        q.put_artifact("nope'; DROP TABLE jobs;--", "k", b"v").unwrap_err();
+        assert!(q.list(None, 1).is_ok());
+    }
+}

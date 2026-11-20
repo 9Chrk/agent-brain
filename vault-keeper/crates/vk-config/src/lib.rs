@@ -1,0 +1,592 @@
+//! Profil utilisateur (`profile.toml`) et chemins de l'application.
+//!
+//! * Le profil est **la** source de vérité de l'utilisateur : coffres, dossiers
+//!   autorisés, watchers, fournisseurs, routage, politique LLM.
+//! * Il ne contient **jamais** de secret : les clés API sont dans le keyring
+//!   (`vk-secrets`), référencées par l'`id` du fournisseur. `validate()` refuse
+//!   un profil qui ressemble à une clé.
+//! * Les données de l'app vivent hors des coffres (dossiers standard de l'OS)
+//!   pour ne pas polluer la synchro Obsidian.
+
+// Exception de frontière : ce crate écrit le profil (hors coffre).
+#![allow(clippy::disallowed_methods)]
+
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use vk_types::{ProviderKind, ReviewPolicy, Sensitivity, VkError, VkResult};
+
+pub mod kb_import;
+
+pub const PROFILE_VERSION: u32 = 1;
+
+// ------------------------------------------------------------------ chemins
+
+/// Dossiers de l'application. `VK_HOME` force un dossier unique (tests, mode portable).
+#[derive(Debug, Clone)]
+pub struct AppPaths {
+    pub config_dir: PathBuf,
+    pub data_dir: PathBuf,
+    pub logs_dir: PathBuf,
+}
+
+impl AppPaths {
+    pub fn resolve() -> VkResult<Self> {
+        if let Ok(home) = std::env::var("VK_HOME") {
+            return Ok(Self::under(Path::new(&home)));
+        }
+        let pd = directories::ProjectDirs::from("org", "vault-keeper", "Vault Keeper")
+            .ok_or_else(|| VkError::Config("impossible de déterminer le dossier utilisateur".into()))?;
+        Ok(Self { config_dir: pd.config_dir().to_path_buf(), data_dir: pd.data_dir().to_path_buf(), logs_dir: pd.data_dir().join("logs") })
+    }
+    pub fn under(root: &Path) -> Self {
+        Self { config_dir: root.join("config"), data_dir: root.join("data"), logs_dir: root.join("logs") }
+    }
+    pub fn profile(&self) -> PathBuf {
+        self.config_dir.join("profile.toml")
+    }
+    pub fn db(&self) -> PathBuf {
+        self.data_dir.join("vk.sqlite")
+    }
+    /// Presets utilisateur (prioritaires sur ceux livrés avec l'app).
+    pub fn user_presets(&self) -> PathBuf {
+        self.config_dir.join("presets")
+    }
+    pub fn ensure(&self) -> VkResult<()> {
+        for d in [&self.config_dir, &self.data_dir, &self.logs_dir] {
+            std::fs::create_dir_all(d).map_err(|e| VkError::Config(format!("{}: {e}", d.display())))?;
+        }
+        Ok(())
+    }
+}
+
+/// Développe `~` en début de chemin.
+pub fn expand_home(p: &str) -> PathBuf {
+    if let Some(rest) = p.strip_prefix("~/") {
+        if let Some(h) = home_dir() {
+            return h.join(rest);
+        }
+    } else if p == "~" {
+        if let Some(h) = home_dir() {
+            return h;
+        }
+    }
+    PathBuf::from(p)
+}
+
+fn home_dir() -> Option<PathBuf> {
+    directories::BaseDirs::new().map(|b| b.home_dir().to_path_buf())
+}
+
+// ------------------------------------------------------------------ profil
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Profile {
+    pub version: u32,
+    #[serde(default)]
+    pub vaults: Vec<VaultCfg>,
+    #[serde(default)]
+    pub watchers: Vec<WatcherCfg>,
+    #[serde(default)]
+    pub providers: Vec<ProviderCfg>,
+    #[serde(default)]
+    pub llm: LlmCfg,
+    #[serde(default)]
+    pub routing: RoutingCfg,
+    #[serde(default)]
+    pub redact: RedactCfg,
+    #[serde(default)]
+    pub app: AppCfg,
+}
+
+impl Default for Profile {
+    fn default() -> Self {
+        Self {
+            version: PROFILE_VERSION,
+            vaults: vec![],
+            watchers: vec![],
+            providers: vec![],
+            llm: LlmCfg::default(),
+            routing: RoutingCfg::default(),
+            redact: RedactCfg::default(),
+            app: AppCfg::default(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct VaultCfg {
+    pub id: String,
+    pub path: String,
+    #[serde(default = "d_archive")]
+    pub archive_dir: String,
+    #[serde(default = "d_inbox")]
+    pub inbox_dir: String,
+    #[serde(default)]
+    pub sensitivity: Sensitivity,
+    #[serde(default)]
+    pub policy: ReviewPolicy,
+    #[serde(default = "d_threshold")]
+    pub auto_threshold: f32,
+    /// Snapshot `git` local avant chaque lot appliqué (jamais de push).
+    #[serde(default)]
+    pub git_snapshot: bool,
+    /// Dossiers de premier niveau autorisés. Vide ⇒ tout va dans l'inbox.
+    #[serde(default)]
+    pub folders: BTreeMap<String, FolderCfg>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct FolderCfg {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_type: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sensitivity: Option<Sensitivity>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub desc: Option<String>,
+}
+
+fn d_archive() -> String {
+    "99-Archives".into()
+}
+fn d_inbox() -> String {
+    "00-Inbox".into()
+}
+fn d_threshold() -> f32 {
+    0.8
+}
+
+impl VaultCfg {
+    pub fn root(&self) -> PathBuf {
+        expand_home(&self.path)
+    }
+    /// Dossiers autorisés comme cible (inbox toujours incluse).
+    pub fn allowed_folders(&self) -> Vec<String> {
+        let mut v: Vec<String> = self.folders.keys().cloned().collect();
+        if !v.contains(&self.inbox_dir) {
+            v.push(self.inbox_dir.clone());
+        }
+        v
+    }
+    /// Sensibilité effective d'un chemin relatif : max(coffre, dossier).
+    pub fn sensitivity_of(&self, rel: &str) -> Sensitivity {
+        let top = rel.split(['/', '\\']).next().unwrap_or("");
+        let f = self.folders.get(top).and_then(|f| f.sensitivity).unwrap_or(Sensitivity::Public);
+        f.max(self.sensitivity)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WatcherCfg {
+    pub id: String,
+    pub path: String,
+    pub vault: String,
+    #[serde(default = "d_pipeline")]
+    pub pipeline: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub policy: Option<ReviewPolicy>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sensitivity: Option<Sensitivity>,
+    /// Dossier cible forcé (sinon routage).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder: Option<String>,
+    #[serde(default = "d_include")]
+    pub include: Vec<String>,
+    #[serde(default)]
+    pub exclude: Vec<String>,
+    #[serde(default)]
+    pub paused: bool,
+}
+
+fn d_pipeline() -> String {
+    "ingest-default".into()
+}
+fn d_include() -> Vec<String> {
+    vec!["*".into()]
+}
+
+impl WatcherCfg {
+    pub fn root(&self) -> PathBuf {
+        expand_home(&self.path)
+    }
+    /// Le fichier (nom ou chemin relatif) passe-t-il les filtres glob ?
+    pub fn matches(&self, rel: &str) -> bool {
+        let build = |pats: &[String]| {
+            let mut b = globset::GlobSetBuilder::new();
+            for p in pats {
+                if let Ok(g) = globset::GlobBuilder::new(p).literal_separator(false).case_insensitive(true).build() {
+                    b.add(g);
+                }
+            }
+            b.build().ok()
+        };
+        let name = Path::new(rel).file_name().and_then(|n| n.to_str()).unwrap_or(rel);
+        let inc = build(&self.include).map(|s| s.is_match(rel) || s.is_match(name)).unwrap_or(false);
+        let exc = build(&self.exclude).map(|s| s.is_match(rel) || s.is_match(name)).unwrap_or(false);
+        inc && !exc
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProviderCfg {
+    pub id: String,
+    pub kind: ProviderKind,
+    /// `anthropic` | `openai` (tout endpoint OpenAI-compatible) | `ollama`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flavor: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_fast: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_smart: Option<String>,
+    /// Agent CLI : binaire à lancer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
+    /// Agent CLI : adaptateur (`claude-code`, `codex`, `gemini`, `generic`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub adapter: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub budget: Option<BudgetCfg>,
+    #[serde(default = "d_timeout")]
+    pub timeout_s: u64,
+}
+
+fn d_timeout() -> u64 {
+    120
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BudgetCfg {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub daily_tokens: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub monthly_cost: Option<f64>,
+    #[serde(default)]
+    pub mode: BudgetMode,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum BudgetMode {
+    /// Alerte seulement.
+    Soft,
+    /// Bloque : le job passe en `WaitingBudget`.
+    #[default]
+    Hard,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum LlmPolicy {
+    LocalOnly,
+    #[default]
+    LocalFirst,
+    CloudFirst,
+    /// Pas d'IA du tout : règles déterministes seulement.
+    Off,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LlmCfg {
+    #[serde(default)]
+    pub policy: LlmPolicy,
+    /// tâche (`classify`, `distill`, `recap`) → id de fournisseur.
+    #[serde(default)]
+    pub routing: BTreeMap<String, String>,
+    /// Si le fournisseur cloud est en pause, router vers un local s'il existe.
+    #[serde(default = "d_true")]
+    pub local_fallback: bool,
+    /// Budget mensuel global (USD) pour l'ensemble des fournisseurs cloud (mode hard).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub monthly_budget: Option<f64>,
+}
+
+fn d_true() -> bool {
+    true
+}
+
+impl Default for LlmCfg {
+    fn default() -> Self {
+        Self { policy: LlmPolicy::default(), routing: BTreeMap::new(), local_fallback: true, monthly_budget: None }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct RoutingCfg {
+    #[serde(default)]
+    pub rules: Vec<RoutingRule>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RoutingRule {
+    /// Regex (insensible à la casse) appliquée au nom de fichier…
+    pub pattern: String,
+    /// …ou, si `on = "content"`, au début du texte converti.
+    #[serde(default = "d_on")]
+    pub on: String,
+    /// `route` | `skip` | `inbox` | `archive_only`
+    pub action: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vault: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note_type: Option<String>,
+}
+
+fn d_on() -> String {
+    "name".into()
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RedactCfg {
+    /// Regex utilisateur ajoutées aux motifs intégrés.
+    #[serde(default)]
+    pub extra_patterns: Vec<String>,
+    /// Détecteur d'entropie (jetons aléatoires longs).
+    #[serde(default = "d_true")]
+    pub entropy: bool,
+}
+
+impl Default for RedactCfg {
+    fn default() -> Self {
+        Self { extra_patterns: vec![], entropy: true }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AppCfg {
+    #[serde(default = "d_true")]
+    pub ascii_background: bool,
+    /// Mises à jour auto : **off** par défaut (seule exception réseau possible).
+    #[serde(default)]
+    pub updates: bool,
+    #[serde(default = "d_lang")]
+    pub language: String,
+    #[serde(default = "d_pipeline")]
+    pub default_pipeline: String,
+    /// Afficher le prompt exact avant envoi (mode revue).
+    #[serde(default = "d_true")]
+    pub preview_prompts: bool,
+}
+
+fn d_lang() -> String {
+    "fr".into()
+}
+
+impl Default for AppCfg {
+    fn default() -> Self {
+        Self { ascii_background: true, updates: false, language: d_lang(), default_pipeline: d_pipeline(), preview_prompts: true }
+    }
+}
+
+// ------------------------------------------------------------------ chargement / validation
+
+impl Profile {
+    pub fn parse(text: &str) -> VkResult<Self> {
+        let raw: toml::Value = toml::from_str(text).map_err(|e| VkError::Config(format!("TOML invalide : {e}")))?;
+        let migrated = migrate(raw)?;
+        let p: Profile = migrated.try_into().map_err(|e| VkError::Config(format!("profil invalide : {e}")))?;
+        let errs = p.validate();
+        if !errs.is_empty() {
+            return Err(VkError::Config(errs.join(" ; ")));
+        }
+        Ok(p)
+    }
+
+    pub fn load(path: &Path) -> VkResult<Self> {
+        let t = std::fs::read_to_string(path).map_err(|e| VkError::Config(format!("{}: {e}", path.display())))?;
+        Self::parse(&t)
+    }
+
+    pub fn to_toml(&self) -> VkResult<String> {
+        let body = toml::to_string_pretty(self).map_err(|e| VkError::Config(e.to_string()))?;
+        Ok(format!(
+            "# Profil Vault Keeper — lisible, partageable, SANS secret.\n\
+             # Les clés API sont dans le trousseau de l'OS (référencées par l'id du fournisseur).\n\
+             # Doc : docs/architecture/overview.md §11\n\n{body}"
+        ))
+    }
+
+    /// Écriture atomique (temp + rename) du profil, après validation.
+    pub fn save(&self, path: &Path) -> VkResult<()> {
+        let errs = self.validate();
+        if !errs.is_empty() {
+            return Err(VkError::Config(errs.join(" ; ")));
+        }
+        let text = self.to_toml()?;
+        if let Some(d) = path.parent() {
+            std::fs::create_dir_all(d).map_err(|e| VkError::Config(e.to_string()))?;
+        }
+        let tmp = path.with_extension("toml.tmp");
+        std::fs::write(&tmp, text).map_err(|e| VkError::Config(e.to_string()))?;
+        std::fs::rename(&tmp, path).map_err(|e| VkError::Config(e.to_string()))?;
+        Ok(())
+    }
+
+    pub fn vault(&self, id: &str) -> Option<&VaultCfg> {
+        self.vaults.iter().find(|v| v.id == id)
+    }
+    pub fn provider(&self, id: &str) -> Option<&ProviderCfg> {
+        self.providers.iter().find(|p| p.id == id)
+    }
+    pub fn watcher(&self, id: &str) -> Option<&WatcherCfg> {
+        self.watchers.iter().find(|w| w.id == id)
+    }
+
+    /// Liste de toutes les erreurs (vide = valide).
+    pub fn validate(&self) -> Vec<String> {
+        let mut e = vec![];
+        if self.version != PROFILE_VERSION {
+            e.push(format!("version {} non supportée", self.version));
+        }
+        let mut ids = std::collections::BTreeSet::new();
+        for v in &self.vaults {
+            if !ids.insert(format!("v:{}", v.id)) {
+                e.push(format!("coffre en double : {}", v.id));
+            }
+            if !valid_id(&v.id) {
+                e.push(format!("id de coffre invalide : {}", v.id));
+            }
+            if !(0.0..=1.0).contains(&v.auto_threshold) {
+                e.push(format!("{}: auto_threshold hors [0,1]", v.id));
+            }
+            for name in v.folders.keys().chain([&v.inbox_dir, &v.archive_dir]) {
+                if !vk_types::distill::is_safe_relative(name) || name.contains('/') {
+                    e.push(format!("{}: nom de dossier invalide « {name} »", v.id));
+                }
+            }
+            for (name, f) in &v.folders {
+                if let Some(c) = &f.color {
+                    let ok = c.len() == 7 && c.starts_with('#') && c[1..].chars().all(|x| x.is_ascii_hexdigit());
+                    if !ok {
+                        e.push(format!("{}/{name}: couleur invalide {c}", v.id));
+                    }
+                }
+            }
+        }
+        for w in &self.watchers {
+            if !ids.insert(format!("w:{}", w.id)) {
+                e.push(format!("watcher en double : {}", w.id));
+            }
+            if self.vault(&w.vault).is_none() {
+                e.push(format!("watcher {} → coffre inconnu {}", w.id, w.vault));
+            }
+            for g in w.include.iter().chain(&w.exclude) {
+                if globset::Glob::new(g).is_err() {
+                    e.push(format!("watcher {}: glob invalide {g}", w.id));
+                }
+            }
+        }
+        for p in &self.providers {
+            if !ids.insert(format!("p:{}", p.id)) {
+                e.push(format!("fournisseur en double : {}", p.id));
+            }
+            if !valid_id(&p.id) {
+                e.push(format!("id de fournisseur invalide : {}", p.id));
+            }
+            match p.kind {
+                ProviderKind::Agent => {
+                    if p.command.as_deref().unwrap_or("").is_empty() {
+                        e.push(format!("{}: agent sans `command`", p.id));
+                    }
+                }
+                ProviderKind::Local => match p.base_url.as_deref() {
+                    Some(u) if is_loopback_url(u) => {}
+                    Some(u) => e.push(format!("{}: un fournisseur local doit viser 127.0.0.1/::1/localhost (reçu {u})", p.id)),
+                    None => e.push(format!("{}: base_url manquante", p.id)),
+                },
+                ProviderKind::Api => {
+                    if let Some(u) = &p.base_url {
+                        if !u.starts_with("https://") {
+                            e.push(format!("{}: API distante en HTTPS obligatoire", p.id));
+                        }
+                    }
+                }
+            }
+        }
+        for (task, pid) in &self.llm.routing {
+            if !["classify", "distill", "recap"].contains(&task.as_str()) {
+                e.push(format!("llm.routing: tâche inconnue {task}"));
+            }
+            if self.provider(pid).is_none() {
+                e.push(format!("llm.routing.{task} → fournisseur inconnu {pid}"));
+            }
+        }
+        for r in &self.routing.rules {
+            if regex::Regex::new(&r.pattern).is_err() {
+                e.push(format!("règle : regex invalide {}", r.pattern));
+            }
+            if !["route", "skip", "inbox", "archive_only"].contains(&r.action.as_str()) {
+                e.push(format!("règle : action inconnue {}", r.action));
+            }
+            if r.action == "route" {
+                match (&r.vault, &r.folder) {
+                    (Some(v), Some(f)) => match self.vault(v) {
+                        Some(vc) if vc.allowed_folders().contains(f) => {}
+                        Some(_) => e.push(format!("règle {} : dossier {f} non autorisé dans {v}", r.pattern)),
+                        None => e.push(format!("règle {} : coffre inconnu {v}", r.pattern)),
+                    },
+                    _ => e.push(format!("règle {} : `route` exige vault + folder", r.pattern)),
+                }
+            }
+        }
+        for p in &self.redact.extra_patterns {
+            if regex::Regex::new(p).is_err() {
+                e.push(format!("redact : regex invalide {p}"));
+            }
+        }
+        // Aucun secret dans le profil (P : secrets jamais sur disque en clair).
+        if let Ok(text) = toml::to_string(self) {
+            if looks_like_secret(&text) {
+                e.push("le profil semble contenir une clé/jeton : utilisez le trousseau (vk secrets set)".into());
+            }
+        }
+        e
+    }
+}
+
+fn valid_id(s: &str) -> bool {
+    !s.is_empty() && s.len() <= 64 && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
+pub fn is_loopback_url(u: &str) -> bool {
+    let rest = u.strip_prefix("http://").or_else(|| u.strip_prefix("https://")).unwrap_or("");
+    let host =
+        if let Some(r) = rest.strip_prefix('[') { r.split(']').next().unwrap_or("") } else { rest.split(['/', ':']).next().unwrap_or("") };
+    matches!(host, "127.0.0.1" | "::1" | "localhost")
+}
+
+fn looks_like_secret(text: &str) -> bool {
+    let pats = [
+        r"sk-[A-Za-z0-9_-]{20,}",
+        r"gh[pousr]_[A-Za-z0-9]{30,}",
+        r"AKIA[0-9A-Z]{16}",
+        r"-----BEGIN [A-Z ]*PRIVATE KEY-----",
+        r#"(?i)(api[_-]?key|secret|token|password)\s*=\s*"[^"]{12,}""#,
+    ];
+    pats.iter().any(|p| regex::Regex::new(p).map(|r| r.is_match(text)).unwrap_or(false))
+}
+
+/// Migrations de version (v0 → v1 …). Travaille sur la valeur TOML brute.
+pub fn migrate(mut v: toml::Value) -> VkResult<toml::Value> {
+    let ver = v.get("version").and_then(|x| x.as_integer()).unwrap_or(0);
+    if ver == 0 {
+        // v0 (pré-version) : `[[vault]]` au singulier → `[[vaults]]`.
+        if let Some(t) = v.as_table_mut() {
+            if let Some(old) = t.remove("vault") {
+                t.insert("vaults".into(), old);
+            }
+            t.insert("version".into(), toml::Value::Integer(1));
+        }
+    } else if ver > PROFILE_VERSION as i64 {
+        return Err(VkError::Config(format!("profil version {ver} plus récent que l'app (v{PROFILE_VERSION}) : mettez l'app à jour")));
+    }
+    Ok(v)
+}
+
+#[cfg(test)]
+mod tests;

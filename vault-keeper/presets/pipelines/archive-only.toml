@@ -1,0 +1,6 @@
+# Archivage pur : pas de LLM, une note d'index pointant vers l'original.
+name = "archive-only"
+stages = ["detect", "convert", "archive", "redact", "route", "plan", "review", "apply"]
+prompt = "distill"
+max_input_chars = 24000
+max_output_tokens = 0

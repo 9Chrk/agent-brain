@@ -1,0 +1,12 @@
+[[providers]]
+id = "ollama"
+kind = "local"
+flavor = "ollama"
+base_url = "http://127.0.0.1:11434"
+model_fast = "qwen2.5:7b"
+timeout_s = 180
+
+[llm.routing]
+classify = "ollama"
+distill = "ollama"
+recap = "ollama"

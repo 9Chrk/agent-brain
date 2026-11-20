@@ -1,0 +1,11 @@
+# vk-ingest
+
+**Rôle** : étapes `Detect` (extension + octets magiques), `Convert` (registre de convertisseurs) et `Redact` (`redact::Redactor`).
+
+Convertisseurs : md/txt, PDF (`pdf-extract`, isolé contre les paniques), DOCX/ODT (XML du zip, borné contre les bombes), HTML (scripts retirés, **aucune ressource téléchargée**), CSV/TSV → tableau, JSON, exports ChatGPT/Claude (une note par conversation), images/audio → `NeedsTool` (OCR/whisper optionnels via `vk-agents`). Une URL déposée est **refusée** (P1).
+
+**Invariants** : aucune IO ; tailles max (`MAX_INPUT`, `MAX_TEXT`, `MAX_UNZIPPED`) ; masquage = motifs intégrés (clés API, IBAN, n° de registre national, JWT, clés privées, cartes avec Luhn) + entropie + motifs utilisateur.
+
+**Étendre** : `docs/extending/add-converter.md`.
+
+**Tests** : `cargo test -p vk-ingest`

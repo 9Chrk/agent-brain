@@ -1,0 +1,364 @@
+//! Shell Tauri : commandes IPC **minces** (aucune logique métier ici), tray,
+//! raccourci global de pause, notifications discrètes, pont d'événements.
+//!
+//! Sécurité : aucune commande ne renvoie de clé API ; le front n'a accès à
+//! aucun plugin http/shell/fs (voir `capabilities/default.json` et la CSP).
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::TrayIconBuilder;
+use tauri::{AppHandle, Emitter, Manager, State};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
+use tauri_plugin_notification::NotificationExt;
+use vk_config::{AppPaths, Profile};
+use vk_engine::{Engine, Status};
+use vk_onboarding::{Answer, Questionnaire};
+use vk_types::*;
+
+struct AppState {
+    engine: Arc<Engine>,
+    daemon: Mutex<Option<vk_engine::vk_watch_handle::Handle>>,
+}
+
+type R<T> = Result<T, String>;
+
+fn e<E: std::fmt::Display>(x: E) -> String {
+    x.to_string()
+}
+
+fn restart_daemon(s: &AppState) -> R<()> {
+    let mut d = s.daemon.lock().map_err(e)?;
+    *d = None; // arrêt des watchers / du worker
+    *d = Some(s.engine.spawn_daemon().map_err(e)?);
+    Ok(())
+}
+
+// ------------------------------------------------------------------ commandes
+
+#[tauri::command]
+fn status(s: State<'_, AppState>) -> R<Status> {
+    s.engine.status().map_err(e)
+}
+
+#[tauri::command]
+fn list_jobs(s: State<'_, AppState>, state: Option<JobState>, limit: Option<usize>) -> R<Vec<Job>> {
+    s.engine.queue.list(state, limit.unwrap_or(200).min(2000)).map_err(e)
+}
+
+#[tauri::command]
+fn submit_paths(s: State<'_, AppState>, paths: Vec<String>, vault: Option<String>) -> R<Vec<Job>> {
+    let mut out = vec![];
+    for p in paths.into_iter().take(1000) {
+        let pb = PathBuf::from(&p);
+        if pb.is_dir() {
+            continue; // un dossier se surveille (écran Dossiers suivis), il ne se dépose pas
+        }
+        match s.engine.submit_file(&pb, SourceKind::Drop, vault.as_deref()) {
+            Ok((j, _)) => out.push(j),
+            Err(err) => s.engine.hub.log("warn", format!("{p} : {err}")),
+        }
+    }
+    Ok(out)
+}
+
+#[tauri::command]
+fn submit_text(s: State<'_, AppState>, title: String, text: String) -> R<Job> {
+    s.engine.submit_text(&title, &text, None, None).map(|(j, _)| j).map_err(e)
+}
+
+#[tauri::command]
+fn preview(s: State<'_, AppState>, job: String) -> R<Vec<OpPreview>> {
+    s.engine.preview(&job).map_err(e)
+}
+
+#[tauri::command]
+fn plan_of(s: State<'_, AppState>, job: String) -> R<Option<WritePlan>> {
+    s.engine.plan_of(&job).map_err(e)
+}
+
+#[tauri::command]
+fn prompt_of(s: State<'_, AppState>, job: String) -> R<Option<String>> {
+    s.engine.prompt_of(&job).map_err(e)
+}
+
+#[tauri::command]
+fn approve(s: State<'_, AppState>, job: String, plan: Option<WritePlan>) -> R<Job> {
+    s.engine.approve(&job, plan).map_err(e)
+}
+
+#[tauri::command]
+fn reject(s: State<'_, AppState>, job: String) -> R<()> {
+    s.engine.reject(&job).map_err(e)
+}
+
+#[tauri::command]
+fn send_to_inbox(s: State<'_, AppState>, job: String) -> R<Job> {
+    s.engine.send_to_inbox(&job).map_err(e)
+}
+
+#[tauri::command]
+fn retry(s: State<'_, AppState>, job: String) -> R<()> {
+    s.engine.retry(&job).map_err(e)
+}
+
+#[tauri::command]
+fn cancel(s: State<'_, AppState>, job: String) -> R<()> {
+    s.engine.cancel(&job).map_err(e)
+}
+
+#[tauri::command]
+fn set_priority(s: State<'_, AppState>, job: String, priority: i32) -> R<()> {
+    s.engine.set_priority(&job, priority).map_err(e)
+}
+
+#[tauri::command]
+fn undo_job(s: State<'_, AppState>, job: String) -> R<(usize, Vec<String>)> {
+    s.engine.undo_job(&job).map_err(e)
+}
+
+#[tauri::command]
+fn undo_hours(s: State<'_, AppState>, hours: i64) -> R<(usize, Vec<String>)> {
+    s.engine.undo_since_hours(hours.clamp(1, 24 * 90)).map_err(e)
+}
+
+#[tauri::command]
+fn set_pause(s: State<'_, AppState>, scope: PauseScope, paused: bool) -> R<()> {
+    s.engine.set_pause(scope, paused).map_err(e)
+}
+
+#[tauri::command]
+fn get_profile(s: State<'_, AppState>) -> R<String> {
+    s.engine.profile().to_toml().map_err(e)
+}
+
+#[tauri::command]
+fn save_profile(s: State<'_, AppState>, toml: String) -> R<()> {
+    let p = Profile::parse(&toml).map_err(e)?;
+    s.engine.set_profile(p).map_err(e)?;
+    restart_daemon(&s)
+}
+
+#[tauri::command]
+fn profile_json(s: State<'_, AppState>) -> R<Profile> {
+    Ok(s.engine.profile())
+}
+
+#[tauri::command]
+fn save_profile_json(s: State<'_, AppState>, profile: Profile) -> R<()> {
+    s.engine.set_profile(profile).map_err(e)?;
+    restart_daemon(&s)
+}
+
+/// Écriture seule : la clé va au trousseau ; aucune commande ne la relit.
+#[tauri::command]
+fn set_secret(s: State<'_, AppState>, provider: String, key: String) -> R<()> {
+    if s.engine.profile().provider(&provider).is_none() {
+        return Err(format!("fournisseur inconnu : {provider}"));
+    }
+    s.engine.secrets().set(&provider, &key).map_err(e)
+}
+
+#[tauri::command]
+fn delete_secret(s: State<'_, AppState>, provider: String) -> R<()> {
+    s.engine.secrets().delete(&provider).map_err(e)
+}
+
+#[tauri::command]
+async fn test_provider(s: State<'_, AppState>, id: String) -> R<Usage> {
+    let eng = s.engine.clone();
+    tauri::async_runtime::spawn_blocking(move || eng.test_provider(&id)).await.map_err(e)?.map_err(e)
+}
+
+#[tauri::command]
+fn recent_usage(s: State<'_, AppState>, limit: usize) -> R<Vec<Usage>> {
+    s.engine.queue.recent_usage(limit.min(5000)).map_err(e)
+}
+
+#[tauri::command]
+fn audit(s: State<'_, AppState>, limit: usize) -> R<Vec<EgressRecord>> {
+    s.engine.queue.list_egress(limit.min(5000)).map_err(e)
+}
+
+#[tauri::command]
+fn lint(s: State<'_, AppState>, vault: String) -> R<vk_garden::LintReport> {
+    s.engine.lint(&vault).map_err(e)
+}
+
+#[tauri::command]
+fn garden(s: State<'_, AppState>, vault: String) -> R<usize> {
+    s.engine.garden(&vault).map_err(e)
+}
+
+#[tauri::command]
+fn route_test(s: State<'_, AppState>, name: String, content: String) -> R<vk_route::RouteDecision> {
+    s.engine.route_test(&name, &content, None).map_err(e)
+}
+
+fn questionnaire_of(s: &AppState) -> R<Questionnaire> {
+    let t = std::fs::read_to_string(s.engine.presets_dir.join("questionnaire.yaml")).map_err(e)?;
+    Questionnaire::parse(&t).map_err(e)
+}
+
+#[tauri::command]
+fn questionnaire(s: State<'_, AppState>) -> R<Vec<vk_onboarding::Question>> {
+    Ok(questionnaire_of(&s)?.questions)
+}
+
+/// Construit et enregistre le profil ; renvoie le contenu de CUSTOM_NEEDS.md s'il y a lieu.
+#[tauri::command]
+fn finish_onboarding(s: State<'_, AppState>, answers: BTreeMap<String, Answer>) -> R<Option<String>> {
+    let q = questionnaire_of(&s)?;
+    let mut p = q.build_profile(&answers, &s.engine.presets_dir, None).map_err(e)?;
+    vk_onboarding::detect_folders(&mut p);
+    s.engine.set_profile(p.clone()).map_err(e)?;
+    restart_daemon(&s)?;
+    if let Some(Answer::Free(need)) = answers.get(vk_onboarding::CUSTOM_NEEDS_ID) {
+        if !need.trim().is_empty() {
+            let docs = vk_onboarding::extending_index(&s.engine.presets_dir.join("../docs/extending"));
+            let md = vk_onboarding::custom_needs_md(need, &p, &docs);
+            vk_onboarding::write_custom_needs(&s.engine.paths.config_dir.join("CUSTOM_NEEDS.md"), &md).map_err(e)?;
+            return Ok(Some(md));
+        }
+    }
+    Ok(None)
+}
+
+// ------------------------------------------------------------------ démarrage
+
+fn presets_dir(app: &AppHandle) -> PathBuf {
+    if let Ok(r) = app.path().resource_dir() {
+        let p = r.join("presets");
+        if p.join("questionnaire.yaml").is_file() {
+            return p;
+        }
+    }
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../presets")
+}
+
+fn toggle_pause(engine: &Engine) {
+    let paused = engine.queue.is_paused(&PauseScope::Global).unwrap_or(false);
+    let _ = engine.set_pause(PauseScope::Global, !paused);
+}
+
+/// Événements du cœur → UI, et notifications natives discrètes (au plus une toutes les 30 s).
+fn bridge_events(app: AppHandle, engine: Arc<Engine>) {
+    let rx = engine.subscribe();
+    std::thread::spawn(move || {
+        let mut last_notif = Instant::now() - Duration::from_secs(60);
+        for ev in rx {
+            let notif = match &ev {
+                Event::JobUpdated { job } if job.state == JobState::NeedsReview => Some(format!("À revoir : {}", job.source.name)),
+                Event::JobUpdated { job } if job.state == JobState::WaitingBudget => {
+                    Some("Budget atteint : les jobs attendent".to_string())
+                }
+                Event::JobUpdated { job } if job.state == JobState::Failed => Some(format!("Échec : {}", job.source.name)),
+                _ => None,
+            };
+            if let Some(body) = notif {
+                if last_notif.elapsed() > Duration::from_secs(30) {
+                    last_notif = Instant::now();
+                    let _ = app.notification().builder().title("Vault Keeper").body(body).show();
+                }
+            }
+            let _ = app.emit("vk-event", ev);
+        }
+    });
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let shortcut: Shortcut = "CmdOrCtrl+Shift+P".parse().expect("raccourci");
+    tauri::Builder::default()
+        .plugin(tauri_plugin_notification::init())
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(move |app, sc, ev| {
+                    if sc == &shortcut && ev.state() == ShortcutState::Pressed {
+                        if let Some(s) = app.try_state::<AppState>() {
+                            toggle_pause(&s.engine);
+                        }
+                    }
+                })
+                .build(),
+        )
+        .setup(move |app| {
+            let paths = AppPaths::resolve()?;
+            let secrets: Arc<dyn vk_secrets::SecretStore> = Arc::from(vk_secrets::default_store());
+            let engine = Engine::open(paths, presets_dir(app.handle()), secrets)?;
+            bridge_events(app.handle().clone(), engine.clone());
+            let daemon = if engine.profile().vaults.is_empty() { None } else { engine.spawn_daemon().ok() };
+            app.manage(AppState { engine: engine.clone(), daemon: Mutex::new(daemon) });
+            let _ = app.global_shortcut().register(shortcut);
+
+            // Tray : pause, état, ouvrir, quitter.
+            let open = MenuItem::with_id(app, "open", "Ouvrir Vault Keeper", true, None::<&str>)?;
+            let pause = MenuItem::with_id(app, "pause", "Pause / Reprendre (⌘/Ctrl+Shift+P)", true, None::<&str>)?;
+            let quit = MenuItem::with_id(app, "quit", "Quitter", true, None::<&str>)?;
+            let menu = Menu::with_items(app, &[&open, &pause, &quit])?;
+            let mut tray =
+                TrayIconBuilder::new().menu(&menu).tooltip("Vault Keeper").on_menu_event(move |app, ev| match ev.id().as_ref() {
+                    "open" => {
+                        if let Some(w) = app.get_webview_window("main") {
+                            let _ = w.show();
+                            let _ = w.set_focus();
+                        }
+                    }
+                    "pause" => {
+                        if let Some(s) = app.try_state::<AppState>() {
+                            toggle_pause(&s.engine);
+                        }
+                    }
+                    "quit" => app.exit(0),
+                    _ => {}
+                });
+            if let Some(icon) = app.default_window_icon() {
+                tray = tray.icon(icon.clone());
+            }
+            tray.build(app)?;
+            Ok(())
+        })
+        .on_window_event(|w, ev| {
+            // Fermer la fenêtre garde l'app dans le tray (watchers actifs).
+            if let tauri::WindowEvent::CloseRequested { api, .. } = ev {
+                let _ = w.hide();
+                api.prevent_close();
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            status,
+            list_jobs,
+            submit_paths,
+            submit_text,
+            preview,
+            plan_of,
+            prompt_of,
+            approve,
+            reject,
+            send_to_inbox,
+            retry,
+            cancel,
+            set_priority,
+            undo_job,
+            undo_hours,
+            set_pause,
+            get_profile,
+            save_profile,
+            profile_json,
+            save_profile_json,
+            set_secret,
+            delete_secret,
+            test_provider,
+            recent_usage,
+            audit,
+            lint,
+            garden,
+            route_test,
+            questionnaire,
+            finish_onboarding
+        ])
+        .run(tauri::generate_context!())
+        .expect("erreur au lancement de Vault Keeper");
+}

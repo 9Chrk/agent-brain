@@ -1,0 +1,154 @@
+use super::*;
+use std::io::Write;
+
+fn docs(c: Converted) -> Vec<Doc> {
+    match c {
+        Converted::Docs(d) => d,
+        other => panic!("attendu Docs, reçu {other:?}"),
+    }
+}
+
+fn make_zip(entries: &[(&str, &str)]) -> Vec<u8> {
+    let mut buf = std::io::Cursor::new(Vec::new());
+    {
+        let mut z = zip::ZipWriter::new(&mut buf);
+        for (n, c) in entries {
+            z.start_file(*n, zip::write::SimpleFileOptions::default()).unwrap();
+            z.write_all(c.as_bytes()).unwrap();
+        }
+        z.finish().unwrap();
+    }
+    buf.into_inner()
+}
+
+#[test]
+fn detect_uses_magic_bytes() {
+    assert_eq!(detect("a.pdf", b"%PDF-1.7"), FileKind::Pdf);
+    assert_ne!(detect("fake.pdf", b"not a pdf"), FileKind::Pdf);
+    assert_eq!(detect("x.bin", b"%PDF-1.4"), FileKind::Pdf);
+    assert_eq!(detect("conversations.json", b"[]"), FileKind::ChatExport);
+    assert_eq!(detect("lien", b"https://example.com"), FileKind::Url);
+    assert_eq!(detect("blob", &[0xff, 0xfe, 0x00, 0x01]), FileKind::Unknown);
+}
+
+#[test]
+fn markdown_title_from_heading() {
+    let r = Registry::default();
+    let (_, c) = r.convert("x.md", "---\ntitle: t\n---\n# Mon titre\ncorps".as_bytes()).unwrap();
+    assert_eq!(docs(c)[0].title, "Mon titre");
+}
+
+#[test]
+fn docx_extraction() {
+    let xml = r#"<?xml version="1.0"?><w:document xmlns:w="w"><w:body><w:p><w:r><w:t>Bonjour</w:t></w:r><w:r><w:tab/><w:t>monde</w:t></w:r></w:p><w:p><w:r><w:t>L2 &amp; plus</w:t></w:r></w:p></w:body></w:document>"#;
+    let z = make_zip(&[("word/document.xml", xml)]);
+    let (k, c) = Registry::default().convert("Cours_1.docx", &z).unwrap();
+    assert_eq!(k, FileKind::Docx);
+    let d = docs(c);
+    assert_eq!(d[0].text, "Bonjour\tmonde\nL2 & plus\n");
+    assert_eq!(d[0].title, "Cours 1");
+}
+
+#[test]
+fn odt_extraction() {
+    let xml = r#"<office:document-content xmlns:office="o" xmlns:text="t"><office:body><office:text><text:h>Titre</text:h><text:p>Para <text:span>gras</text:span></text:p></office:text></office:body></office:document-content>"#;
+    let z = make_zip(&[("content.xml", xml)]);
+    let d = docs(Registry::default().convert("a.odt", &z).unwrap().1);
+    assert_eq!(d[0].text, "Titre\nPara gras\n");
+}
+
+#[test]
+fn docx_xxe_is_not_resolved() {
+    // quick-xml ne résout pas les entités externes : pas de lecture de fichier local.
+    let xml = r#"<?xml version="1.0"?><!DOCTYPE d [<!ENTITY x SYSTEM "file:///etc/passwd">]><w:document xmlns:w="w"><w:body><w:p><w:r><w:t>&x;</w:t></w:r></w:p></w:body></w:document>"#;
+    let z = make_zip(&[("word/document.xml", xml)]);
+    // refus = acceptable ; succès = sans contenu de fichier local
+    if let Ok((_, c)) = Registry::default().convert("a.docx", &z) {
+        assert!(!docs(c)[0].text.contains("root:"));
+    }
+}
+
+#[test]
+fn html_strips_scripts_and_never_fetches() {
+    let html = r#"<html><head><title>Page</title><script>fetch("https://evil")</script></head><body><h1>Salut</h1><img src="https://tracker.example/p.gif"><p>texte</p></body></html>"#;
+    let d = docs(Registry::default().convert("p.html", html.as_bytes()).unwrap().1);
+    assert_eq!(d[0].title, "Page");
+    assert!(d[0].text.contains("Salut") && d[0].text.contains("texte"));
+    assert!(!d[0].text.contains("fetch"));
+}
+
+#[test]
+fn csv_to_markdown_table() {
+    let d = docs(Registry::default().convert("t.csv", b"a,b\n1,2|3\n").unwrap().1);
+    assert_eq!(d[0].text, "| a | b |\n|---|---|\n| 1 | 2\\|3 |");
+}
+
+#[test]
+fn chatgpt_export() {
+    let j = r#"[{"title":"Rust","mapping":{
+        "a":{"message":{"author":{"role":"user"},"create_time":1,"content":{"parts":["Q?"]}}},
+        "b":{"message":{"author":{"role":"assistant"},"create_time":2,"content":{"parts":["R."]}}},
+        "c":{"message":{"author":{"role":"system"},"create_time":0,"content":{"parts":["sys"]}}}
+    }}]"#;
+    let d = docs(Registry::default().convert("conversations.json", j.as_bytes()).unwrap().1);
+    assert_eq!(d.len(), 1);
+    assert_eq!(d[0].text, "**Moi** : Q?\n\n**IA** : R.");
+}
+
+#[test]
+fn claude_export_via_json() {
+    let j = r#"[{"name":"C","chat_messages":[{"sender":"human","text":"hi"},{"sender":"assistant","text":"yo"}]}]"#;
+    let d = docs(Registry::default().convert("export.json", j.as_bytes()).unwrap().1);
+    assert_eq!(d[0].title, "C");
+}
+
+#[test]
+fn url_is_refused_not_fetched() {
+    let r = Registry::default().convert("lien.url", b"https://example.com/page");
+    assert!(matches!(r, Err(VkError::Egress(_))));
+}
+
+#[test]
+fn media_needs_tool() {
+    let (_, c) = Registry::default().convert("photo.png", b"\x89PNG").unwrap();
+    assert_eq!(c, Converted::NeedsTool("ocr".into()));
+}
+
+#[test]
+fn oversize_refused() {
+    let big = vec![b'a'; MAX_INPUT + 1];
+    assert!(Registry::default().convert("big.txt", &big).is_err());
+}
+
+#[test]
+fn malformed_pdf_does_not_panic() {
+    assert!(Registry::default().convert("x.pdf", b"%PDF-1.7\n garbage").is_err());
+}
+
+#[test]
+fn zip_bomb_header_lie_is_bounded() {
+    // Entrée dont la taille réelle dépasse la limite : refusée.
+    let huge = "a".repeat((MAX_UNZIPPED + 10) as usize);
+    let z = make_zip(&[("word/document.xml", &huge)]);
+    assert!(Registry::default().convert("b.docx", &z).is_err());
+}
+
+#[test]
+fn custom_converter_takes_precedence() {
+    struct Upper;
+    impl Converter for Upper {
+        fn id(&self) -> &'static str {
+            "upper"
+        }
+        fn accepts(&self, k: FileKind) -> bool {
+            k == FileKind::Text
+        }
+        fn convert(&self, _: &str, b: &[u8]) -> VkResult<Converted> {
+            Ok(Converted::Docs(vec![Doc { title: "u".into(), text: String::from_utf8_lossy(b).to_uppercase(), meta: vec![] }]))
+        }
+    }
+    let mut r = Registry::default();
+    r.register(Box::new(Upper));
+    assert_eq!(docs(r.convert("a.txt", b"abc").unwrap().1)[0].text, "ABC");
+    assert_eq!(r.ids()[0], "upper");
+}

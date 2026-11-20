@@ -1,0 +1,18 @@
+# Prix en USD par million de tokens. Fichier LOCAL et modifiable : l'app ne
+# télécharge jamais de tarifs (P1). Un modèle absent est compté 0 et affiché
+# « prix inconnu ». La correspondance se fait par préfixe le plus long.
+#
+# ⚠ Valeurs indicatives à vérifier sur la page tarifs de chaque fournisseur.
+#
+# [models."nom-du-modele"]
+# input_per_mtok = 1.0
+# output_per_mtok = 5.0
+# cached_input_per_mtok = 0.1
+
+[models."qwen2.5"]          # local : gratuit
+input_per_mtok = 0.0
+output_per_mtok = 0.0
+
+[models."llama"]
+input_per_mtok = 0.0
+output_per_mtok = 0.0
