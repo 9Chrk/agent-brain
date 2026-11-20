@@ -166,14 +166,14 @@ def clean_file(full_path: str, rel_path: str, vault: str, dry_run: bool = False)
     print(f"-> Traitement de [{vault}] {rel_path} ...", flush=True)
     new_content = clean_note_content(old_content, rel_path, vault)
     if not new_content:
-        print(f"   [ÉCHEC] Inférence échouée pour {rel_path}")
+        print(f"   [ÉCHEC] Inférence échouée pour {rel_path}", flush=True)
         return False
 
     if dry_run:
-        print(f"   [DRY-RUN] Synthèse générée avec succès pour {rel_path}")
+        print(f"   [DRY-RUN] Synthèse générée avec succès pour {rel_path}", flush=True)
     else:
         V.atomic_write(full_path, new_content)
-        print(f"   [SUCCÈS] Note mise à jour : {rel_path}")
+        print(f"   [SUCCÈS] Note mise à jour : {rel_path}", flush=True)
 
     return True
 
@@ -215,13 +215,14 @@ def main() -> int:
             if len(targets) >= args.limit:
                 break
 
-    print(f"=== Nettoyage de {len(targets)} note(s) dans [{args.vault}] (dry-run={args.dry_run}) ===")
+    print(f"=== Nettoyage de {len(targets)} note(s) dans [{args.vault}] (dry-run={args.dry_run}) ===", flush=True)
     success = 0
-    for full, rel in targets:
+    for i, (full, rel) in enumerate(targets, 1):
+        print(f"\n[{i}/{len(targets)}] ", end="", flush=True)
         if clean_file(full, rel, args.vault, dry_run=args.dry_run):
             success += 1
 
-    print(f"=== Terminé : {success}/{len(targets)} note(s) traitée(s) ===")
+    print(f"\n=== Terminé : {success}/{len(targets)} note(s) traitée(s) ===", flush=True)
     return 0
 
 
