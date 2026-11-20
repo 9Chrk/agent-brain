@@ -16,14 +16,18 @@ from __future__ import annotations
 import os
 import sys
 
-from . import capture, graph, ingest, linker, lint, llm
+from . import capture, graph, ingest, linker, lint, llm, queue, worker
 from . import vaultlib as V
 
 
 def drain_queue() -> int:
     if not V.config()["capture"].get("enabled", True):
         return 0
-    return llm.drain({"capture": capture.run_job, "distill": ingest.run_distill_job})
+    # 1. Ancien drain de secours si des jobs json résiduels existent
+    old_done = llm.drain({"capture": capture.run_job, "distill": ingest.run_distill_job})
+    # 2. Worker local SQLite
+    worker_done = worker.run_worker(max_jobs=10)
+    return old_done + worker_done
 
 
 def garden() -> None:
@@ -41,7 +45,7 @@ def garden() -> None:
             report.append(f"{name}: {lint.write_report(name)} point(s) qualité")
     done = drain_queue()
     if done:
-        report.append(f"file d'attente : {done} tâche(s) rejouée(s)")
+        report.append(f"file d'attente : {done} tâche(s) traitée(s)")
     report += ingest.run()
     for r in report:
         V.log("garden", r)
@@ -49,11 +53,12 @@ def garden() -> None:
 
 
 def status() -> None:
-    print("LLM (claude -p) :", llm.status())
+    print("Backend LLM :", llm.status())
+    q_stats = queue.get_queue_stats()
+    print(f"File SQLite : pending={q_stats['pending']}, processing={q_stats['processing']}, retry={q_stats['retry']}, failed={q_stats['failed']}, completed={q_stats['completed']}")
     pend = llm.pending()
-    print(f"File d'attente : {len(pend)} tâche(s)")
-    for p in pend[:5]:
-        print("  -", os.path.basename(p))
+    if pend:
+        print(f"File legacy (JSON) : {len(pend)} tâche(s)")
     print("Dépôt :", os.path.expanduser(V.config()["routing"]["inbox_dir"]))
     logf = os.path.join(V.LOG_DIR, "kb.log")
     if os.path.exists(logf):
@@ -81,6 +86,10 @@ def main(argv: list) -> int:
         print("\n".join(ingest.run()) or "Dépôt vide.")
     elif cmd == "queue":
         print(f"{drain_queue()} tâche(s) rejouée(s), {len(llm.pending())} restante(s)")
+    elif cmd == "worker":
+        max_j = int(args[0]) if args and args[0].isdigit() else 10
+        done = worker.run_worker(max_jobs=max_j)
+        print(f"Worker local : {done} tâche(s) traitée(s)")
     elif cmd == "import-chatgpt":
         from .importers import chatgpt
         print(chatgpt.import_export(os.path.expanduser(args[0]), distill_new="--distill" in args))
