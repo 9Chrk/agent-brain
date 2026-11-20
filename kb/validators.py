@@ -77,6 +77,10 @@ except ImportError:
 
         # 4. Validation des tableaux
         elif isinstance(instance, list):
+            if "maxItems" in schema and len(instance) > schema["maxItems"]:
+                raise ValidationError(
+                    f"Trop d'éléments à '{path}': attendu au maximum {schema['maxItems']}, reçu {len(instance)}"
+                )
             item_schema = schema.get("items")
             if item_schema and isinstance(item_schema, dict):
                 for i, item in enumerate(instance):

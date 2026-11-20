@@ -32,8 +32,22 @@ class LLMUnavailable(RuntimeError):
 
 
 # ---------------------------------------------------------------- Ollama (Local)
-def call_json_ollama(prompt: str, schema: dict, model: str = "qwen2.5:7b", timeout_s: int = 120) -> dict:
+def call_json_ollama(
+    prompt: str,
+    schema: dict,
+    model: str = "qwen2.5:7b",
+    timeout_s: int = 120,
+    num_predict: Optional[int] = None,
+    num_ctx: int = 8192,
+) -> dict:
     """Appel local à Ollama avec format: schema (GBNF) et validation déterministe."""
+    options = {
+        "temperature": 0.0,
+        "num_ctx": num_ctx,
+    }
+    if num_predict is not None:
+        options["num_predict"] = num_predict
+
     payload = {
         "model": model,
         "messages": [
@@ -52,10 +66,7 @@ def call_json_ollama(prompt: str, schema: dict, model: str = "qwen2.5:7b", timeo
         "format": schema,
         "stream": False,
         "keep_alive": "5m",
-        "options": {
-            "temperature": 0.0,
-            "num_ctx": 8192,
-        },
+        "options": options,
     }
 
     req = urllib.request.Request(
@@ -142,7 +153,9 @@ def call_json(
     prompt: str,
     schema: dict,
     model: Optional[str] = None,
-    timeout_s: Optional[int] = None
+    timeout_s: Optional[int] = None,
+    num_predict: Optional[int] = None,
+    num_ctx: int = 8192,
 ) -> dict:
     """Point d'entrée unique conforme à l'interface existante."""
     cfg = V.config().get("capture", {})
@@ -162,7 +175,9 @@ def call_json(
         prompt=prompt,
         schema=schema,
         model=local_model,
-        timeout_s=timeout_s or cfg.get("timeout_s", 120)
+        timeout_s=timeout_s or cfg.get("timeout_s", 120),
+        num_predict=num_predict,
+        num_ctx=num_ctx,
     )
 
 
