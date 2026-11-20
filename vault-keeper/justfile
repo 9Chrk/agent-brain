@@ -34,7 +34,7 @@ lint:
 audit:
     cargo deny check
     cargo audit
-    npm --prefix {{ui}} audit --omit=dev
+    npm --prefix {{ui}} audit --audit-level=low
 
 # Régénère les types TypeScript depuis Rust (ts-rs). Ne jamais éditer app/ui/src/ipc/generated à la main.
 gen-bindings:
