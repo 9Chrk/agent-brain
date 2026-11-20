@@ -5,8 +5,8 @@ ui := "app/ui"
 
 # Vérifie toolchain + dépendances système, installe les dépendances UI.
 setup:
+    ./scripts/check-toolchain.sh
     rustup show active-toolchain
-    node --version
     npm --prefix {{ui}} ci
     @echo "Linux : sudo apt install libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev (voir INSTALL.md)"
 
