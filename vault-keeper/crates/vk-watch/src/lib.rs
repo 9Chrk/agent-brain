@@ -149,8 +149,10 @@ mod tests {
         for f in ["a.md", "sub/b.pdf", "c.docx", "brouillon.md", ".cache.md"] {
             std::fs::write(d.path().join(f), "x").unwrap();
         }
-        let got: Vec<String> =
-            initial_scan(&cfg(d.path()), 100).iter().map(|p| p.strip_prefix(d.path()).unwrap().to_string_lossy().into_owned()).collect();
+        let got: Vec<String> = initial_scan(&cfg(d.path()), 100)
+            .iter()
+            .map(|p| p.strip_prefix(d.path()).unwrap().to_string_lossy().replace('\\', "/"))
+            .collect();
         assert_eq!(got, vec!["a.md", "sub/b.pdf"]);
     }
 
