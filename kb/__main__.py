@@ -89,6 +89,10 @@ def main(argv: list) -> int:
         max_j = int(args[0]) if args and args[0].isdigit() else 10
         done = worker.run_worker(max_jobs=max_j)
         print(f"Worker local : {done} tâche(s) traitée(s)")
+    elif cmd == "clean":
+        from . import cleaner
+        sys.argv = ["kb clean"] + args
+        return cleaner.main()
     elif cmd == "index":
         n = search.rebuild_index()
         print(f"Index FTS5 reconstruit : {n} note(s) indexée(s).")

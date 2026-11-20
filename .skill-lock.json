@@ -301,9 +301,35 @@
       "skillFolderHash": "0ed990920fe0b70eb368c96ebe4c594b2264a62a",
       "installedAt": "2026-11-15T12:30:49.332Z",
       "updatedAt": "2026-11-15T12:30:49.332Z"
+    },
+    "cv-builder": {
+      "source": "claude-office-skills/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/claude-office-skills/skills.git",
+      "commit": "9c4c7d5cd2813a8936bf2c9fdb174ea883b85a11",
+      "skillPath": "cv-builder/SKILL.md",
+      "skillFolderHash": "70e6c5dd1bee2bf0fc3f26bd1ca0953be491b551",
+      "installedAt": "2026-11-17T20:44:52.130Z",
+      "updatedAt": "2026-11-17T20:44:52.130Z"
     }
   },
   "dismissed": {
     "findSkillsPrompt": true
-  }
+  },
+  "lastSelectedAgents": [
+    "amp",
+    "cline",
+    "codex",
+    "cursor",
+    "droid",
+    "fx",
+    "gemini-cli",
+    "github-copilot",
+    "kilo",
+    "kimi-code-cli",
+    "opencode",
+    "pi",
+    "warp",
+    "zed"
+  ]
 }
