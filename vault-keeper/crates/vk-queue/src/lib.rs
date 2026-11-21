@@ -65,6 +65,9 @@ CREATE TABLE IF NOT EXISTS audit (
 );
 "#;
 
+pub mod search;
+pub use search::{sanitize_fts_query, NoteDoc, SearchHit};
+
 pub const SCHEMA_VERSION: i64 = 1;
 
 pub struct Queue {
@@ -106,6 +109,7 @@ impl Queue {
     fn init(conn: Connection) -> VkResult<Self> {
         conn.busy_timeout(std::time::Duration::from_secs(5)).map_err(e)?;
         conn.execute_batch(SCHEMA).map_err(e)?;
+        conn.execute_batch(search::SEARCH_SCHEMA).map_err(e)?;
         let v: Option<String> = conn.query_row("SELECT value FROM meta WHERE key='schema'", [], |r| r.get(0)).optional().map_err(e)?;
         match v.and_then(|s| s.parse::<i64>().ok()) {
             None => {
