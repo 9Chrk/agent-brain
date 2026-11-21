@@ -52,25 +52,25 @@ export function mockBackend(): Backend {
       },
     ],
     watchers: [{ id: "inbox", path: "~/Inbox-Obsidian", vault: "main", pipeline: "ingest-default", include: ["*"], exclude: [".*"], paused: false }],
-    providers,
+    providers: [
+      { id: "ollama", kind: "local", flavor: "ollama", base_url: "http://127.0.0.1:11434", model_fast: "qwen2.5:7b", timeout_s: 120 },
+      { id: "anthropic", kind: "api", flavor: "anthropic", model_fast: "modèle-rapide", model_smart: "modèle-fort", budget: { monthly_cost: 5, mode: "hard" }, timeout_s: 120 },
+    ],
     llm: { policy: "local_first", routing: { classify: "ollama", distill: "anthropic" }, local_fallback: true, monthly_budget: 5 },
     routing: { rules: [{ pattern: "facture", on: "name", action: "route", vault: "main", folder: "21-Administratif" }] },
     redact: { extra_patterns: [], entropy: true },
     app: { ascii_background: true, updates: false, language: "fr", default_pipeline: "ingest-default", preview_prompts: true },
   };
   const emit = (e: Event) => listeners.forEach((l) => l(e));
-  const providers: Status["providers"] = [
-      { id: "ollama", kind: "local", flavor: "ollama", base_url: "http://127.0.0.1:11434", model_fast: "qwen2.5:7b", timeout_s: 120 },
-      { id: "anthropic", kind: "api", flavor: "anthropic", model_fast: "modèle-rapide", model_smart: "modèle-fort", budget: { monthly_cost: 5, mode: "hard" }, timeout_s: 120 },
-  ];
+  const disabled = new Set<string>();
   const status = (): Status => ({
     counts: { applied: 1, needs_review: 1, running: 1, skipped: 1 },
     pending_jobs: 1,
     pending_tokens: 1800,
     paused: paused ? [{ scope: "global" }] : [],
     providers: [
-      { id: "ollama", kind: "local", model: "qwen2.5:7b", paused: false, enabled: true, priority: 100, has_key: true, tokens_today: 12400, cost_today: 0, tokens_month: 230000, cost_month: 0, calls_today: 9 },
-      { id: "anthropic", kind: "api", model: "modèle-fort", paused: false, enabled: true, priority: 100, has_key: true, tokens_today: 4100, cost_today: 0.03, tokens_month: 61000, cost_month: 0.41, calls_today: 2 },
+      { id: "ollama", kind: "local", model: "qwen2.5:7b", paused: false, enabled: !disabled.has("ollama"), priority: 100, has_key: true, tokens_today: 12400, cost_today: 0, tokens_month: 230000, cost_month: 0, calls_today: 9 },
+      { id: "anthropic", kind: "api", model: "modèle-fort", paused: false, enabled: !disabled.has("anthropic"), priority: 100, has_key: true, tokens_today: 4100, cost_today: 0.03, tokens_month: 61000, cost_month: 0.41, calls_today: 2 },
     ],
     vaults: [["main", "~/Obsidian/Main", true]],
     allowed_hosts: [["anthropic", "https://api.anthropic.com:443"], ["ollama", "http://127.0.0.1:11434"]],
@@ -133,9 +133,9 @@ export function mockBackend(): Backend {
     undoJob: async () => [1, []],
     undoHours: async () => [3, []],
     toggleProvider: async (id, enabled) => {
-      const pr = providers.find((x) => x.id === id);
-      if (!pr) throw new Error(`fournisseur inconnu : ${id}`);
-      pr.enabled = enabled;
+      if (!profile.providers.some((x) => x.id === id)) throw new Error(`fournisseur inconnu : ${id}`);
+      if (enabled) disabled.delete(id);
+      else disabled.add(id);
     },
     setPause: async (scope, p) => {
       if ("scope" in scope && scope.scope === "global") paused = p;
