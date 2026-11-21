@@ -8,6 +8,7 @@
 pub mod budget;
 pub mod pipeline;
 pub mod prompts;
+pub mod search;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};

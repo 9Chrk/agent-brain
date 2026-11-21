@@ -404,6 +404,7 @@ impl Engine {
                 };
                 self.queue.record_undo(&id, &plan.vault, &report.undo)?;
                 self.queue.put_json(&id, "applied", &report.written)?;
+                self.index_written(&plan.vault, &report.written); // index de recherche (best effort)
                 Ok(Flow::Next)
             }
             Stage::Garden => {
