@@ -312,6 +312,28 @@ fn provider_pause_falls_back_to_local() {
 }
 
 #[test]
+fn toggle_provider_off_reroutes_next_selection() {
+    let env = env("auto", "");
+    let cloud = Mock::new("cloud", ProviderKind::Api, distill_reply("01-Cours"));
+    let local = Mock::new("local", ProviderKind::Local, distill_reply("01-Cours"));
+    env.e.set_provider_override("cloud", cloud.clone());
+    env.e.set_provider_override("local", local.clone());
+    assert!(env.e.toggle_provider("inconnu", false).is_err());
+    env.e.toggle_provider("cloud", false).unwrap();
+    let st = env.e.status().unwrap();
+    assert!(!st.providers.iter().find(|p| p.id == "cloud").unwrap().enabled);
+    assert!(st.providers.iter().find(|p| p.id == "local").unwrap().enabled);
+    drop_file(&env, "b.md", "x");
+    env.e.run_until_idle(10).unwrap();
+    assert_eq!((cloud.calls(), local.calls()), (0, 1));
+    // réactivé : le routé repasse devant
+    env.e.toggle_provider("cloud", true).unwrap();
+    drop_file(&env, "c.md", "y");
+    env.e.run_until_idle(10).unwrap();
+    assert_eq!(cloud.calls(), 1);
+}
+
+#[test]
 fn hard_budget_blocks_then_retry() {
     let env = env("auto", "");
     let mut p = env.e.profile();

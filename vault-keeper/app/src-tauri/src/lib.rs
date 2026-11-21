@@ -130,6 +130,11 @@ fn set_pause(s: State<'_, AppState>, scope: PauseScope, paused: bool) -> R<()> {
 }
 
 #[tauri::command]
+fn toggle_provider(s: State<'_, AppState>, id: String, enabled: bool) -> R<()> {
+    s.engine.toggle_provider(&id, enabled).map_err(e)
+}
+
+#[tauri::command]
 fn get_profile(s: State<'_, AppState>) -> R<String> {
     s.engine.profile().to_toml().map_err(e)
 }
@@ -344,6 +349,7 @@ pub fn run() {
             undo_job,
             undo_hours,
             set_pause,
+            toggle_provider,
             get_profile,
             save_profile,
             profile_json,

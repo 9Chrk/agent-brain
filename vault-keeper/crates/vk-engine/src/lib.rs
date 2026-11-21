@@ -63,6 +63,10 @@ pub struct ProviderStatus {
     pub kind: ProviderKind,
     pub model: String,
     pub paused: bool,
+    /// `false` = désactivé dans le profil (ignoré par la sélection).
+    pub enabled: bool,
+    /// Plus petit = essayé d'abord, à type égal.
+    pub priority: i32,
     pub has_key: bool,
     pub tokens_today: u64,
     pub cost_today: f64,
@@ -150,6 +154,15 @@ impl Engine {
         *self.http.write().unwrap_or_else(|x| x.into_inner()) = GuardedHttp::new(guard, sink);
         *self.profile.write().unwrap_or_else(|x| x.into_inner()) = p;
         Ok(())
+    }
+
+    /// Active / désactive un fournisseur (profil sauvegardé, effet immédiat :
+    /// la sélection relit le profil à chaque appel).
+    pub fn toggle_provider(&self, id: &str, enabled: bool) -> VkResult<()> {
+        let mut p = self.profile();
+        let pc = p.providers.iter_mut().find(|x| x.id == id).ok_or_else(|| VkError::Config(format!("fournisseur inconnu : {id}")))?;
+        pc.enabled = enabled;
+        self.set_profile(p)
     }
 
     pub fn secrets(&self) -> &dyn SecretStore {
@@ -401,6 +414,8 @@ impl Engine {
                 kind: pc.kind,
                 model: pc.model_smart.clone().or(pc.model_fast.clone()).unwrap_or_default(),
                 paused: paused.contains(&PauseScope::Provider(pc.id.clone())),
+                enabled: pc.enabled,
+                priority: pc.priority,
                 has_key: pc.kind != ProviderKind::Api || self.secrets.has(&pc.id),
                 tokens_today: d.tokens,
                 cost_today: d.cost,

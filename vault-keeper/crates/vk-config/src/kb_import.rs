@@ -111,6 +111,8 @@ pub fn from_kb_json(text: &str) -> VkResult<(Profile, Vec<String>)> {
                 adapter: None,
                 budget: None,
                 timeout_s: cap.get("timeout_s").and_then(|x| x.as_u64()).unwrap_or(120),
+                enabled: true,
+                priority: 100,
             });
             p.llm.policy = LlmPolicy::LocalOnly;
             for t in ["classify", "distill", "recap"] {

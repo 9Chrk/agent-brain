@@ -56,6 +56,47 @@ fn select_respects_routing_policy_and_sensitivity() {
 }
 
 #[test]
+fn disabled_provider_is_skipped_by_policy() {
+    let mut p = profile("");
+    p.providers.iter_mut().find(|x| x.id == "local").unwrap().enabled = false;
+    // local_first mais local désactivé ⇒ cloud (api) par l'ordre de la politique
+    assert_eq!(select(&p, LlmTask::Distill, Sensitivity::Private, &none()).unwrap(), "cloud");
+    // secret ⇒ plus aucun local disponible
+    assert!(matches!(select(&p, LlmTask::Distill, Sensitivity::Secret, &none()), Err(VkError::Sensitivity(_))));
+}
+
+#[test]
+fn routed_but_disabled_behaves_like_paused() {
+    let mut p = profile("");
+    p.llm.routing.insert("distill".into(), "cloud".into());
+    p.providers.iter_mut().find(|x| x.id == "cloud").unwrap().enabled = false;
+    // repli local
+    assert_eq!(select(&p, LlmTask::Distill, Sensitivity::Private, &none()).unwrap(), "local");
+    // sans repli ⇒ erreur de config claire, pas de bascule cloud
+    p.llm.local_fallback = false;
+    match select(&p, LlmTask::Distill, Sensitivity::Private, &none()) {
+        Err(VkError::Config(m)) => assert!(m.contains("désactivé"), "{m}"),
+        other => panic!("attendu Config, obtenu {other:?}"),
+    }
+}
+
+#[test]
+fn priority_then_declaration_order_within_kind() {
+    let mut p = profile("");
+    let mut second = p.providers[0].clone();
+    second.id = "local2".into();
+    p.providers.insert(1, second.clone());
+    // à priorité égale : ordre de déclaration
+    assert_eq!(select(&p, LlmTask::Distill, Sensitivity::Private, &none()).unwrap(), "local");
+    // priorité plus petite = d'abord
+    p.providers.iter_mut().find(|x| x.id == "local2").unwrap().priority = 10;
+    assert_eq!(select(&p, LlmTask::Distill, Sensitivity::Private, &none()).unwrap(), "local2");
+    // local2 désactivé ⇒ retour à local
+    p.providers.iter_mut().find(|x| x.id == "local2").unwrap().enabled = false;
+    assert_eq!(select(&p, LlmTask::Distill, Sensitivity::Private, &none()).unwrap(), "local");
+}
+
+#[test]
 fn local_only_never_goes_to_cloud() {
     let mut p = profile("");
     p.llm.policy = vk_config::LlmPolicy::LocalOnly;

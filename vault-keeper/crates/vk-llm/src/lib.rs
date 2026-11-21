@@ -22,6 +22,8 @@ pub use pricing::Pricing;
 /// 1. `llm.policy = off` → aucun.
 /// 2. Fournisseur routé (`llm.routing.<tâche>`) s'il accepte la sensibilité et n'est pas en pause.
 /// 3. Sinon (pause / sensibilité) : repli local si `local_fallback`, puis ordre de la politique.
+/// 3 bis. Un fournisseur `enabled = false` est ignoré ; routé, il se comporte comme en pause.
+///    À type égal, tri par `priority` (croissante) puis ordre de déclaration.
 /// 4. `secret` ⇒ uniquement `local` ; `local_only` ⇒ uniquement `local`.
 pub fn select(profile: &Profile, task: LlmTask, sensitivity: Sensitivity, paused: &BTreeSet<String>) -> VkResult<String> {
     let pol = profile.llm.policy;
@@ -30,6 +32,9 @@ pub fn select(profile: &Profile, task: LlmTask, sensitivity: Sensitivity, paused
     }
     let usable = |id: &str| -> Option<ProviderKind> {
         let p = profile.provider(id)?;
+        if !p.enabled {
+            return None;
+        }
         if !p.kind.allows(sensitivity) {
             return None;
         }
@@ -50,6 +55,13 @@ pub fn select(profile: &Profile, task: LlmTask, sensitivity: Sensitivity, paused
         if routed_paused && !profile.llm.local_fallback {
             return Err(VkError::Paused(format!("fournisseur {id} en pause")));
         }
+        // Routé mais désactivé : même comportement qu'une pause (repli local ou erreur claire).
+        let routed_disabled = profile.provider(id).is_some_and(|p| !p.enabled);
+        if routed_disabled && !profile.llm.local_fallback {
+            return Err(VkError::Config(format!(
+                "le fournisseur « {id} » est désactivé et aucun repli local n'est autorisé (llm.local_fallback = false)"
+            )));
+        }
     }
     let order: &[ProviderKind] = match pol {
         LlmPolicy::LocalOnly => &[ProviderKind::Local],
@@ -61,7 +73,9 @@ pub fn select(profile: &Profile, task: LlmTask, sensitivity: Sensitivity, paused
     // (repli « économie de tokens ») : jamais d'un local vers le cloud en douce.
     let order: Vec<ProviderKind> = if routed.is_some() { vec![ProviderKind::Local] } else { order.to_vec() };
     for kind in order {
-        if let Some(p) = profile.providers.iter().find(|p| p.kind == kind && usable(&p.id).is_some()) {
+        // À type égal : `priority` croissante, puis ordre de déclaration (min_by_key garde le premier).
+        let best = profile.providers.iter().filter(|p| p.kind == kind && usable(&p.id).is_some()).min_by_key(|p| p.priority);
+        if let Some(p) = best {
             return Ok(p.id.clone());
         }
     }

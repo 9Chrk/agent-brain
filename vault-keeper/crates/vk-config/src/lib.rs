@@ -18,7 +18,7 @@ use vk_types::{ProviderKind, ReviewPolicy, Sensitivity, VkError, VkResult};
 
 pub mod kb_import;
 
-pub const PROFILE_VERSION: u32 = 1;
+pub const PROFILE_VERSION: u32 = 2;
 
 // ------------------------------------------------------------------ chemins
 
@@ -252,6 +252,16 @@ pub struct ProviderCfg {
     pub budget: Option<BudgetCfg>,
     #[serde(default = "d_timeout")]
     pub timeout_s: u64,
+    /// `false` = ignoré par la sélection et le routage (profil v2).
+    #[serde(default = "d_true")]
+    pub enabled: bool,
+    /// Plus petit = essayé d'abord, à type égal (défaut 100, profil v2).
+    #[serde(default = "d_priority")]
+    pub priority: i32,
+}
+
+fn d_priority() -> i32 {
+    100
 }
 
 fn d_timeout() -> u64 {
@@ -573,7 +583,7 @@ fn looks_like_secret(text: &str) -> bool {
 
 /// Migrations de version (v0 → v1 …). Travaille sur la valeur TOML brute.
 pub fn migrate(mut v: toml::Value) -> VkResult<toml::Value> {
-    let ver = v.get("version").and_then(|x| x.as_integer()).unwrap_or(0);
+    let mut ver = v.get("version").and_then(|x| x.as_integer()).unwrap_or(0);
     if ver == 0 {
         // v0 (pré-version) : `[[vault]]` au singulier → `[[vaults]]`.
         if let Some(t) = v.as_table_mut() {
@@ -582,8 +592,16 @@ pub fn migrate(mut v: toml::Value) -> VkResult<toml::Value> {
             }
             t.insert("version".into(), toml::Value::Integer(1));
         }
-    } else if ver > PROFILE_VERSION as i64 {
+        ver = 1;
+    }
+    if ver > PROFILE_VERSION as i64 {
         return Err(VkError::Config(format!("profil version {ver} plus récent que l'app (v{PROFILE_VERSION}) : mettez l'app à jour")));
+    }
+    if ver == 1 {
+        // v1 → v2 : `enabled` / `priority` des fournisseurs ont des défauts serde.
+        if let Some(t) = v.as_table_mut() {
+            t.insert("version".into(), toml::Value::Integer(2));
+        }
     }
     Ok(v)
 }
