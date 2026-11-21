@@ -8,6 +8,8 @@
 - `recover()` remet en file les jobs `running` après un crash.
 - Déduplication par contenu (sha256) + coffre.
 
+- **Recherche** (`search.rs`) : FTS5 `notes_fts` + `notes_fts_meta` (empreintes) dans la base interne, jamais dans un coffre. API `index_note`, `remove_missing`, `indexed_count`, `search` ; `sanitize_fts_query` : saisie libre sans erreur de syntaxe. Score = -bm25 (grand = meilleur), titre x5, tags x2. Index reconstructible.
+
 **Étendre** : nouvelle table → `SCHEMA` (+ `SCHEMA_VERSION` si incompatible).
 
 **Tests** : `cargo test -p vk-queue`

@@ -35,7 +35,11 @@ fn clean_body(body: &str) -> String {
 fn extract(rel: &str, text: &str) -> (String, Vec<String>, String) {
     let (fields, _, body) = split_frontmatter(text);
     let get = |k: &str| fields.iter().find(|(key, _)| key == k).map(|(_, v)| v.as_str());
-    let title = get("title").map(unquote).filter(|t| !t.is_empty()).map(String::from).unwrap_or_else(|| rel.rsplit('/').next().unwrap_or(rel).to_string());
+    let title = get("title")
+        .map(unquote)
+        .filter(|t| !t.is_empty())
+        .map(String::from)
+        .unwrap_or_else(|| rel.rsplit('/').next().unwrap_or(rel).to_string());
     let tags = get("tags").map(parse_tags).unwrap_or_default();
     (title, tags, clean_body(body))
 }
@@ -139,7 +143,11 @@ mod tests {
         std::fs::create_dir_all(vault.join("01-Cours")).unwrap();
         let paths = AppPaths::under(&d.join("app"));
         paths.ensure().unwrap();
-        std::fs::write(paths.profile(), format!("version = 1\n[[vaults]]\nid = \"main\"\npath = '{}'\npolicy = \"review\"\n", vault.display())).unwrap();
+        std::fs::write(
+            paths.profile(),
+            format!("version = 1\n[[vaults]]\nid = \"main\"\npath = '{}'\npolicy = \"review\"\n", vault.display()),
+        )
+        .unwrap();
         let presets = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../presets");
         (Engine::open(paths, presets, Arc::new(vk_secrets::MemoryStore::default())).unwrap(), vault)
     }
@@ -148,7 +156,11 @@ mod tests {
     fn recherche_corps_titre_tag_et_suppression() {
         let d = tempfile::tempdir().unwrap();
         let (e, vault) = engine(d.path());
-        std::fs::write(vault.join("01-Cours/Groupes.md"), "---\ntitle: Théorie des groupes\ntags: [algebre]\n---\nUn sous-groupe distingué est normal.\n").unwrap();
+        std::fs::write(
+            vault.join("01-Cours/Groupes.md"),
+            "---\ntitle: Théorie des groupes\ntags: [algebre]\n---\nUn sous-groupe distingué est normal.\n",
+        )
+        .unwrap();
         std::fs::write(vault.join("01-Cours/Anneaux.md"), "# Anneaux\nUn idéal bilatère.\n").unwrap();
 
         // Index vide : construit paresseusement.

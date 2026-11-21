@@ -67,7 +67,8 @@ pub fn sanitize_fts_query(query: &str) -> String {
     let terms: Vec<String> = query
         .split_whitespace()
         .filter_map(|w| {
-            let cleaned: String = w.chars().filter(|&c| c.is_alphanumeric() || c == '_' || c == '-' || ('\u{C0}'..='\u{FF}').contains(&c)).collect();
+            let cleaned: String =
+                w.chars().filter(|&c| c.is_alphanumeric() || c == '_' || c == '-' || ('\u{C0}'..='\u{FF}').contains(&c)).collect();
             let cleaned = cleaned.trim_matches('-');
             (cleaned.chars().count() >= 2).then(|| format!("\"{cleaned}\"*"))
         })
@@ -80,8 +81,10 @@ pub fn sanitize_fts_query(query: &str) -> String {
 }
 
 fn remove_row(conn: &Connection, vault: &str, path: &str) -> VkResult<bool> {
-    let rowid: Option<i64> =
-        conn.query_row("SELECT fts_rowid FROM notes_fts_meta WHERE vault=?1 AND path=?2", params![vault, path], |r| r.get(0)).optional().map_err(e)?;
+    let rowid: Option<i64> = conn
+        .query_row("SELECT fts_rowid FROM notes_fts_meta WHERE vault=?1 AND path=?2", params![vault, path], |r| r.get(0))
+        .optional()
+        .map_err(e)?;
     let Some(rowid) = rowid else { return Ok(false) };
     conn.execute("DELETE FROM notes_fts WHERE rowid=?1", [rowid]).map_err(e)?;
     conn.execute("DELETE FROM notes_fts_meta WHERE vault=?1 AND path=?2", params![vault, path]).map_err(e)?;
@@ -108,8 +111,11 @@ impl Queue {
         )
         .map_err(e)?;
         let rowid = tx.last_insert_rowid();
-        tx.execute("INSERT INTO notes_fts_meta(vault, path, fingerprint, fts_rowid) VALUES (?1,?2,?3,?4)", params![n.vault, n.path, n.fingerprint, rowid])
-            .map_err(e)?;
+        tx.execute(
+            "INSERT INTO notes_fts_meta(vault, path, fingerprint, fts_rowid) VALUES (?1,?2,?3,?4)",
+            params![n.vault, n.path, n.fingerprint, rowid],
+        )
+        .map_err(e)?;
         tx.commit().map_err(e)?;
         Ok(true)
     }
@@ -135,8 +141,10 @@ impl Queue {
 
     /// Nombre de notes indexées (tous coffres, ou un seul).
     pub fn indexed_count(&self, vault: Option<&str>) -> VkResult<usize> {
-        let n: i64 =
-            self.c().query_row("SELECT COUNT(*) FROM notes_fts_meta WHERE (?1 IS NULL OR vault=?1)", params![vault], |r| r.get(0)).map_err(e)?;
+        let n: i64 = self
+            .c()
+            .query_row("SELECT COUNT(*) FROM notes_fts_meta WHERE (?1 IS NULL OR vault=?1)", params![vault], |r| r.get(0))
+            .map_err(e)?;
         Ok(n as usize)
     }
 
@@ -191,8 +199,24 @@ mod tests {
         let q = Queue::open_in_memory().unwrap();
         add(&q, "v", "n", "Titre", &[], "corps de test", "1");
         for s in [
-            "\"", "\"unclosed", "-", "*", "foo:", "AND", "NEAR(", "a OR", "(x", "col:val", "^start", "{x}", "foo*bar", "--x",
-            "'; DROP TABLE notes_fts; --", "é", "", "   ",
+            "\"",
+            "\"unclosed",
+            "-",
+            "*",
+            "foo:",
+            "AND",
+            "NEAR(",
+            "a OR",
+            "(x",
+            "col:val",
+            "^start",
+            "{x}",
+            "foo*bar",
+            "--x",
+            "'; DROP TABLE notes_fts; --",
+            "é",
+            "",
+            "   ",
         ] {
             q.search(s, None, 5).unwrap_or_else(|er| panic!("{s:?} : {er}"));
         }

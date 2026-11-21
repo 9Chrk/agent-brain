@@ -9,4 +9,6 @@
 - Refus de sécurité (jail, sensibilité, egress) : jamais retentés automatiquement.
 - Pipelines : `detect, convert, archive, redact, plan, review, apply` obligatoires.
 
+- **Recherche** (`search.rs`) : `reindex(vault?)` incrémental (sha256, notes supprimées retirées, lecture seule du coffre), `search(query, vault?, limit)` avec indexation paresseuse si vide ; index mis à jour après `Apply` (best effort).
+
 **Tests** : `cargo test -p vk-engine` — bout en bout avec LLM simulé : revue/annulation, règles, injection de prompt, secrets, sensibilité, pause, budget, reprise après crash, export de conversations, plugins, daemon.
