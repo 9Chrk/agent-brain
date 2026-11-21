@@ -131,3 +131,21 @@ fn loopback_detection() {
     assert!(!is_loopback_url("http://127.0.0.1.evil.com"));
     assert!(!is_loopback_url("http://localhost.evil.com"));
 }
+
+#[test]
+fn capture_defaults_and_validation() {
+    let p = Profile::default();
+    assert!(p.capture.enabled && !p.capture.active());
+    assert!(p.capture.inactive_reason().unwrap().contains("coffre de mémoire"));
+    assert_eq!(p.capture.min_new_user_turns, 3);
+    assert!(p.validate().is_empty());
+    let mut p = Profile::default();
+    p.capture.vault = Some("fantome".into());
+    assert!(p.validate().iter().any(|e| e.contains("coffre inconnu")));
+    let mut p = Profile::default();
+    p.capture.runbooks_dir = "../x".into();
+    assert!(p.validate().iter().any(|e| e.contains("runbooks_dir")));
+    // un profil sans section [capture] se charge avec les défauts
+    let t: Profile = toml::from_str("version = 1\n").unwrap();
+    assert_eq!(t.capture, CaptureCfg::default());
+}
