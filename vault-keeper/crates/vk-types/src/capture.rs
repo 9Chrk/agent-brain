@@ -29,6 +29,17 @@ pub enum FactKind {
 }
 
 impl FactKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            FactKind::ArchitectureDecision => "architecture_decision",
+            FactKind::ResolvedBug => "resolved_bug",
+            FactKind::TechnicalConstraint => "technical_constraint",
+            FactKind::BusinessRule => "business_rule",
+            FactKind::ProjectMilestone => "project_milestone",
+            FactKind::OpenTask => "open_task",
+            FactKind::UserPreference => "user_preference",
+        }
+    }
     pub const ALL: [&'static str; 7] = [
         "architecture_decision",
         "resolved_bug",
