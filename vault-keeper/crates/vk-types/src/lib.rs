@@ -7,8 +7,10 @@
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
+pub mod capture;
 pub mod distill;
 pub mod provider;
+pub use capture::{CaptureOutput, CapturedFact, FactKind, FactStatus, SessionRecap};
 pub use distill::{DistillLink, DistillOutput};
 
 /// Identifiant de job (hex, 16 caractères).
