@@ -12,6 +12,8 @@ use vk_engine::Engine;
 use vk_onboarding::{Answer, Answers, Questionnaire};
 use vk_types::*;
 
+mod search;
+
 #[derive(Parser)]
 #[command(name = "vk", version, about = "Vault Keeper — ingestion sûre vers des coffres Obsidian")]
 struct Cli {
@@ -115,6 +117,21 @@ enum Cmd {
     Profile {
         #[command(subcommand)]
         action: ProfileCmd,
+    },
+    /// Recherche plein texte locale (FTS5, classement BM25) dans les coffres.
+    Search {
+        /// Mots recherchés (saisie libre, préfixes acceptés).
+        #[arg(required = true)]
+        query: Vec<String>,
+        #[arg(long)]
+        vault: Option<String>,
+        #[arg(long, default_value_t = 5)]
+        limit: usize,
+    },
+    /// Reconstruit/rafraîchit l'index de recherche (incrémental).
+    Reindex {
+        #[arg(long)]
+        vault: Option<String>,
     },
     /// Diagnostic : profil, coffres, trousseau, fournisseurs, outils.
     Doctor,
@@ -525,6 +542,8 @@ fn main() -> Result<()> {
                 }
             }
         },
+        Cmd::Search { query, vault, limit } => search::cmd_search(&e, json, &query, vault, limit)?,
+        Cmd::Reindex { vault } => search::cmd_reindex(&e, json, vault)?,
         Cmd::Doctor => doctor(&e)?,
     }
     Ok(())
