@@ -97,6 +97,13 @@ pub struct Profile {
     pub redact: RedactCfg,
     #[serde(default)]
     pub app: AppCfg,
+    /// Réglages du graphe Obsidian communs à tous les coffres (`kb` : `graph`).
+    #[serde(default, skip_serializing_if = "GraphCfg::is_empty")]
+    pub graph: GraphCfg,
+    /// Champs d'en-tête obligatoires par type de note (`kb` : `note_types`).
+    /// Clé `default` = repli ; absent = valeurs intégrées ([`default_required_fields`]).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub note_types: BTreeMap<String, NoteTypeCfg>,
 }
 
 impl Default for Profile {
@@ -110,6 +117,8 @@ impl Default for Profile {
             routing: RoutingCfg::default(),
             redact: RedactCfg::default(),
             app: AppCfg::default(),
+            graph: GraphCfg::default(),
+            note_types: BTreeMap::new(),
         }
     }
 }
@@ -131,9 +140,61 @@ pub struct VaultCfg {
     /// Snapshot `git` local avant chaque lot appliqué (jamais de push).
     #[serde(default)]
     pub git_snapshot: bool,
+    /// Rôle du coffre en une phrase (`kb` : `role`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub desc: Option<String>,
+    /// Jardinage automatique (liens auto) actif ; `false` pour un coffre de
+    /// cours synchronisé dont on ne veut pas modifier les notes (`kb` : `gardened`).
+    #[serde(default = "d_true")]
+    pub gardened: bool,
     /// Dossiers de premier niveau autorisés. Vide ⇒ tout va dans l'inbox.
     #[serde(default)]
     pub folders: BTreeMap<String, FolderCfg>,
+    /// Groupes de couleurs du graphe propres à ce coffre. S'ils existent, ils
+    /// remplacent les couleurs par dossier (comme `graph_groups` de `kb`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub graph_groups: Vec<GraphGroup>,
+}
+
+/// Un groupe de couleurs du graphe Obsidian : requête de recherche + couleur `#rrggbb`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GraphGroup {
+    pub query: String,
+    pub color: String,
+}
+
+/// Réglages du graphe communs à tous les coffres.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct GraphCfg {
+    /// Groupes ajoutés **avant** les autres (premier groupe qui correspond gagne).
+    #[serde(default)]
+    pub extra_groups: Vec<GraphGroup>,
+    /// Couleurs attribuées (de façon stable, par hachage du nom) aux dossiers sans couleur.
+    #[serde(default)]
+    pub palette: Vec<String>,
+}
+
+impl GraphCfg {
+    pub fn is_empty(&self) -> bool {
+        self.extra_groups.is_empty() && self.palette.is_empty()
+    }
+}
+
+/// Champs obligatoires d'un type de note.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct NoteTypeCfg {
+    #[serde(default)]
+    pub required: Vec<String>,
+}
+
+/// Valeurs intégrées (utilisées si le profil ne dit rien du type).
+pub fn default_required_fields(note_type: &str) -> Vec<String> {
+    let base = ["title", "type", "tags", "created"];
+    let mut v: Vec<String> = base.iter().map(|s| s.to_string()).collect();
+    if note_type == "session" {
+        v.push("source".into());
+    }
+    v
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
@@ -198,6 +259,15 @@ pub struct WatcherCfg {
     pub exclude: Vec<String>,
     #[serde(default)]
     pub paused: bool,
+    /// Synchro de cours : le dossier cible est le dossier du fichier, relatif à
+    /// la racine du watcher (`BA1/INFO/INFO-F101 Prog/cours.pdf` → dossier
+    /// `BA1/INFO/INFO-F101 Prog`), au lieu du routage. Exclusif avec `folder`.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub mirror: bool,
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
 }
 
 fn d_pipeline() -> String {
@@ -437,6 +507,15 @@ impl Profile {
         self.watchers.iter().find(|w| w.id == id)
     }
 
+    /// Champs d'en-tête obligatoires pour un type : profil (type, puis `default`), sinon valeurs intégrées.
+    pub fn required_fields(&self, note_type: &str) -> Vec<String> {
+        self.note_types
+            .get(note_type)
+            .or_else(|| self.note_types.get("default"))
+            .map(|t| t.required.clone())
+            .unwrap_or_else(|| default_required_fields(note_type))
+    }
+
     /// Liste de toutes les erreurs (vide = valide).
     pub fn validate(&self) -> Vec<String> {
         let mut e = vec![];
@@ -468,7 +547,26 @@ impl Profile {
                 }
             }
         }
+        let color_ok = |c: &str| c.len() == 7 && c.starts_with('#') && c[1..].chars().all(|x| x.is_ascii_hexdigit());
+        for g in self.graph.extra_groups.iter().chain(self.vaults.iter().flat_map(|v| v.graph_groups.iter())) {
+            if g.query.trim().is_empty() || !color_ok(&g.color) {
+                e.push(format!("graphe : groupe invalide (requête « {} », couleur {})", g.query, g.color));
+            }
+        }
+        for c in &self.graph.palette {
+            if !color_ok(c) {
+                e.push(format!("graphe.palette : couleur invalide {c}"));
+            }
+        }
+        for (ty, t) in &self.note_types {
+            if ty.is_empty() || t.required.iter().any(|f| f.trim().is_empty()) {
+                e.push(format!("note_types.{ty} : champ requis vide"));
+            }
+        }
         for w in &self.watchers {
+            if w.mirror && w.folder.is_some() {
+                e.push(format!("watcher {} : `mirror` et `folder` sont exclusifs", w.id));
+            }
             if !ids.insert(format!("w:{}", w.id)) {
                 e.push(format!("watcher en double : {}", w.id));
             }
