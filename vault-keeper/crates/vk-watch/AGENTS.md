@@ -5,3 +5,5 @@
 **Invariants** : lecture seule ; ignore fichiers cachés, temporaires (`.tmp`, `.part`, `~$…`, `.icloud`), liens symboliques ; racine canonicalisée.
 
 **Tests** : `cargo test -p vk-watch` (dont un test d'événement réel).
+
+`mirror_dir(cfg, path)` : dossier du fichier relatif à la racine (séparateur `/`, tolère les chemins non canoniques), utilisé par le routage miroir.

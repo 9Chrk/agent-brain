@@ -64,3 +64,9 @@ Légende : ✅ fait et testé · 🟡 fait, à valider en conditions réelles ·
 | E1-a | Sondes en lecture seule + gouverneur pur à hystérésis | ✅ | `crates/vk-system`, `docs/architecture/thermal.md` |
 | E1-b | Intégration moteur : pause thermique du LLM local (mémoire), bridage Ollama (`num_thread` / `num_ctx`), pause entre jobs du worker, `Event::SystemChanged`, `app.thermal_mode`, `vk thermal`, IPC `thermal_status` / `set_thermal_mode` | ✅ (code) / 🟡 | `vk-engine/src/thermal.rs`, tests `tests/thermal.rs` (sonde simulée) ; sondes OS réelles à valider sur macOS / Windows ; aucun écran UI |
 | E2 | Tray dynamique : titre `⟡ N`, jobs + étape, tokens du jour, mode thermique (4 cases) + régime, pause globale / par fournisseur, dernier résultat, animation discrète, mise à jour par événements | ✅ (code) / 🟡 | `vk-engine/src/tray.rs` + `tests/tray.rs` ; `app/src-tauri/src/tray.rs` ; recette manuelle dans `thermal.md` (non testé sur macOS réel) |
+
+## Lot F (v0.2) — synchro de cours
+
+| § | Élément | État | Où / preuve |
+|---|---|---|---|
+| F2 | `watch_courses.py` porté : watcher `mirror`, pipeline `cours-sync`, fiche support + MOC en ajout seulement, `vk sync <watcher>` | ✅ | `vk-ingest/courses.rs`, `vk-plan/courses.rs`, `vk-engine/courses.rs`, tests `tests/cours.rs`, `vk-cli/tests/sync.rs` |

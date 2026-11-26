@@ -17,3 +17,5 @@
 **Tests** : `cargo test -p vk-config`
 
 **Routage par contenu (D2)** : `llm_route.rs` — `[llm.classifier]`, `[[llm.routes]]` (`LlmRoute`, `RouteWhen`, `OneOrMany`, `RouteReview`), `write_action` sur watchers/règles ; validé par `validate_llm_routes`.
+
+`WatcherCfg.mirror` : branché dans `vk-engine` (routage miroir, voir son `AGENTS.md`) ; exclusif avec `folder`.

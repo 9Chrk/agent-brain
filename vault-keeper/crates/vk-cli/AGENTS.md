@@ -7,3 +7,5 @@
 **Hooks d'agents** : `vk guard` (PreToolUse, n'ouvre ni profil ni base ; parité avec `hooks/guard.py` dans `guard_tests.rs`), `vk backup [--vault] [--no-push]`.
 
 **Tests** : `cargo test -p vk-cli` — scénario complet + test **zéro réseau** (proxy espion).
+
+`vk sync <watcher> [--run]` : scan one-shot d'un dossier suivi (met en file les fichiers éligibles ; `--run` les traite). Test : `tests/sync.rs`.

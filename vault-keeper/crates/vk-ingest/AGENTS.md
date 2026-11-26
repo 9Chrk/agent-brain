@@ -9,3 +9,5 @@ Convertisseurs : md/txt, PDF (`pdf-extract`, isolé contre les paniques), DOCX/O
 **Étendre** : `docs/extending/add-converter.md`.
 
 **Tests** : `cargo test -p vk-ingest`
+
+**Synchro de cours** : `courses.rs` (pur, port de `hooks/watch_courses.py`) — `parse_course_folder`, `prettify_extracted_text`, `slugify_legacy` (même slug que le script, pour retrouver les fiches existantes), `strip_frontmatter`, `truncate_body` (`MAX_BODY`), `file_uri`, `nfc`, `course_context(rel_dir)` → année / thème / cours + chemins des MOC.

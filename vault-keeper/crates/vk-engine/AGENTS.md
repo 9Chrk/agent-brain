@@ -21,3 +21,5 @@
 **Sauvegarde** : `Engine::backup(vault, push)` (`backup.rs`) : coffres `git_backup`, push seulement si `git_push`, tracé dans l'audit réseau.
 
 **Tests** : `cargo test -p vk-engine` — bout en bout avec LLM simulé : revue/annulation, règles, injection de prompt, secrets, sensibilité, pause, budget, reprise après crash, export de conversations, plugins, daemon.
+
+**Synchro de cours** (`courses.rs`) : watcher `mirror = true` ⇒ `Route` pose `watcher.mirror` (dossier = dossier source relatif à la racine, NFC ; `Inbox` si hors racine / racine / dossier non autorisé) ; pipeline `output = "cours"` (`presets/pipelines/cours-sync.toml`, sans LLM, `route` et `plan` requis) ⇒ `Plan` = `vk-plan::courses` (repli sur le plan générique si la décision n'est pas `Route`) ; `Engine::sync_watcher(id)` → `SyncReport` (réutilise `vk_watch::initial_scan`, déduplication par empreinte de la file). Tests : `tests/cours.rs`.
