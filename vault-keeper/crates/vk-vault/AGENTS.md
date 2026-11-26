@@ -10,6 +10,7 @@
 - Jamais d'écrasement : `CreateNote` sur un fichier existant ⇒ section datée. Notes `vk_lock: true` / `kb_lock: true` intouchables.
 - Frontmatter : clés filtrées, valeurs échappées (pas d'injection YAML).
 - Annulation refusée si le fichier a été modifié depuis.
+- `purge_raw_archive` : **seule exception de suppression** ; uniquement le dossier d'archive, jail, jamais un symlink, sha256 vérifié (sinon `Conflict`).
 - `render.rs` est pur et partagé avec l'aperçu de revue : ce qui est montré = ce qui est écrit.
 
 **Tests** : `cargo test -p vk-vault`

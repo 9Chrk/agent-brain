@@ -14,7 +14,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 use tauri_plugin_notification::NotificationExt;
 use vk_config::{AppPaths, Profile};
-use vk_engine::{Engine, Status};
+use vk_engine::{Engine, PurgeReport, Status};
 use vk_onboarding::{Answer, Questionnaire};
 use vk_types::*;
 
@@ -107,6 +107,11 @@ fn retry(s: State<'_, AppState>, job: String) -> R<()> {
 #[tauri::command]
 fn cancel(s: State<'_, AppState>, job: String) -> R<()> {
     s.engine.cancel(&job).map_err(e)
+}
+
+#[tauri::command]
+fn purge(s: State<'_, AppState>, job: String) -> R<PurgeReport> {
+    s.engine.purge(&job).map_err(e)
 }
 
 #[tauri::command]
@@ -340,6 +345,7 @@ pub fn run() {
             send_to_inbox,
             retry,
             cancel,
+            purge,
             set_priority,
             undo_job,
             undo_hours,

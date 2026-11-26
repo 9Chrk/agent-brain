@@ -128,6 +128,16 @@ export function mockBackend(): Backend {
     sendToInbox: async (id) => b.approve(id),
     retry: async () => {},
     cancel: async () => {},
+    purge: async (id) => {
+      const j = jobs.find((x) => x.id === id);
+      const reverted = j?.state === "applied" ? 1 : 0;
+      if (j) {
+        j.state = "cancelled";
+        j.last_error = "purgé";
+        emit({ type: "job_updated", job: j });
+      }
+      return { reverted, kept: [], archive_removed: true, archive_note: null };
+    },
     setPriority: async () => {},
     undoJob: async () => [1, []],
     undoHours: async () => [3, []],

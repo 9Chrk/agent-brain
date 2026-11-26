@@ -7,6 +7,7 @@ import type { Job } from "./generated/Job";
 import type { JobState } from "./generated/JobState";
 import type { OpPreview } from "./generated/OpPreview";
 import type { EgressRecord } from "./generated/EgressRecord";
+import type { PurgeReport } from "./generated/PurgeReport";
 import type { Status } from "./generated/Status";
 import type { Usage } from "./generated/Usage";
 import type { WritePlan } from "./generated/WritePlan";
@@ -122,6 +123,7 @@ export interface Backend {
   sendToInbox(job: string): Promise<Job>;
   retry(job: string): Promise<void>;
   cancel(job: string): Promise<void>;
+  purge(job: string): Promise<PurgeReport>;
   setPriority(job: string, priority: number): Promise<void>;
   undoJob(job: string): Promise<[number, string[]]>;
   undoHours(hours: number): Promise<[number, string[]]>;
@@ -160,6 +162,7 @@ function tauriBackend(invoke: Invoke, listen: (cb: (e: Event) => void) => Promis
     sendToInbox: (job) => invoke("send_to_inbox", { job }),
     retry: (job) => invoke("retry", { job }),
     cancel: (job) => invoke("cancel", { job }),
+    purge: (job) => invoke("purge", { job }),
     setPriority: (job, priority) => invoke("set_priority", { job, priority }),
     undoJob: (job) => invoke("undo_job", { job }),
     undoHours: (hours) => invoke("undo_hours", { hours }),

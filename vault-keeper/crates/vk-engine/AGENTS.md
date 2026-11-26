@@ -8,5 +8,6 @@
 - Les dossiers `secret` ne sont jamais proposés à un LLM non local ; un contenu `secret` n'y part pas.
 - Refus de sécurité (jail, sensibilité, egress) : jamais retentés automatiquement.
 - Pipelines : `detect, convert, archive, redact, plan, review, apply` obligatoires.
+- `purge(job)` (« Purger ») : annule les écritures du job (`undo`), supprime l'archive brute (`purge_raw_archive`), laisse les notes modifiées depuis (`PurgeReport.kept`) ; job `Cancelled` + `last_error` « purgé… » ; `retry` le refuse.
 
 **Tests** : `cargo test -p vk-engine` — bout en bout avec LLM simulé : revue/annulation, règles, injection de prompt, secrets, sensibilité, pause, budget, reprise après crash, export de conversations, plugins, daemon.
