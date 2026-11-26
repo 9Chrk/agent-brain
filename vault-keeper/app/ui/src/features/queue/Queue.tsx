@@ -1,4 +1,5 @@
 import { useState } from "react";
+import type { ScreenProps } from "../../nav";
 import { STATE_LABEL, fmtTokens, type JobState } from "../../ipc/api";
 import { useVk } from "../../store";
 import { isPurged, purgeMessage } from "./purge";
@@ -7,7 +8,7 @@ import { Empty, Panel, StageBar, StateTag } from "../../components/ui";
 const FILTERS: (JobState | "all")[] = ["all", "queued", "running", "paused", "waiting_budget", "needs_review", "failed", "applied", "skipped", "cancelled"];
 
 /** File : jobs par état, estimation tokens, réessayer / annuler / prioriser / défaire. */
-export function Queue() {
+export function Queue({ go }: ScreenProps) {
   const { b, jobs, status, toast, refresh } = useVk();
   const [f, setF] = useState<JobState | "all">("all");
   const [confirmId, setConfirmId] = useState<string | null>(null);
@@ -46,7 +47,7 @@ export function Queue() {
           </button>
         ))}
       </div>
-      {list.length === 0 && <Empty>Aucun job dans cet état.</Empty>}
+      {list.length === 0 && <Empty kind="queue" go={go} />}
       <table className="table">
         <thead>
           <tr>

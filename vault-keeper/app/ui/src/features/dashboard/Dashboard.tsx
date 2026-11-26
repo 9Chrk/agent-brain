@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { fmtTokens, isTauri } from "../../ipc/api";
 import { useVk } from "../../store";
-import { StageBar, StateTag } from "../../components/ui";
+import { Empty, StageBar, StateTag } from "../../components/ui";
+import { Help } from "../../components/Help";
 import type { ScreenProps } from "../../nav";
 import { Logo } from "../../brand/Logo";
 import { fxRipple } from "../../ascii/bus";
@@ -143,17 +144,9 @@ export function Dashboard({ go }: ScreenProps) {
 
         <aside className="feed" aria-label="Fil d'activité">
           <h3>
-            <span className="dot" aria-hidden="true" /> Activité
+            <span className="dot" aria-hidden="true" /> Activité <Help term="pipeline" />
           </h3>
-          {recent.length === 0 && (
-            <div className="empty-state">
-              <b>Rien en cours</b>
-              <span>Dépose un fichier ou ajoute un dossier suivi : chaque étape s'affichera ici.</span>
-              <button className="btn btn-sm" onClick={() => go("watch")}>
-                Ajouter un dossier suivi
-              </button>
-            </div>
-          )}
+          {recent.length === 0 && <Empty kind="activity" go={go} />}
           <ul className="jobs">
             {recent.map((j) => (
               <li key={j.id} className={`job ${j.state === "needs_review" ? "clickable" : ""}`} onClick={() => j.state === "needs_review" && go("review")}>

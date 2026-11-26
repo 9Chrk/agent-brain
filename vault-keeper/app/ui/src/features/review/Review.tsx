@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
+import type { ScreenProps } from "../../nav";
 import type { OpPreview, WritePlan } from "../../ipc/api";
 import { useVk } from "../../store";
 import { Empty, Panel, Pre } from "../../components/ui";
 import { diffLines } from "./diff";
 
 /** Revue des WritePlan : diff avant/après, confiance, justification, prompt envoyé. */
-export function Review() {
+export function Review({ go }: ScreenProps) {
   const { b, jobs, toast, refresh } = useVk();
   const pending = jobs.filter((j) => j.state === "needs_review");
   const [sel, setSel] = useState<string | null>(null);
@@ -52,11 +53,13 @@ export function Review() {
     return { ...plan, ops };
   };
 
-  if (pending.length === 0) return <Panel title="En attente">{<Empty>Rien à revoir. Les plans en attente apparaîtront ici.</Empty>}</Panel>;
+  if (pending.length === 0) return <Panel title="En attente" help="revue">
+        <Empty kind="review" go={go} />
+      </Panel>;
 
   return (
     <div className="review">
-      <Panel title={`En attente (${pending.length})`}>
+      <Panel title={`En attente (${pending.length})`} help="revue">
         <ul className="list">
           {pending.map((j) => (
             <li key={j.id} className={j.id === current ? "sel" : ""} onClick={() => setSel(j.id)}>
@@ -67,6 +70,7 @@ export function Review() {
       </Panel>
       <Panel
         title="Plan d'écriture"
+        help="plan"
         actions={
           current && (
             <>

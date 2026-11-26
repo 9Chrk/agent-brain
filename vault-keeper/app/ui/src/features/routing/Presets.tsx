@@ -43,11 +43,11 @@ export function Presets({ dirty, onApplied }: { dirty: boolean; onApplied: () =>
   };
 
   return (
-    <Panel title="Règles préfaites" tour="presets" actions={<span className="hint">{dirty ? "Enregistre tes changements avant d'en ajouter" : "ajout sans rien écraser"}</span>}>
+    <Panel title="Règles préfaites" help="preset" tour="presets" actions={<span className="hint">{dirty ? "Enregistre tes changements avant d'en ajouter" : "ajout sans rien écraser"}</span>}>
       {list === null ? (
         <div className="skeleton" style={{ height: 120 }} />
       ) : list.length === 0 ? (
-        <Empty>Aucune règle préfaite trouvée dans le dossier de presets.</Empty>
+        <Empty kind="presets" />
       ) : (
         <div className="cards stagger">
           {list.map((p) => {

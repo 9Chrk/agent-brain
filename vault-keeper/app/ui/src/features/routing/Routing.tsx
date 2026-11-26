@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { fmtCost, fmtTokens, type LlmRouteJson, type ProfileJson, type RouteDecision, type RouteExplanation } from "../../ipc/api";
 import type { ScreenProps } from "../../nav";
 import { useVk } from "../../store";
-import { Panel } from "../../components/ui";
+import { Empty, Panel } from "../../components/ui";
 import { fxRipple } from "../../ascii/bus";
 import { Destinations } from "./Destinations";
 import { Presets } from "./Presets";
@@ -17,7 +17,7 @@ const ACTION_LABEL: Record<string, string> = { create: "créer une note", enrich
  * Aiguillage (ex-« Règles » + routes LLM) : UN simulateur répond à « où va ce fichier et qui le traite ? »,
  * puis deux onglets éditent les deux tables qui le décident. Un seul bouton Enregistrer.
  */
-export function Routing(_: ScreenProps) {
+export function Routing({ go }: ScreenProps) {
   const { b, toast } = useVk();
   const [p, setP] = useState<ProfileJson | null>(null);
   const [dirty, setDirty] = useState(false);
@@ -113,6 +113,7 @@ export function Routing(_: ScreenProps) {
 
       <Panel
         title={tab === "dest" ? "Destinations" : "Modèles"}
+        help="routage"
         actions={
           <>
             <div className="segmented" role="group" aria-label="Table à éditer">
@@ -130,7 +131,7 @@ export function Routing(_: ScreenProps) {
         }
       >
         <div key={tab} className="tab-body">
-          {tab === "dest" ? <Destinations p={p} setP={edit} /> : <ModelRoutes p={p} setP={edit} />}
+          {tab === "dest" ? <Destinations p={p} setP={edit} go={go} /> : <ModelRoutes p={p} setP={edit} go={go} />}
         </div>
       </Panel>
 
@@ -145,7 +146,7 @@ export function Routing(_: ScreenProps) {
 }
 
 /** Routes LLM par contenu (`[[llm.routes]]`, la première qui correspond gagne). */
-function ModelRoutes({ p, setP }: { p: ProfileJson; setP: (p: ProfileJson) => void }) {
+function ModelRoutes({ p, setP, go }: { p: ProfileJson; setP: (p: ProfileJson) => void; go: (page: string) => void }) {
   const routes = p.llm.routes ?? [];
   const set = (rs: LlmRouteJson[]) => setP({ ...p, llm: { ...p.llm, routes: rs } });
   const upd = (i: number, r: Partial<LlmRouteJson>) => set(routes.map((x, k) => (k === i ? { ...x, ...r } : x)));
@@ -230,7 +231,7 @@ function ModelRoutes({ p, setP }: { p: ProfileJson; setP: (p: ProfileJson) => vo
           ))}
         </tbody>
       </table>
-      {routes.length === 0 && <p className="empty">Aucune route : chaque document part vers le modèle par défaut (politique « {p.llm.policy} »).</p>}
+      {routes.length === 0 && <Empty kind="routes" go={go} />}
     </>
   );
 }

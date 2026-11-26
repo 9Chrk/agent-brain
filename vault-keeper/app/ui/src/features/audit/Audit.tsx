@@ -2,9 +2,10 @@ import { useEffect, useState } from "react";
 import type { EgressRecord } from "../../ipc/api";
 import { useVk } from "../../store";
 import { Empty, Panel } from "../../components/ui";
+import type { ScreenProps } from "../../nav";
 
 /** Audit & Sécurité : chaque sortie réseau (jamais le contenu), hôtes autorisés, trousseau, exceptions. */
-export function Audit() {
+export function Audit({ go }: ScreenProps) {
   const { b, status } = useVk();
   const [rows, setRows] = useState<EgressRecord[]>([]);
   const [updates, setUpdates] = useState(false);
@@ -34,11 +35,11 @@ export function Audit() {
             ))}
           </ul>
         ) : (
-          <Empty>Aucun : l'app ne peut contacter aucun hôte.</Empty>
+          <Empty kind="hosts" go={go} />
         )}
       </Panel>
       <Panel title={`Journal des sorties réseau (${rows.length})`}>
-        {rows.length === 0 && <Empty>Aucune sortie réseau enregistrée.</Empty>}
+        {rows.length === 0 && <Empty kind="audit" go={go} />}
         <table className="table">
           <thead>
             <tr>

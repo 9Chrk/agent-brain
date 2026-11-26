@@ -105,6 +105,14 @@ export const TOUR_STEPS: TourStep[] = [
     placement: "top",
   },
   {
+    id: "howto",
+    target: "howto-track",
+    page: "howto",
+    title: "Le parcours d'un fichier",
+    body: "Envie de comprendre ce qui se passe quand tu déposes un fichier ? Cet écran le montre étape par étape, de l'arrivée jusqu'à la note dans ton coffre.",
+    placement: "bottom",
+  },
+  {
     id: "palette",
     target: "palette",
     title: "La recherche rapide",

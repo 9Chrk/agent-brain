@@ -24,6 +24,7 @@ export function Vaults() {
         <Panel
           key={v.id}
           title={`Coffre ${v.id}`}
+          help="coffre"
           actions={
             <>
               <button className="btn btn-sm" onClick={() => b!.lint(v.id).then((r) => setLint({ ...lint, [v.id]: r }))}>

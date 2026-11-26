@@ -12,6 +12,7 @@ import { Vaults } from "./features/vaults/Vaults";
 import { Machine } from "./features/machine/Machine";
 import { Audit } from "./features/audit/Audit";
 import { Settings } from "./features/settings/Settings";
+import { Howto } from "./features/howto/Howto";
 import { Onboarding } from "./features/onboarding/Onboarding";
 
 export interface ScreenProps {
@@ -80,6 +81,7 @@ export const SECTIONS: Section[] = [
     label: "Système",
     pages: [
       { id: "machine", label: "Machine", glyph: "▤", key: "8", blurb: "Température, charge, batterie : comment l'app se bride.", C: Machine },
+      { id: "howto", label: "Comment ça marche", glyph: "❖", blurb: "Le parcours d'un fichier, de son arrivée jusqu'à la note dans ton coffre.", C: Howto },
       { id: "audit", label: "Sécurité", glyph: "⊘", blurb: "Réseau autorisé, garanties et journal d'audit.", C: Audit },
       { id: "settings", label: "Réglages", glyph: "≋", key: "9", blurb: "Apparence, configuration guidée, profil avancé.", C: Settings },
       { id: "onboarding", label: "Configuration guidée", glyph: "✦", blurb: "Quelques questions pour préparer ton profil.", C: Onboarding, hidden: true },

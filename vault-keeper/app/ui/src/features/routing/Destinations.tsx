@@ -1,7 +1,8 @@
+import { Empty } from "../../components/ui";
 import type { ProfileJson, RoutingRule } from "../../ipc/api";
 
 /** Règles de destination déterministes (la première qui correspond gagne). Édition locale ; l'écran parent enregistre. */
-export function Destinations({ p, setP }: { p: ProfileJson; setP: (p: ProfileJson) => void }) {
+export function Destinations({ p, setP, go }: { p: ProfileJson; setP: (p: ProfileJson) => void; go: (page: string) => void }) {
   const rules = p.routing.rules;
   const upd = (i: number, r: Partial<RoutingRule>) => setP({ ...p, routing: { rules: rules.map((x, k) => (k === i ? { ...x, ...r } : x)) } });
   const move = (i: number, d: number) => {
@@ -85,7 +86,7 @@ export function Destinations({ p, setP }: { p: ProfileJson; setP: (p: ProfileJso
           })}
         </tbody>
       </table>
-      {rules.length === 0 && <p className="empty">Aucune règle : tout passe par le classement automatique.</p>}
+      {rules.length === 0 && <Empty kind="destinations" go={go} />}
     </>
   );
 }

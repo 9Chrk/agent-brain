@@ -54,9 +54,14 @@ export function Settings({ ascii, setAscii, go }: ScreenProps) {
             <b>Revoir la visite de l'interface</b>
             <p className="hint">Quelques étapes pour retrouver où est chaque chose. Tu peux la quitter à tout moment avec Échap.</p>
           </div>
-          <button className="btn" onClick={startTour}>
-            {TOUR_UI.restart}
-          </button>
+          <div className="row">
+            <button className="btn" onClick={() => go("howto")}>
+              Comment ça marche
+            </button>
+            <button className="btn" onClick={startTour}>
+              {TOUR_UI.restart}
+            </button>
+          </div>
         </div>
       </Panel>
       <Panel title="Configuration guidée">

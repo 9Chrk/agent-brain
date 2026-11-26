@@ -177,7 +177,7 @@ export function Machine(_: ScreenProps) {
       </Panel>
 
       <div className="grid-2">
-        <Panel title="Profil de régulation" tour="machine-modes">
+        <Panel title="Profil de régulation" help="thermique" tour="machine-modes">
           <div className="segmented mc-modes" role="group" aria-label="Profil thermique">
             {MODES.map((m) => (
               <button

@@ -3,6 +3,7 @@ import { fmtCost, fmtTokens, type ProfileJson, type Usage } from "../../ipc/api"
 import type { ProviderStatus } from "../../ipc/generated/ProviderStatus";
 import { useVk } from "../../store";
 import { Panel } from "../../components/ui";
+import { Help } from "../../components/Help";
 import { KIND_LABEL, sortByPriority, summarize, toHeights, tokenBuckets } from "./model";
 import { KeyInput } from "./KeyInput";
 import { AddWizard } from "./AddWizard";
@@ -41,7 +42,7 @@ export function Llm() {
           <span className="d">fournisseurs prêts</span>
         </div>
         <div className="stat">
-          <span className="l">Tokens</span>
+          <span className="l">Tokens <Help term="token" /></span>
           <span className="v">{fmtTokens(sum.tokens)}</span>
           <span className="d">aujourd'hui</span>
         </div>
@@ -61,6 +62,7 @@ export function Llm() {
 
       <Panel
         title="Fournisseurs"
+        help="fournisseur"
         actions={
           !adding && (
             <button className="btn btn-sm btn-accent" onClick={() => setAdding(true)} disabled={!profile}>
@@ -167,7 +169,9 @@ function ProviderCard({ p, rank, usage, now, profile }: { p: ProviderStatus; ran
         </dd>
         {cfg?.budget && (
           <>
-            <dt>Budget</dt>
+            <dt>
+              Budget <Help term="budget" />
+            </dt>
             <dd>
               {cfg.budget.daily_tokens ? `${fmtTokens(cfg.budget.daily_tokens)} tok/j ` : ""}
               {cfg.budget.monthly_cost ? `${fmtCost(cfg.budget.monthly_cost)}/mois ` : ""}({cfg.budget.mode === "hard" ? "strict" : "souple"})
