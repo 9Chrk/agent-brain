@@ -108,3 +108,26 @@ fn recursion_guard_for_hooks() {
     assert!(o.status.success());
     assert!(!d.path().join("data/vk.sqlite").exists(), "appel depuis un agent enfant ignoré");
 }
+
+/// Les hooks ne doivent jamais renvoyer 2 sur une erreur d'usage clap (dérive de drapeaux) :
+/// `guard` ignore tout argument inconnu, `capture/context --hook` sortent en 0.
+#[test]
+fn hooks_robustes_aux_erreurs_d_usage() {
+    let d = tempfile::tempdir().unwrap();
+    let lance = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_vk"))
+            .args(args)
+            .env("VK_HOME", d.path())
+            .env("VK_SECRETS", "memory")
+            .stdin(std::process::Stdio::null())
+            .output()
+            .unwrap()
+            .status
+            .code()
+    };
+    assert_eq!(lance(&["guard", "--drapeau-inconnu"]), Some(0));
+    assert_eq!(lance(&["capture", "--hook", "--drapeau-inconnu"]), Some(0));
+    assert_eq!(lance(&["context", "--hook", "--drapeau-inconnu"]), Some(0));
+    // Hors hook, une erreur d'usage reste une vraie erreur.
+    assert_eq!(lance(&["status", "--drapeau-inconnu"]), Some(2));
+}

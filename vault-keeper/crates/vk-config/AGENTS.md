@@ -4,6 +4,7 @@
 
 **Invariants**
 - `Profile::validate()` refuse : ids invalides/dupliqués, dossiers avec traversée, regex invalides, fournisseur `local` hors boucle locale, API distante sans HTTPS, règle `route` vers un dossier non autorisé, **toute valeur ressemblant à une clé** (les secrets vont au trousseau).
+- `VaultCfg.git_push` exige `git_backup` (sauvegarde `vk backup` ; le push est un opt-in, ADR 0007).
 - Sauvegarde atomique (temp + rename) après validation.
 - Données de l'app hors des coffres (dossiers standard de l'OS).
 
@@ -16,3 +17,5 @@
 **Tests** : `cargo test -p vk-config`
 
 **Routage par contenu (D2)** : `llm_route.rs` — `[llm.classifier]`, `[[llm.routes]]` (`LlmRoute`, `RouteWhen`, `OneOrMany`, `RouteReview`), `write_action` sur watchers/règles ; validé par `validate_llm_routes`.
+
+`WatcherCfg.mirror` : branché dans `vk-engine` (routage miroir, voir son `AGENTS.md`) ; exclusif avec `folder`.

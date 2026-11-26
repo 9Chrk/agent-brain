@@ -1,0 +1,8 @@
+# Capture de sessions d'agents (hooks Stop / PreCompact / SessionEnd) : faits durables + récap.
+# Pas de routage : les chemins sont construits par le code (`vk-plan::capture`), jamais par le LLM.
+name = "capture"
+stages = ["detect", "convert", "archive", "redact", "distill", "plan", "review", "apply"]
+output = "capture"
+prompt = "capture"
+max_input_chars = 20000
+max_output_tokens = 3000

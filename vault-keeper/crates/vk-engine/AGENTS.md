@@ -16,4 +16,10 @@
 
 - Tray (Lot E2, `tray.rs`) : `tray_summary()` (lecture seule : jobs `Running`/`Queued` limités à 5 + total, tokens du jour tous fournisseurs, mode/régime, pauses globale / par fournisseur / thermique, dernier résultat Applied/NeedsReview/Failed) et fonctions pures `tray_title`, `stage_label`, `mode_label`, `regime_label`, `format_tokens`. Le shell Tauri ne contient aucune logique.
 
+- **Recherche** (`search.rs`) : `reindex(vault?)` incrémental (sha256, notes supprimées retirées, lecture seule du coffre), `search(query, vault?, limit)` avec indexation paresseuse si vide ; index mis à jour après `Apply` (best effort).
+
+**Sauvegarde** : `Engine::backup(vault, push)` (`backup.rs`) : coffres `git_backup`, push seulement si `git_push`, tracé dans l'audit réseau.
+
 **Tests** : `cargo test -p vk-engine` — bout en bout avec LLM simulé : revue/annulation, règles, injection de prompt, secrets, sensibilité, pause, budget, reprise après crash, export de conversations, plugins, daemon.
+
+**Synchro de cours** (`courses.rs`) : watcher `mirror = true` ⇒ `Route` pose `watcher.mirror` (dossier = dossier source relatif à la racine, NFC ; `Inbox` si hors racine / racine / dossier non autorisé) ; pipeline `output = "cours"` (`presets/pipelines/cours-sync.toml`, sans LLM, `route` et `plan` requis) ⇒ `Plan` = `vk-plan::courses` (repli sur le plan générique si la décision n'est pas `Route`) ; `Engine::sync_watcher(id)` → `SyncReport` (réutilise `vk_watch::initial_scan`, déduplication par empreinte de la file). Tests : `tests/cours.rs`.

@@ -131,7 +131,14 @@ fn insert_under(text: &str, header: &str, line: &str) -> String {
 /// Puce datée sous `## section` (créée si absente) ; `None` si doublon.
 pub fn append_bullet(current: &str, section: &str, bullet: &str, today: &str) -> Option<String> {
     let bullet = bullet.trim().replace(['\n', '\r'], " ");
-    if is_duplicate(&bullet, current, 0.82) {
+    // Puce « lien » (`[[cible|titre]]…`) : le doublon se juge sur la cible exacte. La similarité
+    // floue confondrait `cours-1` et `cours-2` (chemins presque identiques) et perdrait des entrées.
+    if let Some(target) = bullet.strip_prefix("[[").and_then(|b| b.split(['|', ']']).next()) {
+        let target = target.trim();
+        if !target.is_empty() && (current.contains(&format!("[[{target}]]")) || current.contains(&format!("[[{target}|"))) {
+            return None;
+        }
+    } else if is_duplicate(&bullet, current, 0.82) {
         return None;
     }
     let header = format!("## {}", section.replace(['\n', '\r'], " "));
@@ -207,6 +214,16 @@ mod tests {
         assert!(faits < new && new < autre, "{s}");
         let s2 = append_bullet("# t\n", "Nouvelle", "x y z", "2026-01-02").unwrap();
         assert!(s2.contains("## Nouvelle\n- 2026-01-02 : x y z"));
+    }
+
+    #[test]
+    fn bullet_lien_juge_sur_la_cible_exacte() {
+        let base = "# t\n\n## Docs\n- 2026-01-01 : [[BA1/INFO/Prog/cours-1|cours-1]]\n";
+        // Cible presque identique mais différente : ajoutée (pas de doublon flou).
+        let s = append_bullet(base, "Docs", "[[BA1/INFO/Prog/cours-2|cours-2]]", "2026-01-02").unwrap();
+        assert!(s.contains("cours-2"));
+        // Même cible : doublon.
+        assert!(append_bullet(&s, "Docs", "[[BA1/INFO/Prog/cours-2|autre titre]]", "2026-01-03").is_none());
     }
 
     #[test]

@@ -168,3 +168,35 @@ fn thermal_mode_roundtrips_and_defaults_to_balanced() {
     assert!(text.contains("thermal_mode = \"quiet\""), "{text}");
     assert_eq!(Profile::parse(&text).unwrap().app.thermal_mode, ThermalMode::Quiet);
 }
+
+#[test]
+fn capture_defaults_and_validation() {
+    let p = Profile::default();
+    assert!(p.capture.enabled && !p.capture.active());
+    assert!(p.capture.inactive_reason().unwrap().contains("coffre de mémoire"));
+    assert_eq!(p.capture.min_new_user_turns, 3);
+    assert!(p.validate().is_empty());
+    let mut p = Profile::default();
+    p.capture.vault = Some("fantome".into());
+    assert!(p.validate().iter().any(|e| e.contains("coffre inconnu")));
+    let mut p = Profile::default();
+    p.capture.runbooks_dir = "../x".into();
+    assert!(p.validate().iter().any(|e| e.contains("runbooks_dir")));
+    // un profil sans section [capture] se charge avec les défauts
+    let t: Profile = toml::from_str("version = 1\n").unwrap();
+    assert_eq!(t.capture, CaptureCfg::default());
+}
+
+#[test]
+fn git_backup_et_push_par_defaut_desactives() {
+    let p = Profile::parse(SAMPLE).unwrap();
+    assert!(!p.vaults[0].git_backup && !p.vaults[0].git_push);
+}
+
+#[test]
+fn git_push_exige_git_backup() {
+    let ok = SAMPLE.replace("path = \"~/Obsidian/Main\"", "path = \"~/Obsidian/Main\"\ngit_backup = true\ngit_push = true");
+    assert!(Profile::parse(&ok).is_ok());
+    let bad = SAMPLE.replace("path = \"~/Obsidian/Main\"", "path = \"~/Obsidian/Main\"\ngit_push = true");
+    assert!(Profile::parse(&bad).is_err());
+}

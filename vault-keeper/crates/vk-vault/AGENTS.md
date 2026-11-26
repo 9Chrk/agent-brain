@@ -11,6 +11,7 @@
 - Frontmatter : clés filtrées, valeurs échappées (pas d'injection YAML).
 - Annulation refusée si le fichier a été modifié depuis.
 - `purge_raw_archive` : **seule exception de suppression** ; uniquement le dossier d'archive, jail, jamais un symlink, sha256 vérifié (sinon `Conflict`).
+- `AppendBullet` d'un lien `[[cible|…]]` : doublon jugé sur la cible exacte (pas de similarité floue : `cours-1` vs `cours-2`).
 - `render.rs` est pur et partagé avec l'aperçu de revue : ce qui est montré = ce qui est écrit.
 
 **Tests** : `cargo test -p vk-vault`

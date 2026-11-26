@@ -5661,6 +5661,7 @@ dependencies = [
  "vk-engine",
  "vk-garden",
  "vk-onboarding",
+ "vk-queue",
  "vk-route",
  "vk-secrets",
  "vk-system",
@@ -5701,6 +5702,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "clap",
+ "regex",
  "rpassword",
  "serde",
  "serde_json",
@@ -5710,6 +5712,7 @@ dependencies = [
  "vk-config",
  "vk-engine",
  "vk-garden",
+ "vk-ingest",
  "vk-onboarding",
  "vk-queue",
  "vk-route",
@@ -5791,6 +5794,8 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "tempfile",
+ "unicode-normalization",
+ "vk-config",
  "vk-types",
  "zip",
 ]
@@ -5831,6 +5836,8 @@ version = "0.1.0"
 dependencies = [
  "serde_json",
  "tempfile",
+ "vk-config",
+ "vk-ingest",
  "vk-types",
  "vk-vault",
 ]

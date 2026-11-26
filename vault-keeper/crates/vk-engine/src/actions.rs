@@ -157,7 +157,25 @@ impl Engine {
         (journal, tasks)
     }
 
-    fn cost_of(&self, provider: &dyn Provider, req: &LlmRequest) -> CostEstimate {
+    /// Garde commune aux étapes LLM : pause globale puis pause thermique.
+    pub(crate) fn llm_preflight(&self) -> VkResult<()> {
+        if self.queue.is_paused(&PauseScope::Global)? {
+            return Err(VkError::Paused("pause globale".into()));
+        }
+        self.thermal_gate()
+    }
+
+    /// Double garde : jamais de contenu sensible vers un fournisseur non autorisé.
+    pub(crate) fn check_sensitivity(pcfg: Option<&vk_config::ProviderCfg>, provider_id: &str, sens: Sensitivity) -> VkResult<()> {
+        if let Some(pc) = pcfg {
+            if !pc.kind.allows(sens) {
+                return Err(VkError::Sensitivity(format!("{provider_id} refusé pour un contenu {sens:?}")));
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn cost_of(&self, provider: &dyn Provider, req: &LlmRequest) -> CostEstimate {
         let est = provider.estimate(req);
         let model = provider.model_for(req);
         let cost_usd = self.pricing().cost(&model, est.input_tokens, est.output_tokens, 0);
@@ -171,14 +189,14 @@ impl Engine {
     }
 
     /// Appel avec une relance (« réponse précédente invalide »), usage enregistré à chaque appel.
-    fn call_validated(
+    pub(crate) fn call_validated<T>(
         &self,
         job: &str,
         provider: &dyn Provider,
         req: &LlmRequest,
         schema: &serde_json::Value,
-        parse: &dyn Fn(&serde_json::Value) -> VkResult<ActionOutput>,
-    ) -> VkResult<ActionOutput> {
+        parse: &dyn Fn(&serde_json::Value) -> VkResult<T>,
+    ) -> VkResult<T> {
         let mut last_err = None;
         for attempt in 0..2 {
             let mut r = req.clone();
@@ -216,10 +234,7 @@ impl Engine {
         if !llm_allowed || pipe.max_output_tokens == 0 {
             return Ok(Flow::Next);
         }
-        if self.queue.is_paused(&PauseScope::Global)? {
-            return Err(VkError::Paused("pause globale".into()));
-        }
-        self.thermal_gate()?;
+        self.llm_preflight()?;
         let profile = self.profile();
         let vault_id = job.vault.clone().unwrap_or_default();
         let vcfg = profile.vault(&vault_id).ok_or_else(|| VkError::Config("coffre inconnu".into()))?.clone();
@@ -267,11 +282,7 @@ impl Engine {
         };
         let pcfg = profile.provider(&provider_id).cloned();
         // Double garde : jamais de contenu sensible vers un fournisseur non autorisé.
-        if let Some(pc) = &pcfg {
-            if !pc.kind.allows(sens) {
-                return Err(VkError::Sensitivity(format!("{provider_id} refusé pour un contenu {sens:?}")));
-            }
-        }
+        Self::check_sensitivity(pcfg.as_ref(), &provider_id, sens)?;
         // « local » exige que TOUS les destinataires du prompt soient locaux : le relecteur
         // reçoit la même requête (dossiers, catalogue) que le rédacteur.
         let reviewer_local =

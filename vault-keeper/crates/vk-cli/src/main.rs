@@ -12,6 +12,10 @@ use vk_engine::Engine;
 use vk_onboarding::{Answer, Answers, Questionnaire};
 use vk_types::*;
 
+mod capture;
+mod guard;
+mod search;
+
 #[derive(Parser)]
 #[command(name = "vk", version, about = "Vault Keeper — ingestion sûre vers des coffres Obsidian")]
 struct Cli {
@@ -55,6 +59,13 @@ enum Cmd {
         #[arg(long, default_value_t = 1000)]
         max: usize,
     },
+    /// Garde-fou PreToolUse de Claude Code : JSON du hook sur stdin, code 2 = bloquer.
+    /// Chemin rapide : n'ouvre ni profil ni base.
+    Guard,
+    /// Capture d'une session d'agent (hooks Stop / PreCompact / SessionEnd) : faits durables + récap.
+    Capture(capture::CaptureArgs),
+    /// Contexte mémoire du projet courant (hook SessionStart, lecture seule).
+    Context(capture::ContextArgs),
     /// Watchers + worker en continu (service launchd / systemd).
     Daemon,
     /// Régulation thermique : état courant (JSON) ou changement de profil (`--mode`).
@@ -102,6 +113,14 @@ enum Cmd {
     Lint { vault: Option<String> },
     /// Jardinage : liens automatiques + couleurs du graphe.
     Garden { vault: Option<String> },
+    /// Sauvegarde git des coffres `git_backup = true` (push vers origin si `git_push = true`).
+    Backup {
+        #[arg(long)]
+        vault: Option<String>,
+        /// Commit local seulement, même pour les coffres `git_push = true`.
+        #[arg(long)]
+        no_push: bool,
+    },
     /// Journal des sorties réseau.
     Audit {
         #[arg(long, default_value_t = 50)]
@@ -118,11 +137,38 @@ enum Cmd {
         path: PathBuf,
         #[arg(long)]
         force: bool,
+        /// Affiche le profil qui serait créé (TOML) et les avertissements, sans rien écrire.
+        #[arg(long)]
+        dry_run: bool,
     },
     /// Exporter / importer le profil (sans secret) pour recréer un setup.
     Profile {
         #[command(subcommand)]
         action: ProfileCmd,
+    },
+    /// Recherche plein texte locale (FTS5, classement BM25) dans les coffres.
+    Search {
+        /// Mots recherchés (saisie libre, préfixes acceptés).
+        #[arg(required = true)]
+        query: Vec<String>,
+        #[arg(long)]
+        vault: Option<String>,
+        #[arg(long, default_value_t = 5)]
+        limit: usize,
+    },
+    /// Reconstruit/rafraîchit l'index de recherche (incrémental).
+    Reindex {
+        #[arg(long)]
+        vault: Option<String>,
+    },
+    /// Synchro one-shot d'un dossier suivi : met en file tous les fichiers éligibles
+    /// (globs du watcher, hors cachés / `.icloud`) ; les fichiers inchangés sont dédupliqués.
+    Sync {
+        /// Identifiant du watcher (`[[watchers]]` du profil).
+        watcher: String,
+        /// Traite aussitôt les jobs mis en file (sinon `vk run` / `vk daemon`).
+        #[arg(long)]
+        run: bool,
     },
     /// Diagnostic : profil, coffres, trousseau, fournisseurs, outils.
     Doctor,
@@ -308,8 +354,31 @@ fn print_job(j: &Job) {
 }
 
 fn main() -> Result<()> {
-    let cli = Cli::parse();
+    // `vk guard` passe avant clap : une dérive de drapeaux ne doit jamais renvoyer 2
+    // (= bloquer tous les appels d'outils). Il ne lit que stdin.
+    let args: Vec<std::ffi::OsString> = std::env::args_os().collect();
+    if args.get(1).is_some_and(|a| a == "guard") {
+        std::process::exit(guard::run());
+    }
+    // Hooks capture / contexte : une erreur d'usage ne doit jamais bloquer l'agent (code 0).
+    let cli = match Cli::try_parse() {
+        Ok(c) => c,
+        Err(e) if args.iter().any(|a| a == "--hook") && e.use_stderr() => {
+            eprintln!("{e}");
+            std::process::exit(0);
+        }
+        Err(e) => e.exit(),
+    };
     let json = cli.json;
+    // Hooks : jamais d'échec bruyant (code 0).
+    match &cli.cmd {
+        Cmd::Capture(a) if a.hook => std::process::exit(capture::run_capture_hook(json, a)),
+        Cmd::Context(a) if a.hook => std::process::exit(capture::run_context_hook(a)),
+        _ => {}
+    }
+    if matches!(cli.cmd, Cmd::Guard) {
+        std::process::exit(guard::run());
+    }
     if std::env::var("VK_CHILD").is_ok() && matches!(cli.cmd, Cmd::Text { .. } | Cmd::Add { .. }) {
         // Appel depuis un agent lancé par Vault Keeper lui-même : pas de boucle.
         return Ok(());
@@ -360,6 +429,9 @@ fn main() -> Result<()> {
             let n = e.run_until_idle(max)?;
             println!("{n} job(s) traité(s)");
         }
+        Cmd::Capture(a) => capture::cmd_capture(&e, json, &a)?,
+        Cmd::Context(a) => capture::run_context(&a, Some(&e))?,
+        Cmd::Guard => unreachable!("traité avant l'ouverture du moteur"),
         Cmd::Daemon => {
             let rx = e.subscribe();
             let _h = e.spawn_daemon()?;
@@ -498,11 +570,39 @@ fn main() -> Result<()> {
                 for n in &r.outside_allowed {
                     println!("  hors dossiers autorisés {n}");
                 }
+                for (n, h) in &r.duplicate_sections {
+                    println!("  sections dupliquées {n} : {}", h.join(" | "));
+                }
             });
         }
         Cmd::Garden { vault } => {
             let v = vault_or_default(&e, vault)?;
             println!("{} fichier(s) mis à jour (annulable : vk undo --hours 1)", e.garden(&v)?);
+        }
+        Cmd::Backup { vault, no_push } => {
+            let r = e.backup(vault.as_deref(), !no_push)?;
+            out(json, &r, || {
+                if r.is_empty() {
+                    println!("aucun coffre avec git_backup = true");
+                }
+                for b in &r {
+                    let state = if let Some(err) = &b.error {
+                        format!("✗ {err}")
+                    } else if b.skipped_no_repo {
+                        "ignoré (pas de dépôt git)".into()
+                    } else if b.committed {
+                        format!("{} fichier(s) commité(s)", b.files)
+                    } else {
+                        "rien à sauvegarder".into()
+                    };
+                    let push = match b.pushed {
+                        Some(true) => " · poussé",
+                        Some(false) => " · pas de remote origin",
+                        None => "",
+                    };
+                    println!("{:<16} {state}{push}", b.vault);
+                }
+            });
         }
         Cmd::Audit { limit } => {
             let r = e.queue.list_egress(limit)?;
@@ -526,14 +626,21 @@ fn main() -> Result<()> {
             let d = e.route_test(&name, &content, None)?;
             out(json, &d, || println!("{d:?}"));
         }
-        Cmd::ImportKbConfig { path, force } => {
-            if e.paths.profile().exists() && !force {
-                bail!("un profil existe déjà : --force pour le remplacer");
+        Cmd::ImportKbConfig { path, force, dry_run } => {
+            let r = vk_config::kb_import::from_kb_json_report(&std::fs::read_to_string(&path)?)?;
+            if dry_run {
+                println!("{}", r.profile.to_toml()?);
+            } else {
+                if e.paths.profile().exists() && !force {
+                    bail!("un profil existe déjà : --force pour le remplacer");
+                }
+                e.set_profile(r.profile)?;
+                println!("✓ profil importé depuis {}", path.display());
             }
-            let (p, warns) = vk_config::kb_import::from_kb_json(&std::fs::read_to_string(&path)?)?;
-            e.set_profile(p)?;
-            println!("✓ profil importé depuis {}", path.display());
-            for w in warns {
+            for n in r.notes {
+                println!("ℹ {n}");
+            }
+            for w in r.warnings {
                 println!("⚠ {w}");
             }
         }
@@ -566,6 +673,21 @@ fn main() -> Result<()> {
                 }
             }
         },
+        Cmd::Search { query, vault, limit } => search::cmd_search(&e, json, &query, vault, limit)?,
+        Cmd::Reindex { vault } => search::cmd_reindex(&e, json, vault)?,
+        Cmd::Sync { watcher, run } => {
+            let r = e.sync_watcher(&watcher)?;
+            let done = if run { Some(e.run_until_idle(usize::MAX)?) } else { None };
+            out(json, &serde_json::json!({ "report": r, "processed": done }), || {
+                println!(
+                    "{} fichier(s) éligible(s) : {} mis en file, {} inchangé(s), {} en échec",
+                    r.scanned, r.enqueued, r.unchanged, r.failed
+                );
+                if let Some(n) = done {
+                    println!("{n} job(s) traité(s)");
+                }
+            });
+        }
         Cmd::Doctor => doctor(&e)?,
     }
     Ok(())

@@ -8,6 +8,8 @@
 // Exception de frontière : ce crate écrit la base interne.
 #![allow(clippy::disallowed_methods)]
 
+mod meta;
+
 use rusqlite::{params, Connection, OptionalExtension};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -18,6 +20,9 @@ use vk_types::*;
 
 const SCHEMA: &str = r#"
 PRAGMA journal_mode = WAL;
+-- WAL + NORMAL : pas de corruption possible ; au pire les dernières transactions sont perdues
+-- sur coupure de courant (jobs idempotents, reprise). FULL = un fsync par écriture (banc F4).
+PRAGMA synchronous = NORMAL;
 PRAGMA foreign_keys = ON;
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS jobs (
@@ -70,6 +75,9 @@ CREATE TABLE IF NOT EXISTS purges (
 );
 "#;
 
+pub mod search;
+pub use search::{sanitize_fts_query, NoteDoc, SearchHit};
+
 pub const SCHEMA_VERSION: i64 = 1;
 
 pub struct Queue {
@@ -111,6 +119,7 @@ impl Queue {
     fn init(conn: Connection) -> VkResult<Self> {
         conn.busy_timeout(std::time::Duration::from_secs(5)).map_err(e)?;
         conn.execute_batch(SCHEMA).map_err(e)?;
+        conn.execute_batch(search::SEARCH_SCHEMA).map_err(e)?;
         let v: Option<String> = conn.query_row("SELECT value FROM meta WHERE key='schema'", [], |r| r.get(0)).optional().map_err(e)?;
         match v.and_then(|s| s.parse::<i64>().ok()) {
             None => {
@@ -141,6 +150,23 @@ impl Queue {
         priority: i32,
         est_tokens: u64,
     ) -> VkResult<(Job, bool)> {
+        self.enqueue_at(kind, source, pipeline, vault, priority, est_tokens, Stage::Detect, JobState::Queued)
+    }
+
+    /// Comme [`Queue::enqueue`], avec étape et état initiaux (job dérivé démarrant à `Review`,
+    /// créé `Paused` le temps de poser ses artefacts, puis remis en file).
+    #[allow(clippy::too_many_arguments)]
+    pub fn enqueue_at(
+        &self,
+        kind: JobKind,
+        source: SourceRef,
+        pipeline: &str,
+        vault: Option<&str>,
+        priority: i32,
+        est_tokens: u64,
+        stage: Stage,
+        state: JobState,
+    ) -> VkResult<(Job, bool)> {
         if let Some(existing) = self.find_by_sha(&source.sha256, vault)? {
             return Ok((existing, false));
         }
@@ -149,8 +175,8 @@ impl Queue {
             id: new_id(&source.sha256),
             kind,
             source,
-            state: JobState::Queued,
-            stage: Stage::Detect,
+            state,
+            stage,
             attempts: 0,
             priority,
             est_tokens,
