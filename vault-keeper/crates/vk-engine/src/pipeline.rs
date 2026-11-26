@@ -479,6 +479,15 @@ impl Engine {
         }
         self.queue.put_artifact(&id, "prompt", format!("[système]\n{}\n\n[document]\n{}", req.system, req.prompt).as_bytes())?;
         let schema = DistillOutput::json_schema(&folders);
+        // Type de note de repli : celui du dossier choisi (profil), sinon celui de la
+        // règle de routage (dossier imposé), sinon « note » (cf. étape Plan).
+        let route_type = match &d {
+            RouteDecision::Route { note_type, .. } => note_type.clone(),
+            _ => None,
+        };
+        let default_type_for = |folder: &str| -> String {
+            vcfg.folders.get(folder).and_then(|f| f.default_type.clone()).or_else(|| route_type.clone()).unwrap_or_else(|| "note".into())
+        };
         let mut usages = vec![];
         let mut last_err = None;
         for attempt in 0..2 {
@@ -492,10 +501,11 @@ impl Engine {
             self.queue.record_usage(&u)?;
             self.hub.emit(Event::UsageRecorded { usage: u.clone() });
             usages.push(u);
-            match serde_json::from_value::<DistillOutput>(v)
-                .map_err(|e| VkError::InvalidOutput(e.to_string()))
-                .and_then(|o| o.validate(&folders).map(|_| o))
-            {
+            match serde_json::from_value::<DistillOutput>(v).map_err(|e| VkError::InvalidOutput(e.to_string())).and_then(|mut o| {
+                // Normalise tags / type AVANT la validation stricte (barrière de sécurité).
+                o.normalize(&default_type_for(&o.folder));
+                o.validate(&folders).map(|_| o)
+            }) {
                 Ok(mut out) => {
                     out.body = self.redactor().scrub(&out.body);
                     out.title = self.redactor().scrub(&out.title);
