@@ -138,7 +138,29 @@ Légende du statut : ✅ existe déjà en Rust · 🆕 porté dans ce lot · ✂
 Voir la section remplie par `scripts/bench-kb.sh` ci-dessous.
 
 <!-- BENCH:START -->
-_à remplir_
+Commande : `scripts/bench-kb.sh 200 5000` (après `just cli`), dans un `HOME` jetable, sans LLM
+des deux côtés (Python : Ollama injoignable ; vk : `[llm] policy = "off"`, coffres `never_llm`),
+même `kb/config.json` (importé par `vk import-kb-config`). Machine : conteneur Linux x86_64, 4 cœurs,
+Python 3.13, vk 0.1.0 (release).
+
+| Banc | Python `kb` | Rust `vk` — avant optimisation | Rust `vk` — après | Rust vs Python |
+|---|---|---|---|---|
+| Ingestion de 200 fichiers | 0,45 s ¹ | 43,5 s | **3,3 s** | ×0,14 ¹ |
+| Lint d'un coffre de 5 000 notes | 4,5 s | 23,3 s | **1,3 s** | **×3,4** |
+
+¹ **Pas comparable à périmètre égal** : sur la config actuelle, `kb ingest` convertit et archive
+chaque fichier puis s'arrête sur `KeyError: 'recap_model'` (clé absente de `kb/config.json`,
+voir l'inventaire) — aucun routage, aucune note dérivée, aucun état de file. `vk` exécute le
+pipeline complet par fichier (détection, dédup SHA-256, conversion, archive, masquage,
+routage, plan, application atomique avec `fsync`, journal d'annulation, liens auto) :
+≈ 16 ms par fichier, soit bien en deçà du débit d'un dossier surveillé.
+
+Le banc a révélé trois défauts de performance corrigés dans ce lot :
+1. lint : chaque lien était résolu en normalisant **toutes** les notes (O(liens × notes)) → index pré-calculé ;
+2. liens automatiques : une regex compilée **par titre et par note** (O(notes²) compilations) → recherche de mot entier ;
+3. base interne SQLite en WAL avec `synchronous = FULL` (un `fsync` par écriture) → `NORMAL` (sans risque de corruption en WAL).
+
+À refaire sur le Mac de l'utilisateur (`scripts/bench-kb.sh`), idéalement avec Ollama actif des deux côtés.
 <!-- BENCH:END -->
 
 ## 5. Recette sur le Mac de l'utilisateur (avant suppression du Python)
