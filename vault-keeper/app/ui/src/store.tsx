@@ -21,6 +21,9 @@ interface Ctx {
   globalPaused: boolean;
   /** Premier chargement (statut + file) terminé : pilote le splash. */
   ready: boolean;
+  /** Demande (Réglages, palette) de relancer la visite guidée : compteur incrémenté à chaque demande. */
+  tourRequest: number;
+  startTour: () => void;
 }
 
 const C = createContext<Ctx | null>(null);
@@ -35,6 +38,8 @@ export function VkProvider({ children }: { children: ReactNode }) {
   const [tps, setTps] = useState(0);
   const [errorAt, setErrorAt] = useState(0);
   const [ready, setReady] = useState(false);
+  const [tourRequest, setTourRequest] = useState(0);
+  const startTour = useCallback(() => setTourRequest((n) => n + 1), []);
   const t0 = useRef(performance.now());
 
   const toast = useCallback((text: string, level: FeedItem["level"] = "info") => {
@@ -114,7 +119,7 @@ export function VkProvider({ children }: { children: ReactNode }) {
     return { mode, activeJobs: active, tokensPerSec: tps, pulseAt, focusX: 0.42, focusY: 0.5 };
   }, [globalPaused, errorAt, hover, tps, active, pulseAt]);
 
-  return <C.Provider value={{ b, status, jobs, feed, scene, refresh, toast, setHover, globalPaused, ready }}>{children}</C.Provider>;
+  return <C.Provider value={{ b, status, jobs, feed, scene, refresh, toast, setHover, globalPaused, ready, tourRequest, startTour }}>{children}</C.Provider>;
 }
 
 export function useVk(): Ctx {

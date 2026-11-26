@@ -2,10 +2,11 @@ import { useEffect, useState } from "react";
 import { useVk } from "../../store";
 import { Panel } from "../../components/ui";
 import type { ScreenProps } from "../../nav";
+import { TOUR_UI } from "../tour/steps";
 
 /** Réglages : apparence, configuration guidée, profil TOML brut (avancé). L'annulation vit dans Historique. */
 export function Settings({ ascii, setAscii, go }: ScreenProps) {
-  const { b, toast, refresh } = useVk();
+  const { b, toast, refresh, startTour } = useVk();
   const [toml, setToml] = useState("");
   const [theme, setTheme] = useState<string>(() => document.documentElement.dataset.theme ?? "auto");
   useEffect(() => {
@@ -45,6 +46,17 @@ export function Settings({ ascii, setAscii, go }: ScreenProps) {
               ))}
             </div>
           </div>
+        </div>
+      </Panel>
+      <Panel title="Visite guidée" tour="tour-restart">
+        <div className="setting">
+          <div>
+            <b>Revoir la visite de l'interface</b>
+            <p className="hint">Quelques étapes pour retrouver où est chaque chose. Tu peux la quitter à tout moment avec Échap.</p>
+          </div>
+          <button className="btn" onClick={startTour}>
+            {TOUR_UI.restart}
+          </button>
         </div>
       </Panel>
       <Panel title="Configuration guidée">

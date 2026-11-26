@@ -66,7 +66,7 @@ export function Dashboard({ go }: ScreenProps) {
 
   return (
     <div className="stack">
-      <section className="home-stats stagger" aria-label="Aujourd'hui">
+      <section className="home-stats stagger" aria-label="Aujourd'hui" data-tour="home-stats">
         <button className="stat-tile" onClick={() => go("queue")}>
           <span className="stat">
             <span className="l">En cours</span>
@@ -105,6 +105,7 @@ export function Dashboard({ go }: ScreenProps) {
         <div
           ref={zone}
           className={`dropzone ${over ? "over" : ""}`}
+          data-tour="dropzone"
           onDragEnter={(e) => {
             e.preventDefault();
             setOver(true);

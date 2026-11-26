@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AsciiBackground } from "./ascii/AsciiBackground";
 import { fxSweep } from "./ascii/bus";
 import { useVk } from "./store";
@@ -9,6 +9,9 @@ import { Splash } from "./components/Splash";
 import { Ticker, Toasts } from "./components/Live";
 import { Logo } from "./brand/Logo";
 import { Onboarding } from "./features/onboarding/Onboarding";
+import { Tour } from "./features/tour/Tour";
+import { TOUR_STEPS } from "./features/tour/steps";
+import * as tourEngine from "./features/tour/tour";
 
 export type { ScreenId, ScreenProps } from "./nav";
 
@@ -22,13 +25,33 @@ function readPref<T>(k: string, d: T): T {
 }
 
 export function App() {
-  const { status, scene, b, globalPaused, jobs } = useVk();
+  const { status, scene, b, globalPaused, jobs, tourRequest } = useVk();
   const [screen, setScreen] = useState<ScreenId>(() => {
     const s = readPref("vk.screen", "home");
     return PAGES.some((p) => p.id === s) ? s : "home";
   });
   const [palette, setPalette] = useState(false);
   const [ascii, setAscii] = useState<boolean>(() => readPref("vk.ascii", true));
+
+  // visite guidée : auto juste après le QCM de premier démarrage (jamais vue), ou sur demande (Réglages)
+  const [tour, setTour] = useState<tourEngine.TourState>(tourEngine.idle);
+  const wasFirstRun = useRef(false);
+  const firstRunNow = status !== null && status.vaults.length === 0;
+  useEffect(() => {
+    if (wasFirstRun.current && !firstRunNow && tourEngine.loadTourStatus() === null) setTour(tourEngine.start());
+    wasFirstRun.current = firstRunNow;
+  }, [firstRunNow]);
+  useEffect(() => {
+    if (tourRequest > 0) setTour(tourEngine.start());
+  }, [tourRequest]);
+  const total = TOUR_STEPS.length;
+  const endTour = useCallback((to: "done" | "skipped") => {
+    tourEngine.saveTourStatus(to);
+    setTour(tourEngine.idle());
+  }, []);
+  const tourNext = useCallback(() => (tour.index >= total - 1 ? endTour("done") : setTour((t) => tourEngine.next(t, total))), [tour.index, total, endTour]);
+  const tourPrev = useCallback(() => setTour((t) => tourEngine.prev(t)), []);
+  const tourSkip = useCallback(() => endTour("skipped"), [endTour]);
 
   const go = (s: ScreenId) => {
     if (s !== screen) fxSweep();
@@ -97,7 +120,7 @@ export function App() {
           <div className="top-stats" aria-live="polite">
             <span title="Jobs en attente et estimation">{status ? `${status.pending_jobs} en attente ≈ ${fmtTokens(status.pending_tokens)} tok` : "…"}</span>
           </div>
-          <button className="btn btn-ghost search-btn" onClick={() => setPalette(true)} title="Palette de commandes">
+          <button className="btn btn-ghost search-btn" data-tour="palette" onClick={() => setPalette(true)} title="Palette de commandes">
             Rechercher <span className="kbd">⌘K</span>
           </button>
           <button className={`btn ${globalPaused ? "btn-warn" : ""}`} onClick={() => b?.setPause({ scope: "global" }, !globalPaused)} title="⌘/Ctrl+Shift+P">
@@ -105,7 +128,7 @@ export function App() {
           </button>
         </header>
 
-        <nav className="sidebar" aria-label="Écrans">
+        <nav className="sidebar" aria-label="Écrans" data-tour="nav">
           {SECTIONS.map((s, i) => (
             <div key={s.id} className="nav-section" role="group" aria-label={s.label || "Accueil"}>
               {s.label && (
@@ -151,7 +174,7 @@ export function App() {
           ) : (
             <div className="page" key={page.id}>
               {page.id !== "home" && (
-                <header className="page-head">
+                <header className="page-head" data-tour="page-head">
                   <div>
                     <div className="eyebrow">{section.label ? `${section.label} / ${page.label}` : page.label}</div>
                     <h1>{page.label}</h1>
@@ -167,6 +190,7 @@ export function App() {
       </div>
       <Toasts />
       {palette && <Palette onClose={() => setPalette(false)} go={go} />}
+      {tour.status === "active" && <Tour index={tour.index} onNext={tourNext} onPrev={tourPrev} onSkip={tourSkip} go={go} />}
       <Splash />
     </>
   );
