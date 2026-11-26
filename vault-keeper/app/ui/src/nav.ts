@@ -3,6 +3,7 @@
 import type { ComponentType } from "react";
 import { Dashboard } from "./features/dashboard/Dashboard";
 import { Search } from "./features/search/Search";
+import { Drop } from "./features/drop/Drop";
 import { Watchers } from "./features/watch/Watchers";
 import { Queue } from "./features/queue/Queue";
 import { Review } from "./features/review/Review";
@@ -46,7 +47,7 @@ export const SECTIONS: Section[] = [
     id: "start",
     label: "",
     pages: [
-      { id: "home", label: "Accueil", glyph: "◆", key: "0", blurb: "Dépose des fichiers, suis l'activité en direct.", C: Dashboard },
+      { id: "home", label: "Accueil", glyph: "◆", key: "0", blurb: "Ton cerveau de notes et l'activité en direct.", C: Dashboard },
       { id: "search", label: "Recherche", glyph: "⌕", key: "f", blurb: "Cherche dans tous tes coffres : titres, tags et contenu.", C: Search },
     ],
   },
@@ -54,6 +55,7 @@ export const SECTIONS: Section[] = [
     id: "ingest",
     label: "Ingérer",
     pages: [
+      { id: "drop", label: "Déposer", glyph: "⇣", blurb: "Fichiers, chemins ou texte collé : choisis le coffre et suis chaque dépôt.", C: Drop },
       { id: "watch", label: "Dossiers suivis", glyph: "◎", key: "1", blurb: "Les dossiers surveillés et ce qu'ils envoient vers tes coffres.", C: Watchers },
       { id: "queue", label: "File d'attente", glyph: "≡", key: "2", blurb: "Tout ce qui est en cours : priorité, pause, annulation, purge.", C: Queue },
     ],

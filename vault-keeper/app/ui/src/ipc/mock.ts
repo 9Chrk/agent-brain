@@ -67,6 +67,25 @@ export function mockBackend(): Backend {
     app: { ascii_background: true, updates: false, language: "fr", default_pipeline: "ingest-default", preview_prompts: true, thermal_mode: "balanced" },
   };
   const emit = (e: Event) => listeners.forEach((l) => l(e));
+  /** Démo : un job déposé franchit une étape toutes les ~0,9 s jusqu'à être appliqué. */
+  const STEPS: Stage[] = ["detect", "convert", "archive", "redact", "classify", "route", "distill", "plan", "apply", "garden"];
+  const simulate = (j: Job) => {
+    let i = 0;
+    const tick = () => {
+      if (j.state === "cancelled" || j.state === "failed") return;
+      i++;
+      if (i >= STEPS.length) {
+        j.state = "applied";
+      } else {
+        j.state = "running";
+        j.stage = STEPS[i];
+      }
+      j.updated_at = now();
+      emit({ type: "job_updated", job: { ...j } });
+      if (j.state !== "applied") setTimeout(tick, 700 + Math.random() * 500);
+    };
+    setTimeout(tick, 600);
+  };
   const disabled = new Set<string>();
   let thermalMode: ThermalMode = "balanced";
   const thermal = (): ThermalStatus => ({
@@ -95,15 +114,21 @@ export function mockBackend(): Backend {
   const b: Backend = {
     status: async () => status(),
     listJobs: async (state) => jobs.filter((j) => !state || j.state === state),
-    submitPaths: async (paths) => {
+    submitPaths: async (paths, vault) => {
       const created = paths.map((p, i) => job(`${Date.now().toString(16)}${i}`.slice(0, 16).padEnd(16, "0"), p.split(/[\\/]/).pop() ?? p, "queued", "detect"));
+      created.forEach((j) => (j.vault = vault ?? "main"));
       jobs.unshift(...created);
-      created.forEach((j) => emit({ type: "job_updated", job: j }));
+      created.forEach((j) => {
+        emit({ type: "job_updated", job: j });
+        simulate(j);
+      });
       return created;
     },
     submitText: async (title) => {
       const j = job(Date.now().toString(16).padEnd(16, "0"), `${title}.md`, "queued", "detect");
       jobs.unshift(j);
+      emit({ type: "job_updated", job: j });
+      simulate(j);
       return j;
     },
     preview: async () => [
