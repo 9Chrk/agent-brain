@@ -1,0 +1,21 @@
+{
+  "job_id": "job-golden",
+  "vault": "main",
+  "ops": [
+    {
+      "op": "append_section",
+      "path": "01-Cours/Algèbre",
+      "heading": "Compléments — 2026-11-21",
+      "body": "Les anneaux généralisent les groupes.\n\nSource : [[99-Archives/2026/11/abc-extra.pdf]]"
+    }
+  ],
+  "confidence": 0.8,
+  "rationale": "complète la note",
+  "provider_usage": [],
+  "base": [
+    [
+      "01-Cours/Algèbre.md",
+      "f75ccbfe9ab04fba7b25b7d5806524d4a0b123e5863d439f640620fb726cdd8d"
+    ]
+  ]
+}

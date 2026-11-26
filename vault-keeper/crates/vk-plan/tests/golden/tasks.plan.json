@@ -1,0 +1,56 @@
+{
+  "job_id": "job-golden",
+  "vault": "main",
+  "ops": [
+    {
+      "op": "create_note",
+      "path": "00-Inbox/Tâches.md",
+      "frontmatter": [
+        [
+          "title",
+          "Tâches"
+        ],
+        [
+          "type",
+          "tasks"
+        ],
+        [
+          "tags",
+          "[tasks]"
+        ],
+        [
+          "source",
+          "[[99-Archives/2026/11/abc-todo.md]]"
+        ],
+        [
+          "created",
+          "2026-11-21"
+        ],
+        [
+          "updated",
+          "2026-11-21"
+        ],
+        [
+          "vk_job",
+          "job-golden"
+        ]
+      ],
+      "body": "# Tâches"
+    },
+    {
+      "op": "append_section",
+      "path": "00-Inbox/Tâches.md",
+      "heading": "Tâches — 2026-11-21",
+      "body": "- [ ] Appeler Paul\n- [ ] Envoyer le rapport\n- [ ] Réserver la salle 📅 2026-12-01\n\nSource : [[99-Archives/2026/11/abc-todo.md]]"
+    }
+  ],
+  "confidence": 0.85,
+  "rationale": "tâches extraites",
+  "provider_usage": [],
+  "base": [
+    [
+      "00-Inbox/Tâches.md",
+      null
+    ]
+  ]
+}

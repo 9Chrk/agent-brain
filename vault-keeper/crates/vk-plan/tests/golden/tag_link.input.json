@@ -1,0 +1,8 @@
+{
+  "kind": "tag_link",
+  "files": {"01-Cours/Existante.md": "# Existante\n"},
+  "source": "99-Archives/2026/11/abc-brut.md",
+  "original_text": "Texte brut original.\n\nDeuxième paragraphe, intact.",
+  "title_of_source": "brut.md",
+  "output": {"title": "Texte brut", "folder": "01-Cours", "tags": ["#Brut"], "links": ["01-Cours/Existante", "01-Cours/Fantome"], "rationale": "étiquetage", "confidence": 0.75}
+}

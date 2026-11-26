@@ -1,0 +1,8 @@
+{
+  "kind": "merge",
+  "files": {"01-Cours/Groupes A.md": "# Groupes A\n\nDéfinition A.\n", "01-Cours/Groupes B.md": "# Groupes B\n\nDéfinition B.\n"},
+  "source": "99-Archives/2026/11/abc-doublon.md",
+  "original_text": "",
+  "title_of_source": "doublon.md",
+  "output": {"targets": ["01-Cours/Groupes A", "01-Cours/Groupes B"], "title": "Groupes", "folder": "01-Cours", "body": "Définitions A et B réunies.", "tags": ["maths"], "rationale": "doublons", "confidence": 0.85}
+}
