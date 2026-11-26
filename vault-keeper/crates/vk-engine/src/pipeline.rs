@@ -498,6 +498,7 @@ impl Engine {
             max_output_tokens: pipe.max_output_tokens,
             sensitivity: sens,
             job_id: Some(id.clone()),
+            model: None,
         };
         let provider = self.provider(&provider_id)?;
         let est = provider.estimate(&req);

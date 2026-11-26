@@ -193,6 +193,7 @@ fn req() -> LlmRequest {
         max_output_tokens: 100,
         sensitivity: Sensitivity::Secret,
         job_id: Some("j1".into()),
+        model: None,
     }
 }
 
@@ -292,4 +293,17 @@ fn cancelled_call_returns_immediately() {
     let t = std::time::Instant::now();
     assert!(matches!(prov.call_json(&req(), &serde_json::json!({}), &c), Err(VkError::Cancelled)));
     assert!(t.elapsed() < Duration::from_secs(1), "pause < 1 s");
+}
+
+#[test]
+fn request_model_overrides_provider_model() {
+    let s = spy(200, "", r#"{"message":{"content":"{\"a\":1}"},"prompt_eval_count":1,"eval_count":1}"#);
+    let (p, cfg) = local_provider(s.port, "ollama");
+    let http = GuardedHttp::new(EgressGuard::from_profile(&p).unwrap(), Arc::new(NullSink));
+    let prov = providers::build(&cfg, http, None, Arc::new(Pricing::default())).unwrap();
+    let mut r = req();
+    r.model = Some("modele-impose".into());
+    prov.call_json(&r, &serde_json::json!({"type":"object"}), &CancelToken::new()).unwrap();
+    assert!(s.bodies.lock().unwrap()[0].contains("modele-impose"));
+    assert_eq!(prov.model_for(&r), "modele-impose");
 }

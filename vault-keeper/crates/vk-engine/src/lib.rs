@@ -443,6 +443,7 @@ impl Engine {
             max_output_tokens: 50,
             sensitivity: Sensitivity::Public,
             job_id: None,
+            model: None,
         };
         let schema =
             serde_json::json!({"type":"object","additionalProperties":false,"required":["ok"],"properties":{"ok":{"type":"boolean"}}});
