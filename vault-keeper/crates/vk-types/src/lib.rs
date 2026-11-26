@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use std::fmt;
 
 pub mod actions;
+pub mod classify;
 pub mod detect;
 pub mod distill;
 pub mod provider;
