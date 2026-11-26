@@ -1081,3 +1081,4 @@ fn cloud_reviewer_never_sees_secret_folders_or_notes() {
 }
 
 mod thermal;
+mod tray;

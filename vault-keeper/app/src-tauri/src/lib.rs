@@ -8,8 +8,6 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use tauri::menu::{Menu, MenuItem};
-use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 use tauri_plugin_notification::NotificationExt;
@@ -18,6 +16,8 @@ use vk_config::{AppPaths, Profile};
 use vk_engine::{Engine, PurgeReport, Status};
 use vk_onboarding::{Answer, Questionnaire};
 use vk_types::*;
+
+mod tray;
 
 struct AppState {
     engine: Arc<Engine>,
@@ -303,13 +303,13 @@ fn presets_dir(app: &AppHandle) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../presets")
 }
 
-fn toggle_pause(engine: &Engine) {
+pub(crate) fn toggle_pause(engine: &Engine) {
     let paused = engine.queue.is_paused(&PauseScope::Global).unwrap_or(false);
     let _ = engine.set_pause(PauseScope::Global, !paused);
 }
 
 /// Événements du cœur → UI, et notifications natives discrètes (au plus une toutes les 30 s).
-fn bridge_events(app: AppHandle, engine: Arc<Engine>) {
+fn bridge_events(app: AppHandle, engine: Arc<Engine>, tray: tray::TrayRefresh) {
     let rx = engine.subscribe();
     std::thread::spawn(move || {
         let mut last_notif = Instant::now() - Duration::from_secs(60);
@@ -327,6 +327,13 @@ fn bridge_events(app: AppHandle, engine: Arc<Engine>) {
                     last_notif = Instant::now();
                     let _ = app.notification().builder().title("Vault Keeper").body(body).show();
                 }
+            }
+            // Tray : rafraîchi par événement (fusionné côté fil dédié), jamais par sondage.
+            if matches!(
+                ev,
+                Event::JobUpdated { .. } | Event::UsageRecorded { .. } | Event::PauseChanged { .. } | Event::SystemChanged { .. }
+            ) {
+                tray.request();
             }
             let _ = app.emit("vk-event", ev);
         }
@@ -354,37 +361,13 @@ pub fn run() {
             let paths = AppPaths::resolve()?;
             let secrets: Arc<dyn vk_secrets::SecretStore> = Arc::from(vk_secrets::default_store());
             let engine = Engine::open(paths, presets_dir(app.handle()), secrets)?;
-            bridge_events(app.handle().clone(), engine.clone());
+            let refresh = tray::install(app.handle(), engine.clone())?;
+            bridge_events(app.handle().clone(), engine.clone(), refresh);
             let daemon = if engine.profile().vaults.is_empty() { None } else { engine.spawn_daemon().ok() };
             let thermal = engine.spawn_thermal(Box::new(vk_system::OsProbe::new()));
             app.manage(AppState { engine: engine.clone(), daemon: Mutex::new(daemon), _thermal: thermal });
             let _ = app.global_shortcut().register(shortcut);
 
-            // Tray : pause, état, ouvrir, quitter.
-            let open = MenuItem::with_id(app, "open", "Ouvrir Vault Keeper", true, None::<&str>)?;
-            let pause = MenuItem::with_id(app, "pause", "Pause / Reprendre (⌘/Ctrl+Shift+P)", true, None::<&str>)?;
-            let quit = MenuItem::with_id(app, "quit", "Quitter", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&open, &pause, &quit])?;
-            let mut tray =
-                TrayIconBuilder::new().menu(&menu).tooltip("Vault Keeper").on_menu_event(move |app, ev| match ev.id().as_ref() {
-                    "open" => {
-                        if let Some(w) = app.get_webview_window("main") {
-                            let _ = w.show();
-                            let _ = w.set_focus();
-                        }
-                    }
-                    "pause" => {
-                        if let Some(s) = app.try_state::<AppState>() {
-                            toggle_pause(&s.engine);
-                        }
-                    }
-                    "quit" => app.exit(0),
-                    _ => {}
-                });
-            if let Some(icon) = app.default_window_icon() {
-                tray = tray.icon(icon.clone());
-            }
-            tray.build(app)?;
             Ok(())
         })
         .on_window_event(|w, ev| {

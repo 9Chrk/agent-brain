@@ -89,3 +89,22 @@ Lissage CPU : moyenne mobile exponentielle, α = 0,3 par échantillon.
 * `Event::SystemChanged { status }` : émis seulement si le régime ou le mode change.
 * API : `thermal_status()`, `set_thermal_mode(mode)` (persiste `app.thermal_mode`).
 * IPC : `thermal_status`, `set_thermal_mode`.
+
+## Recette manuelle (tray, Lot E2)
+
+À faire à la main (l'app Tauri n'est pas testée par la CI). Logique couverte par `cargo test -p vk-engine tray`.
+
+**macOS**
+1. Au repos, la barre de menus affiche `⟡` (sans nombre).
+2. Déposer 3 fichiers : le titre passe à `⟡ 3` (puis décroît) et le glyphe alterne discrètement (⟡ ◇ ⟡ ◆, ~0,7 s) tant que des jobs tournent ; l'animation s'arrête à `⟡` au repos.
+3. Le menu liste les jobs en cours avec leur étape (5 max, puis « … et N autres »), les tokens du jour (ex. `12,3 k`) et le dernier résultat (terminé / à revoir / échec + titre).
+4. Sous-menu « Thermique » : choisir Silencieux ; la coche suit et `vk thermal` affiche le mode `quiet`. Refaire avec Performance, Équilibré, Auto. Le régime actuel est affiché (désactivé) dans le sous-menu.
+5. Pause globale : cocher ; un nouveau job s'arrête après masquage (`vk status`), la case reste cochée. Décocher : reprise.
+6. Pause par fournisseur : cocher un fournisseur ; il n'est plus choisi (`vk status`) ; la raccourci ⌘⇧P reste synchronisé avec la case « Pause globale ».
+7. État thermique réel : lancer une charge CPU (ex. `yes > /dev/null` ×N) en mode Silencieux et vérifier avec `vk thermal` que le régime monte (Reduced puis Minimal) et que le menu l'indique après quelques secondes.
+8. Mode Auto, débrancher le secteur : le régime passe à Reduced (batterie → Quiet) ; rebrancher : retour progressif (délais d'hystérésis de ce document).
+9. Aucune activité CPU au repos : le fil du tray reste bloqué (pas de rafraîchissement sans événement).
+
+**Windows / Linux**
+1. Pas de titre dans la zone de notification : survoler l'icône affiche l'info-bulle (jobs actifs, tokens du jour, mode et régime, pause globale, dernier résultat).
+2. Le menu contient les mêmes entrées ; vérifier modes, pauses et Quitter. Linux : certains environnements (GNOME sans extension AppIndicator) n'affichent pas le tray.
