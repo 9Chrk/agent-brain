@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { TOUR_STEPS, TOUR_UI } from "./steps";
-import { isLast, placeBubble, spotlightRect, type BubblePlacement, type Rect } from "./tour";
+import { isLast, placeBubble, spotlightRect, type BubblePlacement, type Rect } from "./tourEngine";
 import "./tour.css";
 
 const MARGIN = 8;

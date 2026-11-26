@@ -11,7 +11,7 @@ import { Logo } from "./brand/Logo";
 import { Onboarding } from "./features/onboarding/Onboarding";
 import { Tour } from "./features/tour/Tour";
 import { TOUR_STEPS } from "./features/tour/steps";
-import * as tourEngine from "./features/tour/tour";
+import * as tourEngine from "./features/tour/tourEngine";
 
 export type { ScreenId, ScreenProps } from "./nav";
 

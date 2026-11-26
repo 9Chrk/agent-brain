@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { PAGES } from "../../nav";
 import { TOUR_STEPS } from "./steps";
-import { TOUR_KEY, finish, idle, loadTourStatus, next, placeBubble, prev, saveTourStatus, skip, spotlightRect, start } from "./tour";
+import { TOUR_KEY, finish, idle, loadTourStatus, next, placeBubble, prev, saveTourStatus, skip, spotlightRect, start } from "./tourEngine";
 
 describe("contenu", () => {
   it("ids uniques et pages existantes", () => {
