@@ -111,18 +111,22 @@ fn cancel(s: State<'_, AppState>, job: String) -> R<()> {
 }
 
 #[tauri::command]
-fn purge(s: State<'_, AppState>, job: String) -> R<PurgeReport> {
-    s.engine.purge(&job).map_err(e)
+async fn purge(s: State<'_, AppState>, job: String) -> R<PurgeReport> {
+    // Hors du fil principal : la purge attend le verrou d'écriture du pipeline.
+    let eng = s.engine.clone();
+    tauri::async_runtime::spawn_blocking(move || eng.purge(&job)).await.map_err(e)?.map_err(e)
 }
 
 #[tauri::command]
-fn history(s: State<'_, AppState>, limit: Option<usize>) -> R<Vec<HistoryEntry>> {
-    s.engine.history(limit.unwrap_or(50).clamp(1, 500)).map_err(e)
+async fn history(s: State<'_, AppState>, limit: Option<usize>) -> R<Vec<HistoryEntry>> {
+    let eng = s.engine.clone();
+    tauri::async_runtime::spawn_blocking(move || eng.history(limit.unwrap_or(50).clamp(1, 500))).await.map_err(e)?.map_err(e)
 }
 
 #[tauri::command]
-fn history_diff(s: State<'_, AppState>, job: String, path: String) -> R<HistoryDiff> {
-    s.engine.history_diff(&job, &path).map_err(e)
+async fn history_diff(s: State<'_, AppState>, job: String, path: String) -> R<HistoryDiff> {
+    let eng = s.engine.clone();
+    tauri::async_runtime::spawn_blocking(move || eng.history_diff(&job, &path)).await.map_err(e)?.map_err(e)
 }
 
 /// Ouvre une note écrite par `job` dans Obsidian. Le chemin est validé contre le journal du job

@@ -275,8 +275,8 @@ impl Vault {
         if !norm.starts_with(&prefix) {
             return Err(VkError::Jail(format!("{rel} (hors du dossier d'archive)")));
         }
-        let abs = self.jail(&norm)?;
         let _g = self.lock()?;
+        let abs = self.jail(&norm)?;
         let md = match fs::symlink_metadata(&abs) {
             Ok(m) => m,
             Err(_) => return Ok(false),

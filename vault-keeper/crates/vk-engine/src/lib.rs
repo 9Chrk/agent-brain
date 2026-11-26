@@ -362,7 +362,8 @@ impl Engine {
     pub(crate) fn cancel_token_for_job(&self, job: &str, provider: &str) -> CancelToken {
         let g = self.cancel_global.read().unwrap_or_else(|p| p.into_inner()).clone();
         let p = self.cancel_provider.lock().unwrap_or_else(|x| x.into_inner()).entry(provider.into()).or_default().clone();
-        let j = self.active.lock().unwrap_or_else(|x| x.into_inner()).entry(job.into()).or_default().token.clone();
+        // Pas d'insertion ici : seul `process` enregistre (et retire) les jobs actifs.
+        let j = self.active.lock().unwrap_or_else(|x| x.into_inner()).get(job).map(|a| a.token.clone()).unwrap_or_default();
         CancelToken::child_of(&[&g, &p, &j])
     }
 
