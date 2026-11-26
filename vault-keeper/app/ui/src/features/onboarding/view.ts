@@ -83,6 +83,34 @@ export function shortOption(label: string): string {
   return label.split(/\s+\(|\s+—\s+|\s+:\s+/)[0].trim();
 }
 
+/** Question découpée pour l'affichage : titre court + indications informatives (sous-titre). */
+export interface QuestionText {
+  title: string;
+  notes: string[];
+}
+
+/**
+ * Sépare le titre des indications : les parenthèses du libellé (« (laisser vide pour aucun) »,
+ * « (USD, 0 = pas de limite) »…) et le champ `help` deviennent des notes affichées en
+ * sous-titre, jamais à la taille du titre. Le questionnaire reste une donnée inchangée.
+ */
+export function splitQuestion(q: Pick<Question, "question" | "help">): QuestionText {
+  const notes: string[] = [];
+  const title = q.question
+    .replace(/\s*\(([^()]*)\)/g, (_, inner: string) => {
+      const n = inner.trim();
+      if (n) notes.push(n);
+      return "";
+    })
+    .replace(/\s+/g, " ")
+    .replace(/\s+([?!:…])/g, "\u00a0$1")
+    .trim();
+  const help = q.help?.trim();
+  if (help) notes.push(help);
+  const cap = (n: string) => n.charAt(0).toLocaleUpperCase("fr") + n.slice(1);
+  return { title: title || q.question.trim(), notes: notes.map((n) => cap(n.replace(/[.\s]+$/, ""))) };
+}
+
 /** Valeur initiale d'un brouillon pour une question (réponse précédente, sinon défaut). */
 export function initialDraft(q: Question, prev?: Answer): Answer {
   if (prev !== undefined) return prev;

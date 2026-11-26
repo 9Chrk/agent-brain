@@ -6,7 +6,7 @@ import { Pre } from "../../components/ui";
 import { Logo } from "../../brand/Logo";
 import { diamondFrame } from "../../brand/diamond";
 import { nextQuestion } from "./flow";
-import { estimateTotal, initialDraft, isEmpty, optionGlyph, progressRatio, summaryLines, toggleOption } from "./view";
+import { estimateTotal, initialDraft, isEmpty, optionGlyph, progressRatio, splitQuestion, summaryLines, toggleOption } from "./view";
 import "./onboarding.css";
 
 const reducedMotion = () => typeof window !== "undefined" && !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
@@ -228,6 +228,7 @@ export function Onboarding({ go }: Partial<ScreenProps> = {}) {
   const choice = cur.kind === "single" || multi;
   const sel = Array.isArray(draft) ? draft : [];
   const step = history.length + 1;
+  const text = splitQuestion(cur);
 
   return (
     <div className="onb">
@@ -251,10 +252,23 @@ export function Onboarding({ go }: Partial<ScreenProps> = {}) {
             next();
           }}
         >
-          <h1 className="onb-q">{cur.question}</h1>
-          {cur.help && <p className="onb-help">{cur.help}</p>}
+          <hgroup className="onb-title">
+            <h1 className="onb-q" id={`q-${cur.id}`}>
+              {text.title}
+            </h1>
+            {text.notes.length > 0 && (
+              <p className="onb-sub" id={`qs-${cur.id}`}>
+                {text.notes.map((n, i) => (
+                  <span key={n}>
+                    {i > 0 && <span className="onb-sub-sep" aria-hidden="true"> · </span>}
+                    {n}
+                  </span>
+                ))}
+              </p>
+            )}
+          </hgroup>
           {choice && (
-            <div className={`onb-options ${cur.options.length <= 3 ? "few" : ""}`} role={multi ? "group" : "radiogroup"} aria-label={cur.question}>
+            <div className={`onb-options ${cur.options.length <= 3 ? "few" : ""}`} role={multi ? "group" : "radiogroup"} aria-labelledby={`q-${cur.id}`}>
               {cur.options.map((o, i) => {
                 const on = sel.includes(o.id);
                 return (
@@ -277,7 +291,7 @@ export function Onboarding({ go }: Partial<ScreenProps> = {}) {
           )}
           {!choice &&
             (cur.id === "custom_needs" ? (
-              <textarea className="onb-input" rows={5} autoFocus value={draft as string} onChange={(e) => setDraft(e.target.value)} placeholder="Décris librement ton besoin… (facultatif)" />
+              <textarea className="onb-input" rows={5} autoFocus aria-labelledby={`q-${cur.id}`} aria-describedby={text.notes.length ? `qs-${cur.id}` : undefined} value={draft as string} onChange={(e) => setDraft(e.target.value)} placeholder="Décris librement ton besoin… (facultatif)" />
             ) : (
               <div className="onb-field">
                 <span className="onb-prompt" aria-hidden="true">
@@ -286,7 +300,8 @@ export function Onboarding({ go }: Partial<ScreenProps> = {}) {
                 <input
                   className="onb-input"
                   autoFocus
-                  aria-label={cur.question}
+                  aria-labelledby={`q-${cur.id}`}
+                  aria-describedby={text.notes.length ? `qs-${cur.id}` : undefined}
                   inputMode={cur.kind === "number" ? "decimal" : undefined}
                   spellCheck={cur.kind === "text"}
                   value={draft as string}
