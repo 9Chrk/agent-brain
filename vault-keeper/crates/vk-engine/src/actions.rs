@@ -197,16 +197,40 @@ impl Engine {
         let paused = self.paused_providers()?;
         // Fournisseur / modèle / relecteur : route résolue, sinon sélection v0.1.
         let planned: Option<RoutePlan> = self.queue.get_json(&id, "route_plan")?;
-        let planned = planned.filter(|rp| {
-            let ok = profile.provider(&rp.provider).is_some_and(|p| p.enabled) && !paused.contains(&rp.provider);
-            if !ok {
+        // La route mémorisée date de l'étape Route : on revérifie l'état courant (politique,
+        // activation, pause, sensibilité) pour le rédacteur ET le relecteur.
+        let had_plan = planned.is_some();
+        let planned = planned.and_then(|mut rp| {
+            if !vk_llm::is_usable(&profile, &rp.provider, sens, &paused) {
                 self.hub.log(
                     "warn",
                     format!("route « {} » : {} indisponible, sélection par défaut", rp.route.clone().unwrap_or_default(), rp.provider),
                 );
+                return None;
             }
-            ok
+            if let Some(rv) = &rp.reviewer {
+                if !vk_llm::is_usable(&profile, &rv.provider, sens, &paused) {
+                    self.hub.log("warn", format!("relecteur {} indisponible : retiré de la route", rv.provider));
+                    rp.reviewer = None;
+                }
+            }
+            Some(rp)
         });
+        // Rédacteur devenu inutilisable : nouvelle résolution avec l'état courant
+        // (ne bascule jamais en silence vers le cloud pour un contenu secret).
+        let planned = match planned {
+            None if had_plan => {
+                let class: Option<vk_types::classify::Classification> = self.queue.get_json(&id, "classification")?;
+                match class {
+                    Some(c) => {
+                        let c = vk_types::classify::Classification { sensitivity: c.sensitivity.max(sens), ..c };
+                        Some(vk_llm::route::resolve(&profile, &c, &paused)?)
+                    }
+                    None => None,
+                }
+            }
+            other => other,
+        };
         let (provider_id, model, reviewer): (String, Option<String>, Option<Reviewer>) = match planned {
             Some(rp) => (rp.provider, rp.model, rp.reviewer),
             None => (vk_llm::select(&profile, LlmTask::Distill, sens, &paused)?, None, None),

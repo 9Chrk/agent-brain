@@ -133,7 +133,7 @@ impl Engine {
     }
 
     /// Passe à l'étape suivante ; `false` si le job est terminé.
-    fn advance(&self, job: &mut Job) -> bool {
+    pub(crate) fn advance(&self, job: &mut Job) -> bool {
         match job.stage.next() {
             Some(s) => {
                 job.stage = s;
@@ -213,7 +213,7 @@ impl Engine {
         Ok(by_watcher || by_vault)
     }
 
-    fn run_stage(&self, job: &mut Job, pipe: &PipelineCfg) -> VkResult<Flow> {
+    pub(crate) fn run_stage(&self, job: &mut Job, pipe: &PipelineCfg) -> VkResult<Flow> {
         let id = job.id.clone();
         match job.stage {
             Stage::Detect => {

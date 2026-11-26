@@ -37,6 +37,12 @@ pub(crate) fn usable_kind(profile: &Profile, id: &str, sensitivity: Sensitivity,
     Some(p.kind)
 }
 
+/// Version publique de [`usable_kind`] : le fournisseur est-il utilisable maintenant ?
+/// (politique, activation, pause, sensibilité). Sert à revérifier une route mémorisée.
+pub fn is_usable(profile: &Profile, id: &str, sensitivity: Sensitivity, paused: &BTreeSet<String>) -> bool {
+    usable_kind(profile, id, sensitivity, paused).is_some()
+}
+
 /// Choisit le fournisseur d'une tâche.
 ///
 /// 1. `llm.policy = off` → aucun.

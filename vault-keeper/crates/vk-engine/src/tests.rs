@@ -951,6 +951,33 @@ model_fast = "m"
 }
 
 #[test]
+fn stored_route_plan_is_rechecked_at_distill() {
+    // Job routé vers l'API, puis politique `local_only` AVANT Distill : l'API n'est pas appelée.
+    let env = env("auto", &route_short("court", "cloud", "create", ""));
+    let cloud = Mock::new("cloud", ProviderKind::Api, distill_reply("01-Cours"));
+    let local = Mock::new("local", ProviderKind::Local, distill_reply("01-Cours"));
+    env.e.set_provider_override("cloud", cloud.clone());
+    env.e.set_provider_override("local", local.clone());
+    let p = env.inbox.join("lo.md");
+    std::fs::write(&p, "texte court").unwrap();
+    let (mut j, _) = env.e.submit_file(&p, SourceKind::Drop, None).unwrap();
+    let pipe = env.e.pipeline(&j.pipeline).unwrap();
+    j.state = JobState::Running;
+    while j.stage != Stage::Distill {
+        assert!(matches!(env.e.run_stage(&mut j, &pipe), Ok(_)));
+        assert!(env.e.advance(&mut j));
+    }
+    let rp: vk_llm::route::RoutePlan = art(&env, &j.id, "route_plan").unwrap();
+    assert_eq!(rp.provider, "cloud");
+    let mut prof = env.e.profile();
+    prof.llm.policy = vk_config::LlmPolicy::LocalOnly;
+    env.e.set_profile(prof).unwrap();
+    env.e.run_stage(&mut j, &pipe).unwrap();
+    assert_eq!(cloud.calls(), 0, "route mémorisée revérifiée : l'API n'est plus autorisée");
+    assert_eq!(local.calls(), 1);
+}
+
+#[test]
 fn classifier_floor_includes_sensitivity_of_rule_folder() {
     // « facture » → dossier secret par règle : le classeur LLM configuré sur l'API
     // ne doit jamais être appelé (le plancher inclut la sensibilité du dossier de la règle).
