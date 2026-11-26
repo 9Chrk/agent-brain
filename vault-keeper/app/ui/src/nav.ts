@@ -2,6 +2,7 @@
 // Ajouter un écran : une entrée ici + le composant dans features/ (docs/extending/add-screen.md).
 import type { ComponentType } from "react";
 import { Dashboard } from "./features/dashboard/Dashboard";
+import { Search } from "./features/search/Search";
 import { Watchers } from "./features/watch/Watchers";
 import { Queue } from "./features/queue/Queue";
 import { Review } from "./features/review/Review";
@@ -44,7 +45,10 @@ export const SECTIONS: Section[] = [
   {
     id: "start",
     label: "",
-    pages: [{ id: "home", label: "Accueil", glyph: "◆", key: "0", blurb: "Dépose des fichiers, suis l'activité en direct.", C: Dashboard }],
+    pages: [
+      { id: "home", label: "Accueil", glyph: "◆", key: "0", blurb: "Dépose des fichiers, suis l'activité en direct.", C: Dashboard },
+      { id: "search", label: "Recherche", glyph: "⌕", key: "f", blurb: "Cherche dans tous tes coffres : titres, tags et contenu.", C: Search },
+    ],
   },
   {
     id: "ingest",

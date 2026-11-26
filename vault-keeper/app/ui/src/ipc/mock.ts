@@ -10,6 +10,7 @@ import type { Status } from "./generated/Status";
 import type { Stage } from "./generated/Stage";
 import type { ThermalMode } from "./generated/ThermalMode";
 import type { ThermalStatus } from "./generated/ThermalStatus";
+import { MOCK_NOTE_COUNT, mockSearch } from "./mockSearch";
 
 const now = () => new Date().toISOString();
 
@@ -197,6 +198,12 @@ export function mockBackend(): Backend {
     garden: async () => 4,
     routeTest: async (name): Promise<RouteDecision> =>
       /facture/i.test(name) ? { decision: "route", vault: "main", folder: "21-Administratif", note_type: null, rule: "facture" } : { decision: "needs_llm", vault: "main" },
+    searchNotes: async (query, vault, limit = 30) => {
+      await new Promise((r) => setTimeout(r, 120)); // latence simulée
+      return mockSearch(query, vault, limit);
+    },
+    openNote: async () => {},
+    reindexNotes: async () => MOCK_NOTE_COUNT,
     questionnaire: async () => questions,
     finishOnboarding: async () => null,
     onEvent: async (cb) => {

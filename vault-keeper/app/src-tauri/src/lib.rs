@@ -262,6 +262,22 @@ fn search_notes(s: State<'_, AppState>, query: String, vault: Option<String>, li
     s.engine.search(&query, vault.as_deref(), limit.unwrap_or(10).clamp(1, 100)).map_err(e)
 }
 
+/// Ouvre une note trouvée par la recherche (coffre + chemin relatif). Le moteur
+/// vérifie que la note existe dans la jail du coffre ; schéma `obsidian://` seul.
+#[tauri::command]
+fn open_note(app: AppHandle, s: State<'_, AppState>, vault: String, path: String) -> R<()> {
+    let url = s.engine.obsidian_url_for_note(&vault, &path).map_err(e)?;
+    if !url.starts_with("obsidian://open?") {
+        return Err("URL Obsidian invalide".into());
+    }
+    app.opener().open_url(url, None::<&str>).map_err(e)
+}
+
+#[tauri::command]
+fn reindex_notes(s: State<'_, AppState>, vault: Option<String>) -> R<usize> {
+    s.engine.reindex(vault.as_deref()).map_err(e)
+}
+
 #[tauri::command]
 fn route_test(s: State<'_, AppState>, name: String, content: String) -> R<vk_route::RouteDecision> {
     s.engine.route_test(&name, &content, None).map_err(e)
@@ -420,6 +436,8 @@ pub fn run() {
             lint,
             garden,
             search_notes,
+            open_note,
+            reindex_notes,
             route_test,
             questionnaire,
             finish_onboarding
