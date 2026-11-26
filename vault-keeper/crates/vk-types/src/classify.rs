@@ -181,10 +181,7 @@ impl ClassifyOutput {
 
     pub fn validate(&self) -> VkResult<()> {
         if !is_valid_lang(&self.lang) {
-            return Err(VkError::InvalidOutput(format!(
-                "langue invalide « {} » (2 lettres minuscules ou « und »)",
-                self.lang
-            )));
+            return Err(VkError::InvalidOutput(format!("langue invalide « {} » (2 lettres minuscules ou « und »)", self.lang)));
         }
         Ok(())
     }
@@ -244,9 +241,7 @@ mod tests {
 
     #[test]
     fn output_validation() {
-        let ok = |l: &str| {
-            ClassifyOutput { kind: DocKind::Autre, lang: l.into(), sensitivity: Sensitivity::Private }.validate().is_ok()
-        };
+        let ok = |l: &str| ClassifyOutput { kind: DocKind::Autre, lang: l.into(), sensitivity: Sensitivity::Private }.validate().is_ok();
         assert!(ok("fr") && ok("und"));
         assert!(!ok("FR") && !ok("fra") && !ok("") && !ok("f1"));
     }

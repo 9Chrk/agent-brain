@@ -7,7 +7,15 @@ use std::time::Duration;
 use vk_types::{LlmRequest, Sensitivity};
 
 fn req(s: Sensitivity) -> LlmRequest {
-    LlmRequest { task: LlmTask::Distill, system: "sys".into(), prompt: "doc".into(), max_output_tokens: 10, sensitivity: s, job_id: None, model: None }
+    LlmRequest {
+        task: LlmTask::Distill,
+        system: "sys".into(),
+        prompt: "doc".into(),
+        max_output_tokens: 10,
+        sensitivity: s,
+        job_id: None,
+        model: None,
+    }
 }
 
 #[cfg(unix)]

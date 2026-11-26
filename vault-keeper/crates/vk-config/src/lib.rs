@@ -331,7 +331,14 @@ fn d_true() -> bool {
 
 impl Default for LlmCfg {
     fn default() -> Self {
-        Self { policy: LlmPolicy::default(), routing: BTreeMap::new(), local_fallback: true, monthly_budget: None, classifier: ClassifierCfg::default(), routes: vec![] }
+        Self {
+            policy: LlmPolicy::default(),
+            routing: BTreeMap::new(),
+            local_fallback: true,
+            monthly_budget: None,
+            classifier: ClassifierCfg::default(),
+            routes: vec![],
+        }
     }
 }
 

@@ -17,3 +17,5 @@
 **Étendre** : `docs/extending/add-provider.md`.
 
 **Tests** : `cargo test -p vk-llm` (faux serveurs HTTP locaux : redirection non suivie, hôte non déclaré jamais contacté, annulation).
+
+**Routage (D2)** : `route.rs` (pur) — `resolve(profile, classification, paused) -> RoutePlan` (première route correspondante et utilisable, sinon `select(Distill)`), `select_classifier` (auto : local uniquement). Prédicat partagé `usable_kind`.
