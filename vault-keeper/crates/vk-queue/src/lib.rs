@@ -8,6 +8,8 @@
 // Exception de frontière : ce crate écrit la base interne.
 #![allow(clippy::disallowed_methods)]
 
+mod meta;
+
 use rusqlite::{params, Connection, OptionalExtension};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
