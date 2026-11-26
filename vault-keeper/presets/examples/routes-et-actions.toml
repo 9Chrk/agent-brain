@@ -1,0 +1,47 @@
+# Exemple (lot D) : routage par contenu et actions. À COPIER dans votre profil
+# (après les déclarations `[[providers]]` de « ollama » et « anthropic ») ; ce fichier
+# n'est pas fusionné automatiquement. Contrat : docs/architecture/LLM-ROUTING.md.
+#
+# Le contenu `secret` n'a pas besoin de route : seul un fournisseur local est utilisable,
+# quelle que soit la route (un relecteur non local est retiré).
+
+# Le classeur LLM (petit modèle local) affine nature / langue / sensibilité ; il peut
+# relever la sensibilité, jamais la baisser. Toute erreur ⇒ heuristique seule.
+[llm.classifier]
+mode = "auto"          # auto = LLM seulement si un fournisseur local actif existe
+max_input_chars = 4000
+
+# Premier match gagne.
+
+# Cours en français, moyens ou longs : découpe en notes atomiques + MOC par un modèle cloud,
+# relu par un modèle local (le relecteur renvoie une version corrigée au même schéma).
+[[llm.routes]]
+name = "cours-fr-long"
+when = { kind = ["cours"], lang = "fr", length = ["medium", "long"] }
+provider = "anthropic"
+model = "A-RENSEIGNER"            # identifiant de modèle de votre fournisseur
+action = "split"
+review = { provider = "ollama", mode = "review" }
+
+# Code : étiquetage et liens, en local (le texte d'origine est conservé tel quel).
+[[llm.routes]]
+name = "code-local"
+when = { has_code = true }
+provider = "ollama"
+action = "tag_link"
+
+# Documents administratifs : entrée du journal du jour, en local.
+# (le dossier « Journal » est utilisé s'il est déclaré dans le coffre, sinon <inbox>/Journal)
+[[llm.routes]]
+name = "admin-journal"
+when = { kind = ["admin"] }
+provider = "ollama"
+action = "journal"
+
+# Articles : deux modèles produisent indépendamment ; en cas de désaccord sur le dossier,
+# le job passe en revue humaine même avec la politique « auto ».
+[[llm.routes]]
+name = "article-vote"
+when = { kind = ["article"] }
+provider = "anthropic"
+review = { provider = "ollama", mode = "vote" }
