@@ -205,7 +205,8 @@ impl Engine {
         if self.queue.get_json::<CaptureOutput>(&id, "capture")?.is_some() {
             return Ok(Flow::Next); // reprise
         }
-        let ctx: CaptureJobCtx = self.queue.get_json(&id, "capture_ctx")?.ok_or_else(|| VkError::Other("contexte de capture manquant".into()))?;
+        let ctx: CaptureJobCtx =
+            self.queue.get_json(&id, "capture_ctx")?.ok_or_else(|| VkError::Other("contexte de capture manquant".into()))?;
         let profile = self.profile();
         let vault_id = job.vault.clone().unwrap_or_default();
         let vcfg = profile.vault(&vault_id).ok_or_else(|| VkError::Config("coffre inconnu".into()))?;
@@ -274,8 +275,10 @@ impl Engine {
     /// les autres deviennent des jobs dérivés démarrant à `Review`.
     pub(crate) fn stage_plan_capture(&self, job: &mut Job) -> VkResult<Flow> {
         let id = job.id.clone();
-        let out: CaptureOutput = self.queue.get_json(&id, "capture")?.ok_or_else(|| VkError::Other("sortie de capture manquante".into()))?;
-        let ctx: CaptureJobCtx = self.queue.get_json(&id, "capture_ctx")?.ok_or_else(|| VkError::Other("contexte de capture manquant".into()))?;
+        let out: CaptureOutput =
+            self.queue.get_json(&id, "capture")?.ok_or_else(|| VkError::Other("sortie de capture manquante".into()))?;
+        let ctx: CaptureJobCtx =
+            self.queue.get_json(&id, "capture_ctx")?.ok_or_else(|| VkError::Other("contexte de capture manquant".into()))?;
         let profile = self.profile();
         let cfg = &profile.capture;
         let memory = self.open_vault(job.vault.as_deref().unwrap_or_default())?;

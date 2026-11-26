@@ -12,8 +12,9 @@ use vk_engine::Engine;
 use vk_onboarding::{Answer, Answers, Questionnaire};
 use vk_types::*;
 
-mod search;
+mod capture;
 mod guard;
+mod search;
 
 #[derive(Parser)]
 #[command(name = "vk", version, about = "Vault Keeper — ingestion sûre vers des coffres Obsidian")]
@@ -61,6 +62,10 @@ enum Cmd {
     /// Garde-fou PreToolUse de Claude Code : JSON du hook sur stdin, code 2 = bloquer.
     /// Chemin rapide : n'ouvre ni profil ni base.
     Guard,
+    /// Capture d'une session d'agent (hooks Stop / PreCompact / SessionEnd) : faits durables + récap.
+    Capture(capture::CaptureArgs),
+    /// Contexte mémoire du projet courant (hook SessionStart, lecture seule).
+    Context(capture::ContextArgs),
     /// Watchers + worker en continu (service launchd / systemd).
     Daemon,
     /// Régulation thermique : état courant (JSON) ou changement de profil (`--mode`).
@@ -339,6 +344,12 @@ fn print_job(j: &Job) {
 fn main() -> Result<()> {
     let cli = Cli::parse();
     let json = cli.json;
+    // Hooks : jamais d'échec bruyant (code 0).
+    match &cli.cmd {
+        Cmd::Capture(a) if a.hook => std::process::exit(capture::run_capture_hook(json, a)),
+        Cmd::Context(a) if a.hook => std::process::exit(capture::run_context_hook(a)),
+        _ => {}
+    }
     if matches!(cli.cmd, Cmd::Guard) {
         std::process::exit(guard::run());
     }
@@ -392,6 +403,8 @@ fn main() -> Result<()> {
             let n = e.run_until_idle(max)?;
             println!("{n} job(s) traité(s)");
         }
+        Cmd::Capture(a) => capture::cmd_capture(&e, json, &a)?,
+        Cmd::Context(a) => capture::run_context(&a, Some(&e))?,
         Cmd::Guard => unreachable!("traité avant l'ouverture du moteur"),
         Cmd::Daemon => {
             let rx = e.subscribe();
