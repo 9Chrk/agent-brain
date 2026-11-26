@@ -10,6 +10,7 @@
 
 pub mod capture;
 pub mod converters;
+pub mod courses;
 pub mod redact;
 
 use sha2::{Digest, Sha256};
