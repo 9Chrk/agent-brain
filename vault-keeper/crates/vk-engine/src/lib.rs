@@ -544,22 +544,25 @@ impl Engine {
     // ------------------------------------------------------------ jardinage
 
     pub fn lint(&self, vault: &str) -> VkResult<vk_garden::LintReport> {
-        vk_garden::lint(&self.open_vault(vault)?)
+        vk_garden::lint_with(&self.open_vault(vault)?, &self.profile())
     }
 
     /// Jardinage manuel : liens automatiques + couleurs du graphe.
     pub fn garden(&self, vault: &str) -> VkResult<usize> {
         let v = self.open_vault(vault)?;
         let mut n = 0;
-        if let Some(plan) = vk_garden::autolink_plan(&v, None, 5)? {
-            let r = v.apply(&plan, &today())?;
-            self.queue.record_undo(&plan.job_id, vault, &r.undo)?;
-            n += r.written.len();
-        }
         let profile = self.profile();
+        // `gardened = false` (ex. coffre de cours synchronisé) : pas de liens automatiques.
+        if profile.vault(vault).map(|c| c.gardened).unwrap_or(true) {
+            if let Some(plan) = vk_garden::autolink_plan(&v, None, 5)? {
+                let r = v.apply(&plan, &today())?;
+                self.queue.record_undo(&plan.job_id, vault, &r.undo)?;
+                n += r.written.len();
+            }
+        }
         if let Some(cfg) = profile.vault(vault) {
             let existing = v.read(".obsidian/graph.json").ok().flatten();
-            let merged = vk_garden::graph_json(existing.as_deref(), cfg);
+            let merged = vk_garden::graph_json_with(existing.as_deref(), cfg, &profile.graph, Some(v.root()));
             if let Some(u) = v.write_graph_config(&merged)? {
                 self.queue.record_undo(&format!("garden-graph-{}", today()), vault, &[u])?;
                 n += 1;
