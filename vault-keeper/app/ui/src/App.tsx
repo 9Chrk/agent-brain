@@ -117,15 +117,18 @@ export function App() {
               {page.label}
             </b>
           </nav>
-          <div className="top-stats" aria-live="polite">
-            <span title="Jobs en attente et estimation">{status ? `${status.pending_jobs} en attente ≈ ${fmtTokens(status.pending_tokens)} tok` : "…"}</span>
+          <div className="top-dock" role="toolbar" aria-label="Outils">
+            <div className="top-stats" aria-live="polite">
+              <span title="Jobs en attente et estimation">{status ? `${status.pending_jobs} en attente ≈ ${fmtTokens(status.pending_tokens)} tok` : "…"}</span>
+            </div>
+            <span className="dock-sep" aria-hidden="true" />
+            <button className="btn btn-ghost search-btn" onClick={() => setPalette(true)} title="Palette de commandes">
+              Rechercher <span className="kbd">⌘K</span>
+            </button>
+            <button className={`btn ${globalPaused ? "btn-warn" : ""}`} onClick={() => b?.setPause({ scope: "global" }, !globalPaused)} title="⌘/Ctrl+Shift+P">
+              {globalPaused ? "▶ Reprendre" : "❚❚ Pause"}
+            </button>
           </div>
-          <button className="btn btn-ghost search-btn" onClick={() => setPalette(true)} title="Palette de commandes">
-            Rechercher <span className="kbd">⌘K</span>
-          </button>
-          <button className={`btn ${globalPaused ? "btn-warn" : ""}`} onClick={() => b?.setPause({ scope: "global" }, !globalPaused)} title="⌘/Ctrl+Shift+P">
-            {globalPaused ? "▶ Reprendre" : "❚❚ Pause"}
-          </button>
         </header>
 
         <nav className="sidebar" aria-label="Écrans">

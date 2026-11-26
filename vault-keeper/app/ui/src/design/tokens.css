@@ -1,5 +1,5 @@
-/* DA « Obsidienne sobre » (lot B2, inspirée de Codex) : gris neutres, surfaces calmes,
-   bordures fines, typo compacte. Le violet est un SIGNAL rare (action principale, focus,
+/* DA « Obsidienne sobre » (lot B2 — Codex / Synara / maquette « Obsidian Cortex ») : gris neutres, surfaces calmes,
+   verre sombre à filet fin, titres sans-serif + sous-titres mono, pilules, typo compacte. Le violet est un SIGNAL rare (action principale, focus,
    activité en cours, badge à traiter) — jamais une décoration.
    Contrastes AA vérifiés (texte ≥ 4,5:1 sur --bg, --bg-side et --bg-hi) : voir les commentaires.
    Polices système uniquement (aucun téléchargement). */
@@ -16,14 +16,15 @@
   --hover: #18181b0a; /* survol neutre */
   --active: #18181b10; /* élément sélectionné */
   --fg: #18181b; /* 17:1 */
-  --fg-muted: #5c5c66; /* 6,6:1 sur --bg, 6,1:1 sur --bg-side */
+  --fg-muted: #5c5c66; /* 6,4:1 sur --bg, 6,0:1 sur --bg-side */
   --fg-faint: #9c9ca4; /* décoratif uniquement */
-  --border: #e8e8eb;
-  --border-strong: #d6d6db;
-  --accent: #6d4aff; /* 5,6:1 sur blanc */
+  --border: #18181b12;
+  --border-strong: #18181b24;
+  --accent: #6d4aff; /* 5,2:1 sur blanc */
   --accent-2: #8b6cff;
   --accent-fg: #ffffff;
-  --accent-soft: #6d4aff12;
+  --accent-soft: #6d4aff14;
+  --accent-line: #6d4aff66;
   --ok: #12784a;
   --warn: #8a5a00;
   --danger: #b4232f;
@@ -35,8 +36,9 @@
   --scrim: #18181b40;
 
   --radius-sm: 6px;
-  --radius: 10px;
-  --radius-lg: 14px;
+  --radius: 12px;
+  --radius-lg: 16px;
+  --radius-pill: 999px;
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
@@ -45,7 +47,7 @@
   --space-8: 32px;
 
   --side-w: 232px;
-  --side-w-collapsed: 56px;
+  --side-w-collapsed: 52px;
 
   --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
   --ease-spring: cubic-bezier(0.34, 1.4, 0.5, 1);
@@ -57,59 +59,61 @@
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg: #111112;
-    --bg-side: #0c0c0d;
-    --bg-raised: #18181aeb;
-    --bg-sunken: #0d0d0e;
-    --bg-hi: #1e1e21;
-    --hover: #ffffff0a;
-    --active: #ffffff12;
-    --fg: #ededef; /* 16:1 */
-    --fg-muted: #a1a1aa; /* 7,4:1 sur --bg, 6,9:1 sur --bg-hi */
-    --fg-faint: #63636b;
-    --border: #ffffff12;
-    --border-strong: #ffffff1f;
-    --accent: #a78bfa; /* 7,3:1 sur --bg */
-    --accent-2: #c4b5fd;
-    --accent-fg: #111112;
-    --accent-soft: #a78bfa1a;
+    --bg: #08090c;
+    --bg-side: #0a0b0f;
+    --bg-raised: #0e1016b8; /* verre sombre (panneaux) */
+    --bg-sunken: #06070a;
+    --bg-hi: #13151c;
+    --hover: #ffffff0f;
+    --active: #ffffff1a;
+    --fg: #f2f4f8; /* 18:1 */
+    --fg-muted: #9a9ca3; /* ≈ texte secondaire de la maquette, 7,3:1 sur --bg, 6,7:1 sur --bg-hi */
+    --fg-faint: #5b5d64; /* décoratif / tertiaire */
+    --border: #ffffff14; /* filet */
+    --border-strong: #ffffff24;
+    --accent: #8b7cff; /* 6,1:1 sur --bg */
+    --accent-2: #a598ff;
+    --accent-fg: #08090c;
+    --accent-soft: #8b7cff24;
+    --accent-line: #8b7cff6b;
     --ok: #5ee6a8;
     --warn: #f5c26b;
     --danger: #ff8a98;
-    --glyph: #ffffff14;
-    --glyph-hot: #c4b5fd59;
+    --glyph: #ffffff12;
+    --glyph-hot: #a598ff4d;
     --facet: none;
-    --shadow: 0 1px 2px #00000040;
-    --shadow-pop: 0 24px 64px -20px #000000d0;
+    --shadow: 0 18px 46px -24px #000000b0, inset 0 1px 0 #ffffff0a;
+    --shadow-pop: 0 24px 64px -12px #000000c0, inset 0 1px 0 #ffffff14;
     --scrim: #000000a0;
   }
 }
 
 :root[data-theme="dark"] {
-  --bg: #111112;
-  --bg-side: #0c0c0d;
-  --bg-raised: #18181aeb;
-  --bg-sunken: #0d0d0e;
-  --bg-hi: #1e1e21;
-  --hover: #ffffff0a;
-  --active: #ffffff12;
-  --fg: #ededef;
-  --fg-muted: #a1a1aa;
-  --fg-faint: #63636b;
-  --border: #ffffff12;
-  --border-strong: #ffffff1f;
-  --accent: #a78bfa;
-  --accent-2: #c4b5fd;
-  --accent-fg: #111112;
-  --accent-soft: #a78bfa1a;
+  --bg: #08090c;
+  --bg-side: #0a0b0f;
+  --bg-raised: #0e1016b8; /* verre sombre (panneaux) */
+  --bg-sunken: #06070a;
+  --bg-hi: #13151c;
+  --hover: #ffffff0f;
+  --active: #ffffff1a;
+  --fg: #f2f4f8; /* 18:1 */
+  --fg-muted: #9a9ca3; /* ≈ texte secondaire de la maquette, 7,3:1 sur --bg, 6,7:1 sur --bg-hi */
+  --fg-faint: #5b5d64; /* décoratif / tertiaire */
+  --border: #ffffff14; /* filet */
+  --border-strong: #ffffff24;
+  --accent: #8b7cff; /* 6,1:1 sur --bg */
+  --accent-2: #a598ff;
+  --accent-fg: #08090c;
+  --accent-soft: #8b7cff24;
+  --accent-line: #8b7cff6b;
   --ok: #5ee6a8;
   --warn: #f5c26b;
   --danger: #ff8a98;
-  --glyph: #ffffff14;
-  --glyph-hot: #c4b5fd59;
+  --glyph: #ffffff12;
+  --glyph-hot: #a598ff4d;
   --facet: none;
-  --shadow: 0 1px 2px #00000040;
-  --shadow-pop: 0 24px 64px -20px #000000d0;
+  --shadow: 0 18px 46px -24px #000000b0, inset 0 1px 0 #ffffff0a;
+  --shadow-pop: 0 24px 64px -12px #000000c0, inset 0 1px 0 #ffffff14;
   --scrim: #000000a0;
 }
 
