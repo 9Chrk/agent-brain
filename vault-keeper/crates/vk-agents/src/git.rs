@@ -1,13 +1,24 @@
-//! Snapshot `git` local d'un coffre avant un lot d'écritures (option
-//! `git_snapshot = true`). **Jamais** de `push`, `fetch`, `remote` : aucun réseau.
+//! `git` d'un coffre en sous-process sandboxé.
+//!
+//! * [`snapshot`] : commit local avant un lot d'écritures (`git_snapshot = true`) ;
+//! * [`backup`] : sauvegarde locale périodique (`git_backup = true`), ne crée jamais de dépôt ;
+//! * [`sync_remote`] : `pull --rebase` puis `push` vers `origin` (`git_push = true`).
+//!
+//! `snapshot` et `backup` n'ont **aucun accès réseau** (le helper `git` refuse
+//! `push` / `fetch` / `pull` / `clone` / `remote` / `submodule`). `sync_remote` est la
+//! **seule** exception opt-in : un sous-process sandboxé qui joint le dépôt git de
+//! l'utilisateur lui-même (ADR 0007). Jamais de `--force`.
 
-use crate::{run_sandboxed, which, RunSpec};
+use crate::{run_sandboxed, run_sandboxed_with, which, RunOutput, RunSpec};
 use std::path::Path;
 use std::time::Duration;
 use vk_types::provider::CancelToken;
 use vk_types::{VkError, VkResult};
 
-fn git(root: &Path, args: &[&str]) -> VkResult<crate::RunOutput> {
+const IDENT: [&str; 6] =
+    ["-c", "user.name=Vault Keeper", "-c", "user.email=vault-keeper@localhost", "-c", "commit.gpgsign=false"];
+
+fn git(root: &Path, args: &[&str]) -> VkResult<RunOutput> {
     let bin = which("git").ok_or_else(|| VkError::Other("git introuvable".into()))?;
     // Défense : sous-commandes réseau interdites.
     if args.iter().any(|a| matches!(*a, "push" | "fetch" | "pull" | "clone" | "remote" | "submodule")) {
@@ -26,6 +37,41 @@ fn git(root: &Path, args: &[&str]) -> VkResult<crate::RunOutput> {
     )
 }
 
+/// Helper **réseau**, privé à [`sync_remote`] : liste blanche stricte de sous-commandes,
+/// jamais `--force`, aucune invite interactive.
+fn git_net(root: &Path, args: &[&str]) -> VkResult<RunOutput> {
+    let bin = which("git").ok_or_else(|| VkError::Other("git introuvable".into()))?;
+    let sub = args.iter().find(|a| !a.starts_with('-') && !a.contains('=')).copied().unwrap_or("");
+    if !matches!(sub, "remote" | "pull" | "push" | "rebase" | "rev-parse") {
+        return Err(VkError::Egress(format!("sous-commande git « {sub} » non autorisée")));
+    }
+    if args.iter().any(|a| *a == "-f" || a.starts_with("--force") || a.starts_with('+')) {
+        return Err(VkError::Egress("git push --force interdit".into()));
+    }
+    run_sandboxed_with(
+        RunSpec {
+            program: &bin,
+            args: args.iter().map(|s| s.to_string()).collect(),
+            stdin: None,
+            extra_env: &["SSH_AUTH_SOCK", "HOME"],
+            timeout: Duration::from_secs(180),
+            cwd: Some(root),
+        },
+        &[("GIT_TERMINAL_PROMPT", "0"), ("GIT_SSH_COMMAND", "ssh -o BatchMode=yes")],
+        &CancelToken::new(),
+    )
+}
+
+fn commit(root: &Path, message: &str) -> VkResult<()> {
+    let mut args: Vec<&str> = IDENT.to_vec();
+    args.extend(["commit", "-q", "-m", message]);
+    let out = git(root, &args)?;
+    if out.status != Some(0) {
+        return Err(VkError::Other(format!("git commit : {}", out.stderr.chars().take(200).collect::<String>())));
+    }
+    Ok(())
+}
+
 /// Initialise si besoin puis commit tout l'état courant. Renvoie `true` si un commit a été créé.
 pub fn snapshot(root: &Path, message: &str) -> VkResult<bool> {
     if !root.join(".git").exists() {
@@ -36,23 +82,86 @@ pub fn snapshot(root: &Path, message: &str) -> VkResult<bool> {
     if st.stdout.trim().is_empty() {
         return Ok(false);
     }
-    let out = git(
-        root,
-        &[
-            "-c",
-            "user.name=Vault Keeper",
-            "-c",
-            "user.email=vault-keeper@localhost",
-            "-c",
-            "commit.gpgsign=false",
-            "commit",
-            "-q",
-            "-m",
-            message,
-        ],
-    )?;
-    if out.status != Some(0) {
-        return Err(VkError::Other(format!("git commit : {}", out.stderr.chars().take(200).collect::<String>())));
-    }
+    commit(root, message)?;
     Ok(true)
+}
+
+/// Résultat d'une sauvegarde locale.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BackupReport {
+    /// Un commit a été créé.
+    pub committed: bool,
+    /// Nombre de fichiers du commit (0 si rien à sauvegarder).
+    pub files: usize,
+    /// Le coffre n'est pas un dépôt git : ignoré (on ne crée jamais de dépôt ici).
+    pub skipped_no_repo: bool,
+}
+
+/// Sauvegarde locale : `add -A` puis commit **seulement s'il y a des changements indexés**.
+/// Le message final est `"<message> (<N> fichiers)"`. Ne fait jamais `git init` : un coffre
+/// sans `.git` est ignoré. Aucun réseau.
+pub fn backup(root: &Path, message: &str) -> VkResult<BackupReport> {
+    if !root.join(".git").exists() {
+        return Ok(BackupReport { committed: false, files: 0, skipped_no_repo: true });
+    }
+    git(root, &["add", "-A"])?;
+    let staged = git(root, &["diff", "--cached", "--name-only"])?;
+    let files = staged.stdout.lines().filter(|l| !l.trim().is_empty()).count();
+    if files == 0 {
+        return Ok(BackupReport { committed: false, files: 0, skipped_no_repo: false });
+    }
+    commit(root, &format!("{message} ({files} fichiers)"))?;
+    Ok(BackupReport { committed: true, files, skipped_no_repo: false })
+}
+
+/// Résultat d'une synchronisation avec `origin`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SyncReport {
+    pub branch: String,
+    /// `pull --rebase` a réussi (ou la branche n'existe pas encore côté `origin`).
+    pub pulled: bool,
+    pub pushed: bool,
+    /// Pas de remote `origin` : rien fait.
+    pub skipped_no_origin: bool,
+}
+
+/// **Seul accès réseau hors `vk-llm`**, opt-in (`git_push = true`, ADR 0007) :
+/// `pull --rebase --autostash origin <branche>` puis `push origin <branche>`, vers le dépôt
+/// git de l'utilisateur. Jamais `--force` ; en cas d'échec du pull, le rebase est abandonné
+/// (`rebase --abort`) et le push n'a pas lieu. Sans `origin`, ne fait rien.
+pub fn sync_remote(root: &Path) -> VkResult<SyncReport> {
+    let none = |branch: String| SyncReport { branch, pulled: false, pushed: false, skipped_no_origin: true };
+    if !root.join(".git").exists() {
+        return Ok(none(String::new()));
+    }
+    let origin = git_net(root, &["remote", "get-url", "origin"])?;
+    if origin.status != Some(0) {
+        return Ok(none(String::new()));
+    }
+    let br = git_net(root, &["rev-parse", "--abbrev-ref", "HEAD"])?;
+    let branch = br.stdout.trim().to_string();
+    if br.status != Some(0) || branch.is_empty() || branch == "HEAD" {
+        return Err(VkError::Other("git : pas de branche courante (HEAD détachée ?) — synchronisation annulée".into()));
+    }
+    let mut pull: Vec<&str> = IDENT.to_vec();
+    pull.extend(["pull", "-q", "--rebase", "--autostash", "origin", &branch]);
+    let pulled = git_net(root, &pull)?;
+    let mut did_pull = true;
+    if pulled.status != Some(0) {
+        // Branche encore absente côté origin (premier push) : rien à rapatrier.
+        if pulled.stderr.contains("couldn't find remote ref") {
+            did_pull = false;
+        } else {
+            let _ = git_net(root, &["rebase", "--abort"]);
+            return Err(VkError::Other(format!(
+                "git pull --rebase (conflit ?) — push annulé : {}",
+                pulled.stderr.chars().take(200).collect::<String>()
+            )));
+        }
+    }
+    let pushed = git_net(root, &["push", "-q", "origin", &branch])?;
+    if pushed.status != Some(0) {
+        return Err(VkError::Other(format!("git push : {}", pushed.stderr.chars().take(200).collect::<String>())));
+    }
+    Ok(SyncReport { branch, pulled: did_pull, pushed: true, skipped_no_origin: false })
 }

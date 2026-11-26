@@ -12,6 +12,8 @@ use vk_engine::Engine;
 use vk_onboarding::{Answer, Answers, Questionnaire};
 use vk_types::*;
 
+mod guard;
+
 #[derive(Parser)]
 #[command(name = "vk", version, about = "Vault Keeper — ingestion sûre vers des coffres Obsidian")]
 struct Cli {
@@ -55,6 +57,9 @@ enum Cmd {
         #[arg(long, default_value_t = 1000)]
         max: usize,
     },
+    /// Garde-fou PreToolUse de Claude Code : JSON du hook sur stdin, code 2 = bloquer.
+    /// Chemin rapide : n'ouvre ni profil ni base.
+    Guard,
     /// Watchers + worker en continu (service launchd / systemd).
     Daemon,
     /// Lister les jobs.
@@ -302,6 +307,9 @@ fn print_job(j: &Job) {
 fn main() -> Result<()> {
     let cli = Cli::parse();
     let json = cli.json;
+    if matches!(cli.cmd, Cmd::Guard) {
+        std::process::exit(guard::run());
+    }
     if std::env::var("VK_CHILD").is_ok() && matches!(cli.cmd, Cmd::Text { .. } | Cmd::Add { .. }) {
         // Appel depuis un agent lancé par Vault Keeper lui-même : pas de boucle.
         return Ok(());
@@ -352,6 +360,7 @@ fn main() -> Result<()> {
             let n = e.run_until_idle(max)?;
             println!("{n} job(s) traité(s)");
         }
+        Cmd::Guard => unreachable!("traité avant l'ouverture du moteur"),
         Cmd::Daemon => {
             let rx = e.subscribe();
             let _h = e.spawn_daemon()?;

@@ -27,6 +27,7 @@ vk-agents.workspace = true
 vk-route.workspace = true
 serde.workspace = true
 toml.workspace = true
+regex.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
