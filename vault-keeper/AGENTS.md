@@ -68,6 +68,7 @@ le pipeline de bout en bout avec un LLM simulé, et la CLI expose toutes les act
 | `vk-agents` | agents CLI, OCR/whisper, snapshot git | **seuls** sous-process |
 | `vk-plan` | construction des `WritePlan` | pur (lit le coffre) |
 | `vk-vault` | jail, écriture atomique, undo | **seule** écriture de coffre |
+| `vk-system` | sondes thermique / CPU / batterie + gouverneur de régime pur | lecture seule (OS) |
 | `vk-garden` | lint, liens auto, couleurs du graphe | lecture seule |
 | `vk-onboarding` | moteur QCM, `CUSTOM_NEEDS.md` | écrit `CUSTOM_NEEDS.md` |
 | `vk-plugins` | hôte WASM (wasmi) sans import | sandbox |

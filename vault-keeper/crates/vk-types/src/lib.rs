@@ -13,6 +13,7 @@ pub mod detect;
 pub mod distill;
 pub mod provider;
 pub use detect::{DetectedAgent, LlmDetection, OllamaProbe};
+pub mod system;
 pub use distill::{DistillLink, DistillOutput};
 
 /// Identifiant de job (hex, 16 caractères).
@@ -524,6 +525,9 @@ pub enum Event {
     Log {
         level: String,
         message: String,
+    },
+    SystemChanged {
+        status: system::ThermalStatus,
     },
 }
 

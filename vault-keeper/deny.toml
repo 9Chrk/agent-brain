@@ -45,6 +45,10 @@ deny = [
   # Surveillance FS : uniquement vk-watch.
   { crate = "notify", wrappers = ["vk-watch", "notify-debouncer-mini"] },
   { crate = "notify-debouncer-mini", wrappers = ["vk-watch"] },
+  # Sondes système (thermique, CPU, batterie) : uniquement vk-system, en lecture seule.
+  { crate = "sysinfo", wrappers = ["vk-system"] },
+  { crate = "objc2-foundation", wrappers = ["vk-system"] },
+  { crate = "starship-battery", wrappers = ["vk-system"] },
   # Télémétrie : jamais.
   { crate = "sentry" },
   { crate = "opentelemetry" },
