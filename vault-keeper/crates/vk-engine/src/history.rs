@@ -44,7 +44,7 @@ fn kind_of(u: &UndoEntry) -> FileChangeKind {
 
 impl Engine {
     /// Nom du dossier du coffre tel qu'Obsidian le connaît (nom du répertoire racine).
-    fn vault_folder_name(&self, vault: &str) -> Option<String> {
+    pub(crate) fn vault_folder_name(&self, vault: &str) -> Option<String> {
         let p = self.profile();
         let root = p.vault(vault)?.root();
         root.file_name().map(|n| n.to_string_lossy().into_owned())

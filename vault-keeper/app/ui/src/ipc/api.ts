@@ -32,6 +32,16 @@ export interface LintReport {
   outside_allowed: string[];
 }
 
+/** Résultat de recherche plein texte (miroir de `vk_queue::SearchHit`).
+ *  `snippet` : extrait brut, termes trouvés entre `>>> ` et ` <<<`. */
+export interface SearchHit {
+  vault: string;
+  path: string;
+  title: string;
+  snippet: string;
+  score: number;
+}
+
 /** Décision de routage (miroir de `vk_route::RouteDecision`). */
 export type RouteDecision =
   | { decision: "route"; vault: string; folder: string; note_type: string | null; rule: string }
@@ -172,6 +182,12 @@ export interface Backend {
   lint(vault: string): Promise<LintReport>;
   garden(vault: string): Promise<number>;
   routeTest(name: string, content: string): Promise<RouteDecision>;
+  /** Recherche plein texte dans les coffres (index construit à la demande). */
+  searchNotes(query: string, vault?: string, limit?: number): Promise<SearchHit[]>;
+  /** Ouvre une note trouvée par la recherche (le moteur vérifie qu'elle existe dans le coffre). */
+  openNote(vault: string, path: string): Promise<void>;
+  /** Réindexe un coffre (ou tous) ; renvoie le nombre de notes mises à jour. */
+  reindexNotes(vault?: string): Promise<number>;
   questionnaire(): Promise<Question[]>;
   finishOnboarding(answers: Record<string, Answer>): Promise<string | null>;
   onEvent(cb: (e: Event) => void): Promise<() => void>;
@@ -218,6 +234,9 @@ function tauriBackend(invoke: Invoke, listen: (cb: (e: Event) => void) => Promis
     lint: (vault) => invoke("lint", { vault }),
     garden: (vault) => invoke("garden", { vault }),
     routeTest: (name, content) => invoke("route_test", { name, content }),
+    searchNotes: (query, vault, limit) => invoke("search_notes", { query, vault: vault ?? null, limit: limit ?? 30 }),
+    openNote: (vault, path) => invoke("open_note", { vault, path }),
+    reindexNotes: (vault) => invoke("reindex_notes", { vault: vault ?? null }),
     questionnaire: () => invoke("questionnaire"),
     finishOnboarding: (answers) => invoke("finish_onboarding", { answers }),
     onEvent: listen,
