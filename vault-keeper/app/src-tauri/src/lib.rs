@@ -68,8 +68,8 @@ fn submit_paths(s: State<'_, AppState>, paths: Vec<String>, vault: Option<String
 }
 
 #[tauri::command]
-fn submit_text(s: State<'_, AppState>, title: String, text: String) -> R<Job> {
-    s.engine.submit_text(&title, &text, None, None).map(|(j, _)| j).map_err(e)
+fn submit_text(s: State<'_, AppState>, title: String, text: String, vault: Option<String>) -> R<Job> {
+    s.engine.submit_text(&title, &text, vault.as_deref(), None).map(|(j, _)| j).map_err(e)
 }
 
 #[tauri::command]
@@ -215,6 +215,56 @@ fn profile_json(s: State<'_, AppState>) -> R<Profile> {
 fn save_profile_json(s: State<'_, AppState>, profile: Profile) -> R<()> {
     s.engine.set_profile(profile).map_err(e)?;
     restart_daemon(&s)
+}
+
+// ------------------------------------------------------------ coffres (multi-coffres)
+
+/// Un dossier est-il un coffre, ou en contient-il plusieurs ? (lecture seule)
+#[tauri::command]
+fn detect_vaults(s: State<'_, AppState>, path: String) -> vk_config::VaultDetection {
+    vk_config::vaults::detect_vaults(&s.engine.profile(), &path)
+}
+
+#[tauri::command]
+fn vaults_health(s: State<'_, AppState>) -> Vec<vk_config::VaultHealth> {
+    s.engine.profile().vaults_health()
+}
+
+#[derive(serde::Deserialize)]
+struct NewVault {
+    id: String,
+    path: String,
+    #[serde(default)]
+    folders: Vec<String>,
+}
+
+/// Ajoute des coffres existants (profil seul : aucun fichier touché).
+#[tauri::command]
+fn add_vaults(s: State<'_, AppState>, vaults: Vec<NewVault>) -> R<Profile> {
+    let mut p = s.engine.profile();
+    for v in vaults.into_iter().take(50) {
+        p.add_vault(vk_config::VaultCfg::new_existing(&v.id, &v.path, &v.folders)).map_err(e)?;
+    }
+    s.engine.set_profile(p).map_err(e)?;
+    restart_daemon(&s)?;
+    Ok(s.engine.profile())
+}
+
+#[tauri::command]
+fn rename_vault(s: State<'_, AppState>, old: String, new: String) -> R<Profile> {
+    s.engine.rename_vault(&old, &new).map_err(e)?;
+    restart_daemon(&s)?;
+    Ok(s.engine.profile())
+}
+
+/// Retire un coffre du profil (refusé tant qu'une source y mène ; aucun fichier touché).
+#[tauri::command]
+fn remove_vault(s: State<'_, AppState>, id: String) -> R<Profile> {
+    let mut p = s.engine.profile();
+    p.remove_vault(&id).map_err(e)?;
+    s.engine.set_profile(p).map_err(e)?;
+    restart_daemon(&s)?;
+    Ok(s.engine.profile())
 }
 
 /// Écriture seule : la clé va au trousseau ; aucune commande ne la relit.
@@ -428,6 +478,11 @@ pub fn run() {
             save_profile,
             profile_json,
             save_profile_json,
+            detect_vaults,
+            vaults_health,
+            add_vaults,
+            rename_vault,
+            remove_vault,
             set_secret,
             delete_secret,
             test_provider,

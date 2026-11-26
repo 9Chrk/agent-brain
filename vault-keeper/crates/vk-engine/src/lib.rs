@@ -260,8 +260,33 @@ impl Engine {
         Vault::open(&v.id, &root, v.allowed_folders(), &v.inbox_dir, &v.archive_dir, &self.lock_dir)
     }
 
+    /// Coffre par défaut : `default_vault` du profil, sinon le premier coffre.
     pub fn default_vault(&self) -> Option<String> {
-        self.profile().vaults.first().map(|v| v.id.clone())
+        self.profile().default_vault_id().map(String::from)
+    }
+
+    /// Profil effectif pour le coffre d'un job : surcharges du coffre (`llm_policy`,
+    /// `llm_routing`, `note_types`) appliquées par-dessus les réglages globaux.
+    pub fn profile_for(&self, job: &Job) -> Profile {
+        let p = self.profile();
+        match job.vault.as_deref() {
+            Some(v) => p.for_vault(v),
+            None => p,
+        }
+    }
+
+    /// Renomme un coffre partout : profil (sources, règles, capture) **et** base interne
+    /// (jobs, journal d'annulation, index de recherche) pour que l'historique reste annulable.
+    pub fn rename_vault(&self, old: &str, new: &str) -> VkResult<()> {
+        let mut p = self.profile();
+        p.rename_vault(old, new)?;
+        self.queue.rename_vault(old, new)?;
+        if let Err(e) = self.set_profile(p) {
+            // Profil refusé : on remet la base dans l'état d'origine.
+            let _ = self.queue.rename_vault(new, old);
+            return Err(e);
+        }
+        Ok(())
     }
 
     // ------------------------------------------------------------ soumission
@@ -737,7 +762,7 @@ impl Engine {
     // ------------------------------------------------------------ jardinage
 
     pub fn lint(&self, vault: &str) -> VkResult<vk_garden::LintReport> {
-        vk_garden::lint_with(&self.open_vault(vault)?, &self.profile())
+        vk_garden::lint_with(&self.open_vault(vault)?, &self.profile().for_vault(vault))
     }
 
     /// Jardinage manuel : liens automatiques + couleurs du graphe.

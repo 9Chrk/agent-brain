@@ -1080,6 +1080,33 @@ fn cloud_reviewer_never_sees_secret_folders_or_notes() {
     }
 }
 
+#[test]
+fn renommer_un_coffre_garde_jobs_sources_et_regles() {
+    let env = env("review", "");
+    let j = drop_file(&env, "cours.md", "# Cours\ncontenu");
+    assert_eq!(j.vault.as_deref(), Some("main"));
+    env.e.rename_vault("main", "etude").unwrap();
+    let p = env.e.profile();
+    assert_eq!(p.watchers[0].vault, "etude");
+    assert_eq!(p.routing.rules[0].vault.as_deref(), Some("etude"));
+    assert_eq!(env.e.default_vault().as_deref(), Some("etude"));
+    assert_eq!(job(&env, &j.id).vault.as_deref(), Some("etude"), "la base suit : l'historique reste annulable");
+    // Profil sauvegardé sur disque.
+    assert!(Profile::load(&env.e.paths.profile()).unwrap().vault("etude").is_some());
+}
+
+#[test]
+fn surcharge_llm_du_coffre_appliquee_au_job() {
+    let env = env("review", "");
+    let mut p = env.e.profile();
+    p.vaults[0].llm_policy = Some(vk_config::LlmPolicy::LocalOnly);
+    env.e.set_profile(p).unwrap();
+    let j = drop_file(&env, "note.md", "# Note\ntexte");
+    let eff = env.e.profile_for(&j);
+    assert_eq!(eff.llm.policy, vk_config::LlmPolicy::LocalOnly);
+    assert_eq!(vk_llm::select(&eff, LlmTask::Distill, Sensitivity::Public, &Default::default()).unwrap(), "local");
+}
+
 mod capture;
 mod cours;
 mod thermal;

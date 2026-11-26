@@ -37,7 +37,7 @@ impl Engine {
         if self.source_paused(job)? {
             return Err(VkError::Paused("source en pause".into()));
         }
-        let profile = self.profile();
+        let profile = self.profile_for(job);
         let (title, text): (String, String) = self.queue.get_json(id, "redacted")?.unwrap_or_default();
         let forced = match &job.source.origin {
             SourceKind::Watcher { id } => profile.watcher(id).and_then(|w| w.folder.clone()),
@@ -61,7 +61,7 @@ impl Engine {
     }
 
     fn classify_with_llm(&self, job: &Job, pid: &str, text: &str, sens: Sensitivity) -> VkResult<ClassifyOutput> {
-        let profile = self.profile();
+        let profile = self.profile_for(job);
         let pcfg = profile.provider(pid).cloned().ok_or_else(|| VkError::Config(format!("fournisseur inconnu : {pid}")))?;
         if !pcfg.kind.allows(sens) {
             return Err(VkError::Sensitivity(format!("{pid} refusé pour un contenu {sens:?}")));

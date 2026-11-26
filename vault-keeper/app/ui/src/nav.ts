@@ -78,8 +78,8 @@ export const SECTIONS: Section[] = [
   },
   {
     id: "vaults",
-    label: "Coffres",
-    pages: [{ id: "vaults", label: "Coffres", glyph: "▣", key: "7", blurb: "Tes coffres Obsidian : qualité, jardinage du graphe.", C: Vaults }],
+    label: "Stockage",
+    pages: [{ id: "vaults", label: "Coffres", glyph: "▣", key: "7", blurb: "Une carte par destination Obsidian : sa config et ce qui y arrive.", C: Vaults }],
   },
   {
     id: "system",

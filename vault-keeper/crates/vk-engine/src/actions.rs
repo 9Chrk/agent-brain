@@ -235,7 +235,7 @@ impl Engine {
             return Ok(Flow::Next);
         }
         self.llm_preflight()?;
-        let profile = self.profile();
+        let profile = self.profile_for(job);
         let vault_id = job.vault.clone().unwrap_or_default();
         let vcfg = profile.vault(&vault_id).ok_or_else(|| VkError::Config("coffre inconnu".into()))?.clone();
         let sens = self.sensitivity(job, fixed_folder.as_deref());
