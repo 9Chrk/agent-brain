@@ -8,6 +8,7 @@ import { Palette } from "./components/Palette";
 import { Splash } from "./components/Splash";
 import { Ticker, Toasts } from "./components/Live";
 import { Logo } from "./brand/Logo";
+import { Icon } from "./components/Icon";
 import { Onboarding } from "./features/onboarding/Onboarding";
 import { isSidebarToggle, readPref, toggleIn, usePref, visiblePages } from "./components/collapse";
 
@@ -101,10 +102,7 @@ export function App() {
             aria-label={collapsed ? "Déplier la barre latérale" : "Réduire la barre latérale"}
             title={`${collapsed ? "Déplier" : "Réduire"} la barre latérale (⌘B)`}
           >
-            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden="true">
-              <rect x="1.5" y="2.5" width="13" height="11" rx="2" />
-              <path d="M6 2.5v11M4 6.5 2.9 8 4 9.5" />
-            </svg>
+            <Icon name="sidebar" size={17} />
           </button>
           <nav className="crumbs" aria-label="Fil d'Ariane">
             {section.label && (
@@ -123,10 +121,12 @@ export function App() {
             </div>
             <span className="dock-sep" aria-hidden="true" />
             <button className="btn btn-ghost search-btn" onClick={() => setPalette(true)} title="Palette de commandes">
+              <Icon name="search" size={15} />
               Rechercher <span className="kbd">⌘K</span>
             </button>
             <button className={`btn ${globalPaused ? "btn-warn" : ""}`} onClick={() => b?.setPause({ scope: "global" }, !globalPaused)} title="⌘/Ctrl+Shift+P">
-              {globalPaused ? "▶ Reprendre" : "❚❚ Pause"}
+              <Icon name={globalPaused ? "play" : "pause"} size={15} />
+              {globalPaused ? "Reprendre" : "Pause"}
             </button>
           </div>
         </header>
@@ -141,9 +141,7 @@ export function App() {
                 {s.label && (
                   <button className="nav-head" aria-expanded={!isFolded} aria-controls={listId} onClick={() => toggleSection(s.id)} title={isFolded ? "Déplier la section" : "Replier la section"}>
                     {s.label}
-                    <span className="chev" aria-hidden="true">
-                      ▾
-                    </span>
+                    <Icon name="chevron" size={12} className="chev" />
                   </button>
                 )}
                 <div id={listId} className={`nav-pages${opening === s.id ? " opening" : ""}`} onAnimationEnd={() => setOpening(null)}>
@@ -153,13 +151,19 @@ export function App() {
                       className={`nav ${screen === p.id ? "active" : ""}`}
                       onClick={() => go(p.id)}
                       aria-current={screen === p.id ? "page" : undefined}
-                      title={collapsed ? `${p.label}${p.key ? ` · ⌘${p.key}` : ""}` : p.key ? `⌘${p.key}` : undefined}
+                      aria-label={collapsed ? `${p.label}${counts[p.id] ? ` (${counts[p.id]})` : ""}` : undefined}
+                      title={p.key && !collapsed ? `⌘${p.key}` : undefined}
                     >
-                      <span className="glyph" aria-hidden="true">
-                        {p.glyph}
-                      </span>
+                      <Icon name={p.icon} size={17} className="glyph" />
                       <span className="label">{p.label}</span>
                       {!!counts[p.id] && <span className="badge">{counts[p.id]}</span>}
+                      {collapsed && (
+                        <span className="nav-tip" aria-hidden="true">
+                          {p.label}
+                          {!!counts[p.id] && <span className="badge">{counts[p.id]}</span>}
+                          {p.key && <span className="kbd">⌘{p.key.toUpperCase()}</span>}
+                        </span>
+                      )}
                     </button>
                   ))}
                 </div>

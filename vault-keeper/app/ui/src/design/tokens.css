@@ -46,8 +46,31 @@
   --space-6: 24px;
   --space-8: 32px;
 
-  --side-w: 232px;
-  --side-w-collapsed: 52px;
+
+  /* Liquid glass dosé (repris de Synara : un seul bouton d'opacité --glass-opacity, flou + saturation,
+     verre sombre « charbon » approfondi vers le noir, filets très fins). Reflet fin en haut (--glass-edge),
+     liseré lumineux en dégradé (--glass-rim-light) et légère réfraction (--glass-sheen : halo
+     radial qui éclaircit le haut du verre). Jamais de couleur : le violet reste un signal. */
+  --glass-opacity: 64%;
+  --glass: color-mix(in srgb, #ffffff var(--glass-opacity), transparent);
+  --glass-strong: color-mix(in srgb, #ffffff 86%, transparent);
+  --glass-filter: blur(22px) saturate(170%);
+  --glass-filter-strong: blur(36px) saturate(180%);
+  --glass-rim: #18181b14;
+  --glass-edge: #ffffffe6;
+  --glass-edge-low: #ffffff59;
+  --glass-sheen: radial-gradient(130% 70% at 50% -18%, #ffffff8c, transparent 62%);
+  --glass-inset: inset 0 1px 0 var(--glass-edge), inset 0 -1px 0 #18181b06;
+  --glass-shadow: 0 1px 1px #18181b08, 0 14px 36px -20px #18181b4d;
+  --divider: color-mix(in srgb, var(--border) 60%, transparent);
+  /* élément actif de la barre latérale : petite pastille de verre en relief */
+  --nav-active-bg: linear-gradient(180deg, #ffffff, #ffffffc2);
+  --nav-active-shadow: 0 0 0 1px #18181b10, 0 1px 2px #18181b14, 0 4px 10px -6px #18181b2e, inset 0 1px 0 #ffffff;
+  --nav-icon: #6e6e78;
+
+  --side-w: 236px;
+  /* rail réduit : 44 px de rail + 8 px de marge (le panneau flotte, comme le bloc « inset » de Synara) */
+  --side-w-collapsed: 60px;
 
   --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
   --ease-spring: cubic-bezier(0.34, 1.4, 0.5, 1);
@@ -85,6 +108,18 @@
     --shadow: 0 18px 46px -24px #000000b0, inset 0 1px 0 #ffffff0a;
     --shadow-pop: 0 24px 64px -12px #000000c0, inset 0 1px 0 #ffffff14;
     --scrim: #000000a0;
+    --glass-opacity: 58%;
+    --glass: color-mix(in srgb, color-mix(in srgb, #161820 80%, #000000) var(--glass-opacity), transparent);
+    --glass-strong: color-mix(in srgb, #171920 88%, transparent);
+    --glass-rim: #ffffff12;
+    --glass-edge: #ffffff21;
+    --glass-edge-low: #ffffff0a;
+    --glass-sheen: radial-gradient(130% 70% at 50% -18%, #ffffff12, transparent 62%);
+    --glass-inset: inset 0 1px 0 var(--glass-edge), inset 0 0 0 1px #ffffff04;
+    --glass-shadow: 0 1px 0 #00000040, 0 24px 48px -24px #000000c8;
+    --nav-active-bg: linear-gradient(180deg, #ffffff14, #ffffff08);
+    --nav-active-shadow: 0 0 0 1px #ffffff12, inset 0 1px 0 #ffffff1c, 0 6px 14px -8px #000000b0;
+    --nav-icon: #8a8c94;
   }
 }
 
@@ -115,6 +150,18 @@
   --shadow: 0 18px 46px -24px #000000b0, inset 0 1px 0 #ffffff0a;
   --shadow-pop: 0 24px 64px -12px #000000c0, inset 0 1px 0 #ffffff14;
   --scrim: #000000a0;
+  --glass-opacity: 58%;
+  --glass: color-mix(in srgb, color-mix(in srgb, #161820 80%, #000000) var(--glass-opacity), transparent);
+  --glass-strong: color-mix(in srgb, #171920 88%, transparent);
+  --glass-rim: #ffffff12;
+  --glass-edge: #ffffff21;
+  --glass-edge-low: #ffffff0a;
+  --glass-sheen: radial-gradient(130% 70% at 50% -18%, #ffffff12, transparent 62%);
+  --glass-inset: inset 0 1px 0 var(--glass-edge), inset 0 0 0 1px #ffffff04;
+  --glass-shadow: 0 1px 0 #00000040, 0 24px 48px -24px #000000c8;
+  --nav-active-bg: linear-gradient(180deg, #ffffff14, #ffffff08);
+  --nav-active-shadow: 0 0 0 1px #ffffff12, inset 0 1px 0 #ffffff1c, 0 6px 14px -8px #000000b0;
+  --nav-icon: #8a8c94;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -123,5 +170,18 @@
     --motion: 0ms;
     --motion-slow: 0ms;
     --stagger: 0ms;
+  }
+}
+
+/* Transparence réduite (préférence système) : verre opaque, aucun flou ni reflet. */
+@media (prefers-reduced-transparency: reduce) {
+  :root,
+  :root[data-theme] {
+    --glass-opacity: 100%;
+    --glass-strong: var(--bg-hi);
+    --glass-filter: none;
+    --glass-filter-strong: none;
+    --glass-sheen: linear-gradient(transparent, transparent);
+    --bg-raised: var(--bg-hi);
   }
 }

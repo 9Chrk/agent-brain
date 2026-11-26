@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { useVk, type FeedItem } from "../store";
+import { Icon, type IconName } from "./Icon";
 
-const GLYPH: Record<FeedItem["level"], string> = { ok: "◆", error: "×", warn: "!", info: "·" };
+const ICON: Record<FeedItem["level"], IconName> = { ok: "ok", error: "error", warn: "warn", info: "info" };
 const hhmm = (at: number) => new Date(at).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
 
 /** Durée d'un tour du ticker (s) : lent et lisible, ~14 s par entrée, jamais moins de 90 s. */
@@ -49,9 +50,7 @@ export function Toasts() {
     <div className="toasts" role="status" aria-live="polite">
       {live.map((f) => (
         <div key={f.at + f.text} className={`toast toast-${f.level}`}>
-          <span className="glyph" aria-hidden="true">
-            {GLYPH[f.level]}
-          </span>
+          <Icon name={ICON[f.level]} size={16} className="glyph" />
           <span>{f.text}</span>
         </div>
       ))}
