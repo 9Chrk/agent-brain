@@ -8,4 +8,6 @@
 
 **Étendre** : `docs/extending/add-agent-adapter.md`.
 
+**Adaptateurs** : `claude-code`, `codex`, `gemini`, `qwen-code` (`qwen`, fork Gemini CLI ; drapeaux à vérifier contre un vrai binaire), `generic`. `detect_agents()` cherche claude/codex/gemini/qwen.
+
 **Tests** : `cargo test -p vk-agents` (faux agents shell : env, cwd, kill d'arbre, annulation, parsing).

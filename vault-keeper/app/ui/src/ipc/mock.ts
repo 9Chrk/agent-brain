@@ -149,6 +149,10 @@ export function mockBackend(): Backend {
     openInObsidian: async () => {},
     undoJob: async () => [1, []],
     undoHours: async () => [3, []],
+    detectLlms: async () => ({
+      ollama: { base_url: "http://127.0.0.1:11434", reachable: true, models: ["qwen3:4b", "qwen2.5:7b"], error: null },
+      agents: [{ name: "claude", adapter: "claude-code", path: "/usr/local/bin/claude" }],
+    }),
     toggleProvider: async (id, enabled) => {
       if (!profile.providers.some((x) => x.id === id)) throw new Error(`fournisseur inconnu : ${id}`);
       if (enabled) disabled.delete(id);

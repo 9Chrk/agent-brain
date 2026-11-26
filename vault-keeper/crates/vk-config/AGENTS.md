@@ -9,4 +9,6 @@
 
 **Étendre** : nouveau champ → struct + `#[serde(default)]` + règle dans `validate()` + test ; changement incompatible → `PROFILE_VERSION` + branche dans `migrate()`.
 
+**Profil v2** : `ProviderCfg.enabled` (défaut true) et `priority` (défaut 100, plus petit = d'abord) ; migration v1→v2 = simple bump de version.
+
 **Tests** : `cargo test -p vk-config`

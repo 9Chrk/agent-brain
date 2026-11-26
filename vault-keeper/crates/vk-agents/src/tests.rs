@@ -100,6 +100,33 @@ if [ $tools_ok -eq 1 ]; then echo '{"is_error":false,"structured_output":{"title
 
 #[cfg(unix)]
 #[test]
+fn qwen_adapter_end_to_end_with_fake_binary() {
+    let d = tempfile::tempdir().unwrap();
+    // Le faux « qwen » exige `--output-format json` et `--approval-mode plan`, puis répond au format Gemini CLI.
+    let p = fake_agent(
+        d.path(),
+        r#"a=" $* "
+cat > /dev/null
+case "$a" in *" --output-format json --approval-mode plan "*) ok=1;; *) ok=0;; esac
+if [ $ok -eq 1 ]; then echo '{"response":"{\"title\":\"Q\"}","stats":{"models":{"qwen3-coder":{"tokens":{"prompt":20,"candidates":5,"cached":3}}}}}'; else echo '{"error":"mauvais drapeaux"}'; exit 2; fi"#,
+    );
+    let prov = AgentProvider {
+        id: "qwen-code-cli".into(),
+        program: p,
+        adapter: adapters::by_name("qwen"),
+        model_fast: Some("qwen3-coder".into()),
+        model_smart: None,
+        timeout: Duration::from_secs(5),
+    };
+    let (v, u) = prov.call_json(&req(Sensitivity::Private), &serde_json::json!({}), &CancelToken::new()).unwrap();
+    assert_eq!(v["title"], "Q", "{v}");
+    assert_eq!((u.input_tokens, u.output_tokens, u.measured), (20, 5, true));
+    assert_eq!(adapters::by_name("qwen-code").name(), "qwen-code");
+    assert_eq!(adapters::by_name("/usr/bin/qwen").name(), "qwen-code");
+}
+
+#[cfg(unix)]
+#[test]
 fn generic_adapter_estimates_usage() {
     let d = tempfile::tempdir().unwrap();
     let p = fake_agent(d.path(), "cat > /dev/null; echo 'blabla {\"a\": 1} fin'");

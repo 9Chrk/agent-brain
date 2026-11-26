@@ -6,6 +6,7 @@
 //! * [`select`] : choix du fournisseur selon la politique, la sensibilité et les pauses.
 //! * [`pricing`] : coût estimé à partir de `presets/pricing.toml`.
 
+pub mod detect;
 pub mod egress;
 pub mod pricing;
 pub mod providers;

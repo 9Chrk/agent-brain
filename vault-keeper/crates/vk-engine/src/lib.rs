@@ -454,6 +454,28 @@ impl Engine {
 
     // ------------------------------------------------------------ état
 
+    /// Détecte Ollama (boucle locale uniquement, `GET /api/tags`) et les agents CLI du `PATH`.
+    /// L'URL d'Ollama vient du premier fournisseur `ollama` du profil, sinon le port par défaut.
+    pub fn detect_llms(&self) -> LlmDetection {
+        let p = self.profile();
+        let base = p
+            .providers
+            .iter()
+            .find(|x| x.flavor.as_deref() == Some("ollama"))
+            .and_then(|x| x.base_url.clone())
+            .unwrap_or_else(|| "http://127.0.0.1:11434".into());
+        let ollama = vk_llm::detect::probe_ollama(&base, std::time::Duration::from_millis(800));
+        let agents = vk_agents::detect_agents()
+            .into_iter()
+            .map(|(name, path)| DetectedAgent {
+                adapter: vk_agents::adapters::by_name(&name).name().to_string(),
+                path: path.display().to_string(),
+                name,
+            })
+            .collect();
+        LlmDetection { ollama, agents }
+    }
+
     pub fn status(&self) -> VkResult<Status> {
         let p = self.profile();
         let (pending_jobs, pending_tokens) = self.queue.pending_estimate()?;
