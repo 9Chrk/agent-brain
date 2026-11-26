@@ -53,8 +53,34 @@ vk profile import mon-setup.toml && vk secrets set <fournisseur>
 ```
 Les presets personnalisés vivent dans `<config>/presets/` : les copier aussi.
 
-## Depuis le pipeline `kb/` de ce dépôt
+## Depuis le pipeline `kb/` de ce dépôt (migration officielle)
 ```bash
-vk import-kb-config ../kb/config.json   # coffres, dossiers, couleurs, règles, Ollama, motifs secrets
+vk import-kb-config ~/.agents/kb/config.json --dry-run   # profil TOML + avertissements, rien n'est écrit
+vk import-kb-config ~/.agents/kb/config.json             # coffres, dossiers, couleurs, graphe, note_types,
+                                                         # règles, Ollama, motifs secrets, seuils de capture
 ```
-Les hooks Claude Code de `kb` peuvent déposer un récap via `vk text --title "Récap" < transcript.md`.
+Puis désactiver les jobs launchd de `kb` (`launchctl list | grep obsidian`, puis
+`launchctl bootout gui/$UID/<label>`) : l'app ou `vk daemon` les remplace. Pour retrouver
+la sauvegarde git horaire, mettre `git_backup = true` (et `git_push = true` pour pousser)
+sur les coffres concernés et planifier `vk backup` (ou laisser l'app le faire).
+Correspondance complète : [`docs/architecture/MIGRATION-KB.md`](docs/architecture/MIGRATION-KB.md).
+
+## Hooks Claude Code
+Les hooks sont de petits scripts shell (aucun Python) qui appellent `vk` :
+
+| Événement | Script | Commande |
+|---|---|---|
+| `SessionStart` | `hooks/vk-session-start.sh` | `vk context --hook` (fiche projet / fichiers de suivi) |
+| `PreToolUse` | `hooks/vk-guard.sh` | `vk guard` (code 2 = bloqué) |
+| `Stop`, `PreCompact`, `SessionEnd` | `hooks/vk-capture.sh <Event>` | `vk capture --hook --event <Event>` (mise en file, quelques ms) |
+| `PostToolUse` (`Write\|Edit`) | `hooks/post-tool-format.sh` | ruff / prettier (facultatif) |
+
+```bash
+sh ../hooks/install-vk-hooks.sh   # copie dans ~/.agents/hooks et affiche le bloc pour ~/.claude/settings.json
+```
+Fusionner le bloc affiché (aussi dans `hooks/claude-settings.vk.json`) dans
+`~/.claude/settings.json` à la place des entrées `lifecycle.sh` / `guard.py`.
+`vk` doit être dans le `PATH` (`just cli`, puis copier `target/release/vk` dans `~/.local/bin`),
+ou indiqué par `VK_BIN`. Les jobs de capture sont traités par l'app ou `vk daemon` ; sans eux,
+`VK_CAPTURE_RUN=1` fait lancer `vk run` en arrière-plan par le hook. Les agents lancés par
+Vault Keeper portent `VK_CHILD=1` : leurs propres hooks ne relancent pas de capture.
