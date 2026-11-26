@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use std::fmt;
 
 pub mod actions;
+pub mod classify;
 pub mod detect;
 pub mod distill;
 pub mod provider;
@@ -426,6 +427,9 @@ pub struct LlmRequest {
     pub max_output_tokens: u32,
     pub sensitivity: Sensitivity,
     pub job_id: Option<JobId>,
+    /// Modèle imposé par une route (D2) ; sinon `model_fast` / `model_smart` du fournisseur.
+    #[serde(default)]
+    pub model: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

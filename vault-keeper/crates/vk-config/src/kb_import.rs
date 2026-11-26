@@ -78,6 +78,7 @@ pub fn from_kb_json(text: &str) -> VkResult<(Profile, Vec<String>)> {
                 vault,
                 folder,
                 note_type: None,
+                write_action: None,
             });
         }
     }
@@ -91,6 +92,7 @@ pub fn from_kb_json(text: &str) -> VkResult<(Profile, Vec<String>)> {
                 policy: None,
                 sensitivity: None,
                 folder: None,
+                write_action: None,
                 include: d_include(),
                 exclude: vec![".*".into(), "*.tmp".into()],
                 paused: false,

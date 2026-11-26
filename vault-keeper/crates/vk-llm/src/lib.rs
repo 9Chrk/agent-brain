@@ -10,6 +10,7 @@ pub mod detect;
 pub mod egress;
 pub mod pricing;
 pub mod providers;
+pub mod route;
 
 use std::collections::BTreeSet;
 use vk_config::{LlmPolicy, Profile};
@@ -17,6 +18,24 @@ use vk_types::{LlmTask, ProviderKind, Sensitivity, VkError, VkResult};
 
 pub use egress::{EgressGuard, EgressSink, GuardedHttp, NullSink};
 pub use pricing::Pricing;
+
+/// Un fournisseur est-il utilisable ? (existe, actif, pas en pause, autorisé pour la
+/// sensibilité et par la politique : `local_only` ⇒ local, `off` ⇒ aucun.)
+/// Prédicat partagé par [`select`] et [`route::resolve`].
+pub(crate) fn usable_kind(profile: &Profile, id: &str, sensitivity: Sensitivity, paused: &BTreeSet<String>) -> Option<ProviderKind> {
+    let pol = profile.llm.policy;
+    if pol == LlmPolicy::Off {
+        return None;
+    }
+    let p = profile.provider(id)?;
+    if !p.enabled || !p.kind.allows(sensitivity) || paused.contains(id) {
+        return None;
+    }
+    if pol == LlmPolicy::LocalOnly && p.kind != ProviderKind::Local {
+        return None;
+    }
+    Some(p.kind)
+}
 
 /// Choisit le fournisseur d'une tâche.
 ///
@@ -31,22 +50,7 @@ pub fn select(profile: &Profile, task: LlmTask, sensitivity: Sensitivity, paused
     if pol == LlmPolicy::Off {
         return Err(VkError::Config("IA désactivée (llm.policy = off)".into()));
     }
-    let usable = |id: &str| -> Option<ProviderKind> {
-        let p = profile.provider(id)?;
-        if !p.enabled {
-            return None;
-        }
-        if !p.kind.allows(sensitivity) {
-            return None;
-        }
-        if pol == LlmPolicy::LocalOnly && p.kind != ProviderKind::Local {
-            return None;
-        }
-        if paused.contains(id) {
-            return None;
-        }
-        Some(p.kind)
-    };
+    let usable = |id: &str| usable_kind(profile, id, sensitivity, paused);
     let routed = profile.llm.routing.get(task.as_str());
     if let Some(id) = routed {
         if usable(id).is_some() {

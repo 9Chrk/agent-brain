@@ -14,6 +14,8 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+mod llm_route;
+pub use llm_route::{ClassifierCfg, ClassifierMode, LlmRoute, OneOrMany, ReviewMode, RouteReview, RouteWhen};
 use vk_types::{ProviderKind, ReviewPolicy, Sensitivity, VkError, VkResult};
 
 pub mod kb_import;
@@ -192,6 +194,9 @@ pub struct WatcherCfg {
     /// Dossier cible forcé (sinon routage).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub folder: Option<String>,
+    /// Action D4 imposée à ce watcher (sinon règle / route / `create`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub write_action: Option<String>,
     #[serde(default = "d_include")]
     pub include: Vec<String>,
     #[serde(default)]
@@ -312,6 +317,12 @@ pub struct LlmCfg {
     /// Budget mensuel global (USD) pour l'ensemble des fournisseurs cloud (mode hard).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub monthly_budget: Option<f64>,
+    /// Classeur de documents (D2).
+    #[serde(default)]
+    pub classifier: ClassifierCfg,
+    /// Table de routage par contenu (D2), premier match gagne.
+    #[serde(default)]
+    pub routes: Vec<LlmRoute>,
 }
 
 fn d_true() -> bool {
@@ -320,7 +331,14 @@ fn d_true() -> bool {
 
 impl Default for LlmCfg {
     fn default() -> Self {
-        Self { policy: LlmPolicy::default(), routing: BTreeMap::new(), local_fallback: true, monthly_budget: None }
+        Self {
+            policy: LlmPolicy::default(),
+            routing: BTreeMap::new(),
+            local_fallback: true,
+            monthly_budget: None,
+            classifier: ClassifierCfg::default(),
+            routes: vec![],
+        }
     }
 }
 
@@ -345,6 +363,9 @@ pub struct RoutingRule {
     pub folder: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note_type: Option<String>,
+    /// Action D4 imposée par cette règle.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub write_action: Option<String>,
 }
 
 fn d_on() -> String {
@@ -544,6 +565,7 @@ impl Profile {
                 }
             }
         }
+        self.validate_llm_routes(&mut e);
         for p in &self.redact.extra_patterns {
             if regex::Regex::new(p).is_err() {
                 e.push(format!("redact : regex invalide {p}"));
@@ -608,3 +630,5 @@ pub fn migrate(mut v: toml::Value) -> VkResult<toml::Value> {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_routes;
