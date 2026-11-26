@@ -92,7 +92,7 @@ export function Presets({ dirty, onApplied }: { dirty: boolean; onApplied: () =>
                 <footer className="row">
                   {isOpen ? (
                     <>
-                      <button className="btn btn-sm btn-primary" onClick={() => confirm(p.id)} disabled={busy || open.diff.added_folders.length + open.diff.added_rules.length === 0}>
+                      <button className="btn btn-sm btn-primary" onClick={() => confirm(p.id)} disabled={busy || dirty || open.diff.added_folders.length + open.diff.added_rules.length === 0}>
                         Confirmer l'ajout
                       </button>
                       <button className="btn btn-sm btn-ghost" onClick={() => setOpen(null)} disabled={busy}>

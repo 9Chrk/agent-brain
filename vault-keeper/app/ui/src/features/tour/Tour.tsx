@@ -101,9 +101,14 @@ export function Tour({ index, onPrev, onNext, onSkip, go }: Props) {
     };
   }, [measure, step, shown]);
 
-  // clavier : → ← Entrée Échap ; Tab reste dans la bulle
+  // focus : mémorisé à l'ouverture de la visite, rendu à la fermeture seulement
   useEffect(() => {
     const prevFocus = document.activeElement as HTMLElement | null;
+    return () => prevFocus?.focus?.({ preventScroll: true });
+  }, []);
+
+  // clavier : → ← Entrée Échap ; Tab reste dans la bulle
+  useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.preventDefault();
@@ -129,7 +134,6 @@ export function Tour({ index, onPrev, onNext, onSkip, go }: Props) {
     window.addEventListener("keydown", onKey, true);
     return () => {
       window.removeEventListener("keydown", onKey, true);
-      prevFocus?.focus?.({ preventScroll: true });
     };
   }, [onNext, onPrev, onSkip]);
 

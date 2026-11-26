@@ -7,13 +7,13 @@ import { schemaLines, showVaultList, verdict } from "./vaultScan";
 /** Sous le champ « chemin du coffre » : analyse (lecture seule) du dossier + choix d'un coffre si plusieurs. */
 export function VaultPicker({ value, onPick }: { value: string; onPick: (path: string) => void }) {
   const { b } = useVk();
-  const [scan, setScan] = useState<VaultScan | null>(null);
+  const [res, setRes] = useState<{ typed: string; scan: VaultScan } | null>(null);
   const [parent, setParent] = useState<{ typed: string; scan: VaultScan } | null>(null);
 
   useEffect(() => {
     const typed = value.trim();
     if (!typed || !b) {
-      setScan(null);
+      setRes(null);
       return;
     }
     let live = true;
@@ -22,9 +22,13 @@ export function VaultPicker({ value, onPick }: { value: string; onPick: (path: s
         .then((s) => {
           if (!live) return;
           if (s.kind === "parent") setParent({ typed, scan: s });
-          setScan(s);
+          setRes({ typed, scan: s });
         })
-        .catch(() => live && setScan({ path: typed, kind: "invalid", vaults: [], truncated: false, message: "Analyse impossible pour le moment." }));
+        .catch(
+          () =>
+            live &&
+            setRes({ typed, scan: { path: typed, kind: "invalid", vaults: [], truncated: false, message: "Analyse impossible pour le moment." } }),
+        );
     }, 300);
     return () => {
       live = false;
@@ -34,6 +38,8 @@ export function VaultPicker({ value, onPick }: { value: string; onPick: (path: s
 
   // Tant que la saisie est le dossier parent (ou un de ses coffres), on garde la liste pour pouvoir changer d'avis.
   const list = showVaultList(parent, value) ? parent : null;
+  // Pas de verdict périmé : on n'affiche que l'analyse de la saisie actuelle.
+  const scan = res && res.typed === value.trim() ? res.scan : null;
   const shown = list ? list.scan : scan;
   if (!shown) return null;
   const v = verdict(shown);
