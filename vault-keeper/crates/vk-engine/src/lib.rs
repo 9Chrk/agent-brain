@@ -7,6 +7,7 @@
 
 pub mod actions;
 pub mod budget;
+pub mod capture;
 pub mod classify;
 pub mod history;
 pub mod pipeline;
@@ -27,7 +28,7 @@ use vk_types::provider::{CancelToken, Provider};
 use vk_types::*;
 use vk_vault::Vault;
 
-pub use pipeline::PipelineCfg;
+pub use pipeline::{PipelineCfg, PipelineOutput};
 
 /// Diffuseur d'événements (UI, CLI `--follow`).
 #[derive(Default)]

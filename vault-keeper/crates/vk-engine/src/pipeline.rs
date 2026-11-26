@@ -24,6 +24,18 @@ pub struct PipelineCfg {
     /// Plugins WASM exécutés juste après `redact`.
     #[serde(default)]
     pub plugins: Vec<String>,
+    /// Nature de la sortie du LLM : une note (défaut) ou des faits de capture de session.
+    #[serde(default)]
+    pub output: PipelineOutput,
+}
+
+/// Contrat de sortie d'un pipeline. `Capture` : pas de routage, plans construits par `vk-plan::capture`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PipelineOutput {
+    #[default]
+    Note,
+    Capture,
 }
 
 fn d_prompt() -> String {
@@ -385,7 +397,9 @@ impl Engine {
                     _ => Ok(Flow::Next),
                 }
             }
+            Stage::Distill if pipe.output == PipelineOutput::Capture => self.stage_distill_capture(job, pipe),
             Stage::Distill => self.stage_distill(job, pipe),
+            Stage::Plan if pipe.output == PipelineOutput::Capture => self.stage_plan_capture(job),
             Stage::Plan => {
                 let d: RouteDecision =
                     self.queue.get_json(&id, "route")?.ok_or_else(|| VkError::Other("décision de routage manquante".into()))?;

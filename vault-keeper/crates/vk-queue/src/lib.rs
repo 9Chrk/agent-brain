@@ -147,6 +147,23 @@ impl Queue {
         priority: i32,
         est_tokens: u64,
     ) -> VkResult<(Job, bool)> {
+        self.enqueue_at(kind, source, pipeline, vault, priority, est_tokens, Stage::Detect, JobState::Queued)
+    }
+
+    /// Comme [`Queue::enqueue`], avec étape et état initiaux (job dérivé démarrant à `Review`,
+    /// créé `Paused` le temps de poser ses artefacts, puis remis en file).
+    #[allow(clippy::too_many_arguments)]
+    pub fn enqueue_at(
+        &self,
+        kind: JobKind,
+        source: SourceRef,
+        pipeline: &str,
+        vault: Option<&str>,
+        priority: i32,
+        est_tokens: u64,
+        stage: Stage,
+        state: JobState,
+    ) -> VkResult<(Job, bool)> {
         if let Some(existing) = self.find_by_sha(&source.sha256, vault)? {
             return Ok((existing, false));
         }
@@ -155,8 +172,8 @@ impl Queue {
             id: new_id(&source.sha256),
             kind,
             source,
-            state: JobState::Queued,
-            stage: Stage::Detect,
+            state,
+            stage,
             attempts: 0,
             priority,
             est_tokens,
