@@ -77,6 +77,8 @@ fn check_golden(name: &str, plan: &WritePlan) {
         return;
     }
     let want = std::fs::read_to_string(&path).unwrap_or_else(|_| panic!("{name}: golden absent, lancer avec UPDATE_GOLDEN=1"));
+    // Windows : git peut extraire les golden en CRLF.
+    let want = want.replace("\r\n", "\n");
     assert_eq!(got, want, "{name}: plan différent du golden (UPDATE_GOLDEN=1 pour mettre à jour)");
 }
 
