@@ -18,7 +18,7 @@ import { Palette } from "./components/Palette";
 export const SCREENS = [
   { id: "home", label: "Accueil", key: "1", C: Dashboard },
   { id: "review", label: "Revue", key: "2", C: Review },
-  { id: "history", label: "Historique", key: "-", C: History },
+  { id: "history", label: "Historique", key: "h", C: History },
   { id: "queue", label: "File", key: "3", C: Queue },
   { id: "llm", label: "LLM", key: "4", C: Llm },
   { id: "watch", label: "Dossiers suivis", key: "5", C: Watchers },
