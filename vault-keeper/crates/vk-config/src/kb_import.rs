@@ -398,15 +398,15 @@ mod tests {
 
         // Règles : route/skip importées (insensibles à la casse), import-chatgpt = info.
         assert_eq!(p.routing.rules.len(), 3);
-        for r in kb["routing"]["rules"].as_array().unwrap() {
-            let pat = r["pattern"].as_str().unwrap();
-            match r["action"].as_str().unwrap() {
+        for rule in kb["routing"]["rules"].as_array().unwrap() {
+            let pat = rule["pattern"].as_str().unwrap();
+            match rule["action"].as_str().unwrap() {
                 "import-chatgpt" => assert!(r.notes.iter().any(|n| n.contains(pat) && n.contains("import-chatgpt"))),
                 act => {
                     let got = p.routing.rules.iter().find(|x| x.pattern == format!("(?i){pat}")).unwrap_or_else(|| panic!("règle {pat}"));
                     assert_eq!(got.action, act);
-                    assert_eq!(got.vault.as_deref(), r["vault"].as_str());
-                    assert_eq!(got.folder.as_deref(), r["folder"].as_str());
+                    assert_eq!(got.vault.as_deref(), rule["vault"].as_str());
+                    assert_eq!(got.folder.as_deref(), rule["folder"].as_str());
                 }
             }
         }
