@@ -1080,5 +1080,6 @@ fn cloud_reviewer_never_sees_secret_folders_or_notes() {
     }
 }
 
+mod capture;
 mod thermal;
 mod tray;
