@@ -9,7 +9,7 @@
 //!   et titres de section sont sur une ligne, sans `[[` ni `]]`.
 //! * Les structures refusent les champs inconnus (`deny_unknown_fields`).
 
-use crate::distill::{is_safe_relative, MAX_BODY, MAX_LINKS, MAX_RATIONALE, MAX_TAGS, MAX_TAG_LEN};
+use crate::distill::{is_safe_relative, normalize_tag, MAX_BODY, MAX_LINKS, MAX_RATIONALE, MAX_TAGS, MAX_TAG_LEN};
 use crate::{DistillOutput, VkError, VkResult};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -584,7 +584,7 @@ impl ActionOutput {
         fn de<T: serde::de::DeserializeOwned>(v: &Value) -> VkResult<T> {
             serde_json::from_value(v.clone()).map_err(|e| VkError::InvalidOutput(e.to_string()))
         }
-        let out = match kind {
+        let mut out = match kind {
             ActionKind::Create => ActionOutput::Create(de(value)?),
             ActionKind::Enrich => ActionOutput::Enrich(de(value)?),
             ActionKind::Split => ActionOutput::Split(de(value)?),
@@ -593,8 +593,34 @@ impl ActionOutput {
             ActionKind::Journal => ActionOutput::Journal(de(value)?),
             ActionKind::Tasks => ActionOutput::Tasks(de(value)?),
         };
+        out.normalize();
         out.validate(ctx)?;
         Ok(out)
+    }
+
+    /// Normalise les tags (`#Cours`, `machine learning`… tolérés comme pour
+    /// `DistillOutput::normalize`) avant validation. Ne touche à rien d'autre.
+    pub fn normalize(&mut self) {
+        fn tags(t: &mut Vec<String>) {
+            let mut out: Vec<String> = vec![];
+            for n in t.iter().filter_map(|x| normalize_tag(x)) {
+                if !out.contains(&n) && out.len() < MAX_TAGS {
+                    out.push(n);
+                }
+            }
+            *t = out;
+        }
+        match self {
+            ActionOutput::Create(o) => o.normalize("note"),
+            ActionOutput::Split(o) => {
+                tags(&mut o.tags);
+                o.notes.iter_mut().for_each(|n| tags(&mut n.tags));
+            }
+            ActionOutput::Merge(o) => tags(&mut o.tags),
+            ActionOutput::TagLink(o) => tags(&mut o.tags),
+            ActionOutput::Journal(o) => tags(&mut o.tags),
+            ActionOutput::Enrich(_) | ActionOutput::Tasks(_) => {}
+        }
     }
 
     /// Schéma JSON strict transmis au fournisseur pour `kind`.
@@ -790,9 +816,13 @@ mod tests {
         for d in ["2026-13-01", "2026-02-30", "demain", "2026-1-1", "20261121", "2026-11-21T10:00"] {
             assert!(parse(ActionKind::Tasks, json!({"tasks": [{"text": "x", "due": d}]})).is_err(), "{d}");
         }
+        // tags mal formatés : normalisés, pas rejetés
         let mut v = split();
-        v["tags"] = json!(["a b"]);
-        assert!(parse(ActionKind::Split, v).is_err());
+        v["tags"] = json!(["#Machine Learning", "machine-learning"]);
+        match parse(ActionKind::Split, v).unwrap() {
+            ActionOutput::Split(o) => assert_eq!(o.tags, vec!["machine-learning"]),
+            _ => unreachable!(),
+        }
     }
 
     #[test]
