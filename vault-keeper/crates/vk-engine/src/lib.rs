@@ -5,7 +5,9 @@
 //! `vk-llm` (réseau), `vk-agents` (sous-process), `vk-vault` (coffres) et
 //! `vk-queue` (base interne).
 
+pub mod actions;
 pub mod budget;
+pub mod classify;
 pub mod history;
 pub mod pipeline;
 pub mod prompts;
@@ -64,6 +66,10 @@ pub struct ProviderStatus {
     pub kind: ProviderKind,
     pub model: String,
     pub paused: bool,
+    /// `false` = désactivé dans le profil (ignoré par la sélection).
+    pub enabled: bool,
+    /// Plus petit = essayé d'abord, à type égal.
+    pub priority: i32,
     pub has_key: bool,
     pub tokens_today: u64,
     pub cost_today: f64,
@@ -168,6 +174,12 @@ impl Engine {
 
     /// Remplace le profil (validé), le sauvegarde et reconstruit la liste blanche réseau.
     pub fn set_profile(&self, p: Profile) -> VkResult<()> {
+        let mut slot = self.profile.write().unwrap_or_else(|x| x.into_inner());
+        self.commit_profile(&mut slot, p)
+    }
+
+    /// Valide, sauvegarde et installe `p` ; l'appelant tient le verrou d'écriture du profil.
+    fn commit_profile(&self, slot: &mut Profile, p: Profile) -> VkResult<()> {
         let errs = p.validate();
         if !errs.is_empty() {
             return Err(VkError::Config(errs.join(" ; ")));
@@ -176,7 +188,29 @@ impl Engine {
         p.save(&self.paths.profile())?;
         let sink: Arc<dyn EgressSink> = Arc::new(AuditSink { queue: self.queue.clone(), hub: self.hub.clone() });
         *self.http.write().unwrap_or_else(|x| x.into_inner()) = GuardedHttp::new(guard, sink);
-        *self.profile.write().unwrap_or_else(|x| x.into_inner()) = p;
+        *slot = p;
+        Ok(())
+    }
+
+    /// Active / désactive un fournisseur (profil sauvegardé, effet immédiat :
+    /// la sélection relit le profil à chaque appel).
+    pub fn toggle_provider(&self, id: &str, enabled: bool) -> VkResult<()> {
+        {
+            // Lecture-modification-écriture sous le verrou d'écriture du profil : une sauvegarde
+            // concurrente ne peut pas écraser (ni perdre) cette bascule.
+            let mut slot = self.profile.write().unwrap_or_else(|x| x.into_inner());
+            let mut p = slot.clone();
+            let pc = p.providers.iter_mut().find(|x| x.id == id).ok_or_else(|| VkError::Config(format!("fournisseur inconnu : {id}")))?;
+            pc.enabled = enabled;
+            self.commit_profile(&mut slot, p)?;
+        }
+        if !enabled {
+            // Annule les appels en vol de ce fournisseur (jeton remplacé : les prochains appels, après
+            // une réactivation, repartent d'un jeton neuf).
+            if let Some(t) = self.cancel_provider.lock().unwrap_or_else(|p| p.into_inner()).insert(id.to_string(), CancelToken::new()) {
+                t.cancel();
+            }
+        }
         Ok(())
     }
 
@@ -287,7 +321,7 @@ impl Engine {
 
     fn run_free_stages_once(&self) -> VkResult<Option<JobId>> {
         for job in self.queue.list(Some(JobState::Queued), 200)? {
-            if job.stage < Stage::Route {
+            if job.stage < Stage::Classify {
                 let id = job.id.clone();
                 self.process(job);
                 return Ok(Some(id));
@@ -430,6 +464,7 @@ impl Engine {
             max_output_tokens: 50,
             sensitivity: Sensitivity::Public,
             job_id: None,
+            model: None,
         };
         let schema =
             serde_json::json!({"type":"object","additionalProperties":false,"required":["ok"],"properties":{"ok":{"type":"boolean"}}});
@@ -440,6 +475,28 @@ impl Engine {
     }
 
     // ------------------------------------------------------------ état
+
+    /// Détecte Ollama (boucle locale uniquement, `GET /api/tags`) et les agents CLI du `PATH`.
+    /// L'URL d'Ollama vient du premier fournisseur `ollama` du profil, sinon le port par défaut.
+    pub fn detect_llms(&self) -> LlmDetection {
+        let p = self.profile();
+        let base = p
+            .providers
+            .iter()
+            .find(|x| x.flavor.as_deref() == Some("ollama"))
+            .and_then(|x| x.base_url.clone())
+            .unwrap_or_else(|| "http://127.0.0.1:11434".into());
+        let ollama = vk_llm::detect::probe_ollama(&base, std::time::Duration::from_millis(800));
+        let agents = vk_agents::detect_agents()
+            .into_iter()
+            .map(|(name, path)| DetectedAgent {
+                adapter: vk_agents::adapters::by_name(&name).name().to_string(),
+                path: path.display().to_string(),
+                name,
+            })
+            .collect();
+        LlmDetection { ollama, agents }
+    }
 
     pub fn status(&self) -> VkResult<Status> {
         let p = self.profile();
@@ -456,6 +513,8 @@ impl Engine {
                 kind: pc.kind,
                 model: pc.model_smart.clone().or(pc.model_fast.clone()).unwrap_or_default(),
                 paused: paused.contains(&PauseScope::Provider(pc.id.clone())),
+                enabled: pc.enabled,
+                priority: pc.priority,
                 has_key: pc.kind != ProviderKind::Api || self.secrets.has(&pc.id),
                 tokens_today: d.tokens,
                 cost_today: d.cost,

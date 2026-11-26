@@ -4,4 +4,4 @@
  * Étapes du pipeline, dans l'ordre. Chaque étape est idempotente et son
  * résultat est persisté (reprise après crash / pause / budget).
  */
-export type Stage = "detect" | "convert" | "archive" | "redact" | "route" | "distill" | "plan" | "review" | "apply" | "garden";
+export type Stage = "detect" | "convert" | "archive" | "redact" | "classify" | "route" | "distill" | "plan" | "review" | "apply" | "garden";

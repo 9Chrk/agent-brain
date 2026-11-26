@@ -2,7 +2,7 @@
 # idempotente et son résultat persisté (reprise après crash / pause / budget).
 # Recette : docs/extending/add-stage.md
 name = "ingest-default"
-stages = ["detect", "convert", "archive", "redact", "route", "distill", "plan", "review", "apply", "garden"]
+stages = ["detect", "convert", "archive", "redact", "classify", "route", "distill", "plan", "review", "apply", "garden"]
 prompt = "distill"
 max_input_chars = 24000
 max_output_tokens = 4000

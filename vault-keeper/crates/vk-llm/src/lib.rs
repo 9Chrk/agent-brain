@@ -6,9 +6,11 @@
 //! * [`select`] : choix du fournisseur selon la politique, la sensibilité et les pauses.
 //! * [`pricing`] : coût estimé à partir de `presets/pricing.toml`.
 
+pub mod detect;
 pub mod egress;
 pub mod pricing;
 pub mod providers;
+pub mod route;
 
 use std::collections::BTreeSet;
 use vk_config::{LlmPolicy, Profile};
@@ -17,30 +19,44 @@ use vk_types::{LlmTask, ProviderKind, Sensitivity, VkError, VkResult};
 pub use egress::{EgressGuard, EgressSink, GuardedHttp, NullSink};
 pub use pricing::Pricing;
 
+/// Un fournisseur est-il utilisable ? (existe, actif, pas en pause, autorisé pour la
+/// sensibilité et par la politique : `local_only` ⇒ local, `off` ⇒ aucun.)
+/// Prédicat partagé par [`select`] et [`route::resolve`].
+pub(crate) fn usable_kind(profile: &Profile, id: &str, sensitivity: Sensitivity, paused: &BTreeSet<String>) -> Option<ProviderKind> {
+    let pol = profile.llm.policy;
+    if pol == LlmPolicy::Off {
+        return None;
+    }
+    let p = profile.provider(id)?;
+    if !p.enabled || !p.kind.allows(sensitivity) || paused.contains(id) {
+        return None;
+    }
+    if pol == LlmPolicy::LocalOnly && p.kind != ProviderKind::Local {
+        return None;
+    }
+    Some(p.kind)
+}
+
+/// Version publique de [`usable_kind`] : le fournisseur est-il utilisable maintenant ?
+/// (politique, activation, pause, sensibilité). Sert à revérifier une route mémorisée.
+pub fn is_usable(profile: &Profile, id: &str, sensitivity: Sensitivity, paused: &BTreeSet<String>) -> bool {
+    usable_kind(profile, id, sensitivity, paused).is_some()
+}
+
 /// Choisit le fournisseur d'une tâche.
 ///
 /// 1. `llm.policy = off` → aucun.
 /// 2. Fournisseur routé (`llm.routing.<tâche>`) s'il accepte la sensibilité et n'est pas en pause.
 /// 3. Sinon (pause / sensibilité) : repli local si `local_fallback`, puis ordre de la politique.
+///    Un fournisseur `enabled = false` est ignoré ; routé, il se comporte comme en pause.
+///    À type égal, tri par `priority` (croissante) puis ordre de déclaration.
 /// 4. `secret` ⇒ uniquement `local` ; `local_only` ⇒ uniquement `local`.
 pub fn select(profile: &Profile, task: LlmTask, sensitivity: Sensitivity, paused: &BTreeSet<String>) -> VkResult<String> {
     let pol = profile.llm.policy;
     if pol == LlmPolicy::Off {
         return Err(VkError::Config("IA désactivée (llm.policy = off)".into()));
     }
-    let usable = |id: &str| -> Option<ProviderKind> {
-        let p = profile.provider(id)?;
-        if !p.kind.allows(sensitivity) {
-            return None;
-        }
-        if pol == LlmPolicy::LocalOnly && p.kind != ProviderKind::Local {
-            return None;
-        }
-        if paused.contains(id) {
-            return None;
-        }
-        Some(p.kind)
-    };
+    let usable = |id: &str| usable_kind(profile, id, sensitivity, paused);
     let routed = profile.llm.routing.get(task.as_str());
     if let Some(id) = routed {
         if usable(id).is_some() {
@@ -49,6 +65,13 @@ pub fn select(profile: &Profile, task: LlmTask, sensitivity: Sensitivity, paused
         let routed_paused = paused.contains(id);
         if routed_paused && !profile.llm.local_fallback {
             return Err(VkError::Paused(format!("fournisseur {id} en pause")));
+        }
+        // Routé mais désactivé : même comportement qu'une pause (repli local ou erreur claire).
+        let routed_disabled = profile.provider(id).is_some_and(|p| !p.enabled);
+        if routed_disabled && !profile.llm.local_fallback {
+            return Err(VkError::Config(format!(
+                "le fournisseur « {id} » est désactivé et aucun repli local n'est autorisé (llm.local_fallback = false)"
+            )));
         }
     }
     let order: &[ProviderKind] = match pol {
@@ -61,7 +84,9 @@ pub fn select(profile: &Profile, task: LlmTask, sensitivity: Sensitivity, paused
     // (repli « économie de tokens ») : jamais d'un local vers le cloud en douce.
     let order: Vec<ProviderKind> = if routed.is_some() { vec![ProviderKind::Local] } else { order.to_vec() };
     for kind in order {
-        if let Some(p) = profile.providers.iter().find(|p| p.kind == kind && usable(&p.id).is_some()) {
+        // À type égal : `priority` croissante, puis ordre de déclaration (min_by_key garde le premier).
+        let best = profile.providers.iter().filter(|p| p.kind == kind && usable(&p.id).is_some()).min_by_key(|p| p.priority);
+        if let Some(p) = best {
             return Ok(p.id.clone());
         }
     }

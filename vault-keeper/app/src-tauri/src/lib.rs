@@ -162,6 +162,27 @@ fn set_pause(s: State<'_, AppState>, scope: PauseScope, paused: bool) -> R<()> {
 }
 
 #[tauri::command]
+fn toggle_provider(s: State<'_, AppState>, id: String, enabled: bool) -> R<()> {
+    s.engine.toggle_provider(&id, enabled).map_err(e)
+}
+
+/// Explique le routage d'un texte (classification, route, action, coût estimé) : aucun appel LLM.
+#[tauri::command]
+fn explain_route(
+    s: State<'_, AppState>,
+    file_name: String,
+    text: String,
+    vault: Option<String>,
+) -> R<vk_engine::actions::RouteExplanation> {
+    s.engine.explain_route(&file_name, &text, vault.as_deref()).map_err(e)
+}
+
+#[tauri::command]
+fn detect_llms(s: State<'_, AppState>) -> LlmDetection {
+    s.engine.detect_llms()
+}
+
+#[tauri::command]
 fn get_profile(s: State<'_, AppState>) -> R<String> {
     s.engine.profile().to_toml().map_err(e)
 }
@@ -381,6 +402,9 @@ pub fn run() {
             undo_job,
             undo_hours,
             set_pause,
+            toggle_provider,
+            explain_route,
+            detect_llms,
             get_profile,
             save_profile,
             profile_json,

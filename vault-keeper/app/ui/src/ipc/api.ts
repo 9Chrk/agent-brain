@@ -15,9 +15,11 @@ import type { Status } from "./generated/Status";
 import type { Usage } from "./generated/Usage";
 import type { WritePlan } from "./generated/WritePlan";
 import type { PauseScope } from "./generated/PauseScope";
+import type { LlmDetection } from "./generated/LlmDetection";
+import type { RouteExplanation } from "./generated/RouteExplanation";
 import { mockBackend } from "./mock";
 
-export type { Event, FileChangeKind, HistoryDiff, HistoryEntry, Job, JobState, OpPreview, EgressRecord, Status, Usage, WritePlan, PauseScope };
+export type { Event, FileChangeKind, HistoryDiff, HistoryEntry, Job, JobState, OpPreview, EgressRecord, Status, Usage, WritePlan, PauseScope, LlmDetection };
 
 /** Rapport qualité (miroir de `vk_garden::LintReport`). */
 export interface LintReport {
@@ -77,6 +79,10 @@ export interface ProviderCfg {
   adapter?: string;
   budget?: { daily_tokens?: number; monthly_cost?: number; mode: "soft" | "hard" };
   timeout_s: number;
+  /** false = ignoré par la sélection et le routage (profil v2 ; défaut true). */
+  enabled?: boolean;
+  /** Plus petit = essayé d'abord, à type égal (défaut 100). */
+  priority?: number;
 }
 export interface RoutingRule {
   pattern: string;
@@ -135,6 +141,9 @@ export interface Backend {
   undoJob(job: string): Promise<[number, string[]]>;
   undoHours(hours: number): Promise<[number, string[]]>;
   setPause(scope: PauseScope, paused: boolean): Promise<void>;
+  toggleProvider(id: string, enabled: boolean): Promise<void>;
+  explainRoute(fileName: string, text: string, vault?: string): Promise<RouteExplanation>;
+  detectLlms(): Promise<LlmDetection>;
   getProfile(): Promise<string>;
   saveProfile(toml: string): Promise<void>;
   profileJson(): Promise<ProfileJson>;
@@ -177,6 +186,9 @@ function tauriBackend(invoke: Invoke, listen: (cb: (e: Event) => void) => Promis
     undoJob: (job) => invoke("undo_job", { job }),
     undoHours: (hours) => invoke("undo_hours", { hours }),
     setPause: (scope, paused) => invoke("set_pause", { scope, paused }),
+    toggleProvider: (id, enabled) => invoke("toggle_provider", { id, enabled }),
+    explainRoute: (fileName, text, vault) => invoke("explain_route", { fileName, text, vault: vault ?? null }),
+    detectLlms: () => invoke("detect_llms"),
     getProfile: () => invoke("get_profile"),
     saveProfile: (toml) => invoke("save_profile", { toml }),
     profileJson: () => invoke("profile_json"),

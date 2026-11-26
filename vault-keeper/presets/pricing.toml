@@ -13,6 +13,10 @@
 input_per_mtok = 0.0
 output_per_mtok = 0.0
 
+[models."qwen3"]            # local : gratuit
+input_per_mtok = 0.0
+output_per_mtok = 0.0
+
 [models."llama"]
 input_per_mtok = 0.0
 output_per_mtok = 0.0

@@ -7,6 +7,8 @@
 //! * `base` capture l'empreinte des fichiers ciblés → `vk-vault` détecte toute
 //!   modification concurrente (Obsidian, synchro) avant d'appliquer.
 
+pub mod actions;
+
 use vk_types::{today, DistillOutput, Usage, VkError, VkResult, WriteOp, WritePlan};
 use vk_vault::{render::slugify, Vault};
 
@@ -28,7 +30,7 @@ pub struct PlanInput<'a> {
     pub usage: Vec<Usage>,
 }
 
-fn tags_value(tags: &[String], note_type: &str) -> String {
+pub(crate) fn tags_value(tags: &[String], note_type: &str) -> String {
     let mut t: Vec<String> = tags
         .iter()
         .map(|t| t.trim().trim_start_matches('#').to_string())

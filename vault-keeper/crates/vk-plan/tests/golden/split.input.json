@@ -1,0 +1,12 @@
+{
+  "kind": "split",
+  "files": {},
+  "source": "99-Archives/2026/11/abc-long.pdf",
+  "original_text": "Long document.",
+  "title_of_source": "long.pdf",
+  "output": {"moc_title": "Topologie", "folder": "01-Cours", "tags": ["maths"], "notes": [
+    {"title": "Ouvert", "body": "Définition d'un ouvert.", "tags": ["topologie"]},
+    {"title": "Fermé", "body": "Définition d'un fermé.", "tags": []},
+    {"title": "Ouvert", "body": "Doublon de titre.", "tags": []}
+  ], "rationale": "trois concepts", "confidence": 0.7}
+}

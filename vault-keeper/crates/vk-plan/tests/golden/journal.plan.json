@@ -1,0 +1,50 @@
+{
+  "job_id": "job-golden",
+  "vault": "main",
+  "ops": [
+    {
+      "op": "create_note",
+      "path": "03-Journal/2026-11-21.md",
+      "frontmatter": [
+        [
+          "title",
+          "2026-11-21"
+        ],
+        [
+          "type",
+          "journal"
+        ],
+        [
+          "tags",
+          "[reunion]"
+        ],
+        [
+          "source",
+          "[[99-Archives/2026/11/abc-reunion.md]]"
+        ],
+        [
+          "created",
+          "2026-11-21"
+        ],
+        [
+          "updated",
+          "2026-11-21"
+        ],
+        [
+          "vk_job",
+          "job-golden"
+        ]
+      ],
+      "body": "### reunion.md\nRéunion de lancement : périmètre validé.\n\nSource : [[99-Archives/2026/11/abc-reunion.md]]"
+    }
+  ],
+  "confidence": 0.85,
+  "rationale": "entrée de journal",
+  "provider_usage": [],
+  "base": [
+    [
+      "03-Journal/2026-11-21.md",
+      null
+    ]
+  ]
+}

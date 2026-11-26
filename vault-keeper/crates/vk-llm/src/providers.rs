@@ -179,6 +179,9 @@ impl Provider for HttpProvider {
         Caps { json_schema: true, max_context: 128_000, local: self.cfg.kind == ProviderKind::Local, measured_usage: true }
     }
     fn model_for(&self, req: &LlmRequest) -> String {
+        if let Some(m) = req.model.as_ref().filter(|m| !m.is_empty()) {
+            return m.clone();
+        }
         let fast = self.cfg.model_fast.clone();
         let smart = self.cfg.model_smart.clone();
         match req.task {

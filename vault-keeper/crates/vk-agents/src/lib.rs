@@ -1,6 +1,6 @@
 //! **SEUL** crate autorisé à lancer des sous-process.
 //!
-//! * [`AgentProvider`] : un agent CLI (claude, codex, gemini, générique)
+//! * [`AgentProvider`] : un agent CLI (claude, codex, gemini, qwen-code, générique)
 //!   utilisé comme moteur LLM, dans un bac à sable : outils désactivés,
 //!   `cwd` = dossier temporaire vide, environnement réduit à une liste
 //!   blanche, timeout, arbre de processus tué à l'annulation. L'agent ne
@@ -187,7 +187,7 @@ pub fn which(name: &str) -> Option<PathBuf> {
 
 /// Agents CLI connus détectés sur la machine (pour l'onboarding).
 pub fn detect_agents() -> Vec<(String, PathBuf)> {
-    ["claude", "codex", "gemini"].iter().filter_map(|n| which(n).map(|p| (n.to_string(), p))).collect()
+    ["claude", "codex", "gemini", "qwen"].iter().filter_map(|n| which(n).map(|p| (n.to_string(), p))).collect()
 }
 
 /// Agent CLI comme fournisseur LLM.
@@ -244,6 +244,9 @@ impl Provider for AgentProvider {
         }
     }
     fn model_for(&self, req: &LlmRequest) -> String {
+        if let Some(m) = req.model.as_ref().filter(|m| !m.is_empty()) {
+            return m.clone();
+        }
         match req.task {
             LlmTask::Classify => self.model_fast.clone().or_else(|| self.model_smart.clone()),
             _ => self.model_smart.clone().or_else(|| self.model_fast.clone()),
@@ -255,10 +258,10 @@ impl Provider for AgentProvider {
             return Err(VkError::Sensitivity(format!("{} : un agent CLI ne reçoit pas de contenu secret", self.id)));
         }
         let model = self.model_for(req);
-        let explicit_model = match req.task {
+        let explicit_model = req.model.as_ref().filter(|m| !m.is_empty()).or(match req.task {
             LlmTask::Classify => self.model_fast.as_ref().or(self.model_smart.as_ref()),
             _ => self.model_smart.as_ref().or(self.model_fast.as_ref()),
-        };
+        });
         let inv = self.adapter.invocation(req, schema, explicit_model.map(String::as_str));
         let out = run_sandboxed(
             RunSpec {

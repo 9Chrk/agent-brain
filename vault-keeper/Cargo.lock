@@ -5734,6 +5734,7 @@ dependencies = [
 name = "vk-plan"
 version = "0.1.0"
 dependencies = [
+ "serde_json",
  "tempfile",
  "vk-types",
  "vk-vault",

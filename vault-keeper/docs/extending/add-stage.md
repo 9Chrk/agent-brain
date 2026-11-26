@@ -18,3 +18,10 @@ Les étapes `detect, convert, archive, redact, plan, review, apply` sont obligat
 4. Test bout en bout dans `crates/vk-engine/src/tests.rs`.
 
 **Checklist** : idempotence (reprise après crash), pas d'écriture hors `WritePlan`, respect de la pause (`VkError::Paused`) et des budgets si elle appelle un LLM.
+
+**Exemple : `classify` (lot D)** — étape optionnelle (hors liste obligatoire) entre `redact` et `route`.
+`crates/vk-engine/src/classify.rs` : heuristique déterministe (`vk-route::classify`) puis classeur LLM facultatif
+(`[llm.classifier]`, prompt `presets/prompts/classify.md`) ; toute erreur sauf pause ⇒ heuristique conservée. Artefact
+`classification` ; `Engine::sensitivity` en tient compte (max, jamais de baisse). Les jobs persistés gardent leur étape
+sous forme de chaîne : un job ancien (`route`, `distill`…) reprend normalement ; sans `classify` dans le pipeline, le
+routage reste celui de la v0.1. Ajoutée à `ingest-default` et `cours-pdf`.

@@ -105,8 +105,30 @@ id = "a"
 path = "/tmp/a"
 "#;
     let p = Profile::parse(v0).unwrap();
-    assert_eq!(p.version, 1);
+    assert_eq!(p.version, PROFILE_VERSION);
     assert_eq!(p.vaults[0].id, "a");
+}
+
+#[test]
+fn migrates_v1_to_v2_defaults() {
+    let v1 = r#"
+version = 1
+[[vaults]]
+id = "a"
+path = "/tmp/a"
+[[providers]]
+id = "p"
+kind = "local"
+flavor = "ollama"
+base_url = "http://127.0.0.1:11434"
+"#;
+    let p = Profile::parse(v1).unwrap();
+    assert_eq!(p.version, 2);
+    assert!(p.providers[0].enabled);
+    assert_eq!(p.providers[0].priority, 100);
+    let p2 = Profile::parse(&v1.replace("flavor", "priority = 5\nenabled = false\nflavor")).unwrap();
+    assert!(!p2.providers[0].enabled);
+    assert_eq!(p2.providers[0].priority, 5);
 }
 
 #[test]

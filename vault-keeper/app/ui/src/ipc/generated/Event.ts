@@ -7,4 +7,4 @@ import type { Usage } from "./Usage";
 /**
  * Événements poussés vers l'UI (et la CLI en mode `--follow`).
  */
-export type Event = { "type": "job_updated", job: Job, } | { "type": "usage_recorded", usage: Usage, } | { "type": "pause_changed", scope: PauseScope, paused: boolean, } | { "type": "egress", record: EgressRecord, } | { "type": "log", level: string, message: string, };
+export type Event = { "type": "job_updated", job: Job, } | { "type": "usage_recorded", usage: Usage, } | { "type": "cost_estimated", job_id: string, provider: string, model: string, input_tokens: number, output_tokens: number, cost_usd: number, } | { "type": "pause_changed", scope: PauseScope, paused: boolean, } | { "type": "egress", record: EgressRecord, } | { "type": "log", level: string, message: string, };

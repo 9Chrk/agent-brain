@@ -2,7 +2,9 @@
 #![allow(clippy::disallowed_methods)]
 
 use super::*;
+use crate::actions::ReviewRecord;
 use std::sync::Mutex as StdMutex;
+use vk_types::actions::ActionKind;
 use vk_types::provider::Caps;
 
 /// Fournisseur simulé : enregistre chaque requête et renvoie `reply`.
@@ -12,11 +14,20 @@ pub struct Mock {
     pub reply: StdMutex<serde_json::Value>,
     pub seen: StdMutex<Vec<LlmRequest>>,
     pub tokens: u64,
+    /// Réponse dédiée aux requêtes de classification (sinon `reply`).
+    pub classify: StdMutex<Option<serde_json::Value>>,
 }
 
 impl Mock {
     fn new(id: &str, kind: ProviderKind, reply: serde_json::Value) -> Arc<Self> {
-        Arc::new(Self { id: id.into(), kind, reply: StdMutex::new(reply), seen: StdMutex::new(vec![]), tokens: 100 })
+        Arc::new(Self {
+            id: id.into(),
+            kind,
+            reply: StdMutex::new(reply),
+            seen: StdMutex::new(vec![]),
+            tokens: 100,
+            classify: StdMutex::new(None),
+        })
     }
     fn calls(&self) -> usize {
         self.seen.lock().unwrap().len()
@@ -56,6 +67,11 @@ impl Provider for Mock {
             at: now_iso(),
             latency_ms: 1,
         };
+        if req.task == LlmTask::Classify {
+            if let Some(c) = self.classify.lock().unwrap().clone() {
+                return Ok((c, u));
+            }
+        }
         Ok((self.reply.lock().unwrap().clone(), u))
     }
 }
@@ -127,9 +143,12 @@ folder = "04-Admin"
 pattern = "\\.png$"
 action = "skip"
 {extra}
+{classifier}
 "##,
         v = vault.display(),
-        i = inbox.display()
+        i = inbox.display(),
+        // Par défaut, le classeur LLM est coupé (les tests comptent les appels) ; surchargeable via `extra`.
+        classifier = if extra.contains("[llm.classifier]") { "" } else { "[llm.classifier]\nmode = \"heuristic\"" }
     );
     let paths = AppPaths::under(&d.path().join("app"));
     paths.ensure().unwrap();
@@ -289,7 +308,7 @@ fn global_pause_stops_before_route_and_resumes() {
     let j = drop_file(&env, "a.md", "contenu");
     env.e.run_until_idle(10).unwrap();
     let jj = job(&env, &j.id);
-    assert_eq!((jj.state, jj.stage), (JobState::Paused, Stage::Route), "conversion/archivage/masquage faits, pas plus");
+    assert_eq!((jj.state, jj.stage), (JobState::Paused, Stage::Classify), "conversion/archivage/masquage faits, pas plus");
     assert!(env.e.queue.get_json::<(String, String)>(&j.id, "redacted").unwrap().is_some());
     assert_eq!(cloud.calls(), 0);
     env.e.set_pause(PauseScope::Global, false).unwrap();
@@ -309,6 +328,37 @@ fn provider_pause_falls_back_to_local() {
     drop_file(&env, "b.md", "x");
     env.e.run_until_idle(10).unwrap();
     assert_eq!((cloud.calls(), local.calls()), (0, 1));
+}
+
+#[test]
+fn toggle_provider_off_reroutes_next_selection() {
+    let env = env("auto", "");
+    let cloud = Mock::new("cloud", ProviderKind::Api, distill_reply("01-Cours"));
+    let local = Mock::new("local", ProviderKind::Local, distill_reply("01-Cours"));
+    env.e.set_provider_override("cloud", cloud.clone());
+    env.e.set_provider_override("local", local.clone());
+    assert!(env.e.toggle_provider("inconnu", false).is_err());
+    env.e.toggle_provider("cloud", false).unwrap();
+    let st = env.e.status().unwrap();
+    assert!(!st.providers.iter().find(|p| p.id == "cloud").unwrap().enabled);
+    assert!(st.providers.iter().find(|p| p.id == "local").unwrap().enabled);
+    drop_file(&env, "b.md", "x");
+    env.e.run_until_idle(10).unwrap();
+    assert_eq!((cloud.calls(), local.calls()), (0, 1));
+    // réactivé : le routé repasse devant
+    env.e.toggle_provider("cloud", true).unwrap();
+    drop_file(&env, "c.md", "y");
+    env.e.run_until_idle(10).unwrap();
+    assert_eq!(cloud.calls(), 1);
+}
+
+#[test]
+fn detect_llms_uses_profile_ollama_url_and_stays_loopback() {
+    let env = env("auto", "");
+    // le profil de test déclare ollama sur 127.0.0.1:9 (rien n'écoute)
+    let d = env.e.detect_llms();
+    assert_eq!(d.ollama.base_url, "http://127.0.0.1:9");
+    assert!(!d.ollama.reachable);
 }
 
 #[test]
@@ -663,4 +713,369 @@ fn history_lists_applied_job_with_diff_and_obsidian_url() {
         assert!(env.e.history_diff(&j.id, bad).is_err(), "{bad}");
     }
     assert!(env.e.obsidian_url_for("job-inconnu", "01-Cours/Sous-groupes.md").is_err());
+}
+
+// ------------------------------------------------------------------ lot D : classification, routage, actions
+
+fn art<T: serde::de::DeserializeOwned>(env: &Env, job: &str, key: &str) -> Option<T> {
+    env.e.queue.get_json::<T>(job, key).unwrap()
+}
+
+/// Route qui capte tout document court (les documents des tests le sont).
+fn route_short(name: &str, provider: &str, action: &str, extra: &str) -> String {
+    format!(
+        "\n[[llm.routes]]\nname = \"{name}\"\nwhen = {{ length = \"short\" }}\nprovider = \"{provider}\"\naction = \"{action}\"\n{extra}\n"
+    )
+}
+
+fn split_reply() -> serde_json::Value {
+    serde_json::json!({
+        "moc_title": "Plan du cours", "folder": "01-Cours", "tags": ["maths"],
+        "notes": [
+            {"title": "Notion A", "body": "Contenu A", "tags": ["a"]},
+            {"title": "Notion B", "body": "Contenu B", "tags": ["b"]}
+        ],
+        "rationale": "découpe", "confidence": 0.9
+    })
+}
+
+fn watcher_extra(id: &str, line: &str) -> String {
+    format!("\n[[watchers]]\nid = \"{id}\"\npath = '/tmp/vk-inutilise-{id}'\nvault = \"main\"\n{line}\n")
+}
+
+fn submit_as(env: &Env, name: &str, content: &str, watcher: &str) -> Job {
+    let p = env.inbox.join(name);
+    std::fs::write(&p, content).unwrap();
+    env.e.submit_file(&p, SourceKind::Watcher { id: watcher.into() }, None).unwrap().0
+}
+
+#[test]
+fn secret_content_never_reaches_api_route() {
+    // « facture » → dossier secret : la route cloud est ignorée, le local distille.
+    let env = env("auto", &route_short("cloud-court", "cloud", "create", ""));
+    let cloud = Mock::new("cloud", ProviderKind::Api, distill_reply("01-Cours"));
+    let local = Mock::new("local", ProviderKind::Local, distill_reply("04-Admin"));
+    env.e.set_provider_override("cloud", cloud.clone());
+    env.e.set_provider_override("local", local.clone());
+    let j = drop_file(&env, "facture-edf.txt", "Montant 42 euros.");
+    env.e.run_until_idle(10).unwrap();
+    assert_eq!(job(&env, &j.id).state, JobState::Applied, "{:?}", job(&env, &j.id).last_error);
+    assert_eq!(cloud.calls(), 0, "secret jamais envoyé à l'API");
+    assert_eq!(local.calls(), 1);
+    let rp: vk_llm::route::RoutePlan = art(&env, &j.id, "route_plan").unwrap();
+    assert_eq!(rp.provider, "local");
+}
+
+#[test]
+fn llm_classifier_cannot_lower_sensitivity() {
+    let extra = format!("\n[llm.classifier]\nmode = \"auto\"\n{}", watcher_extra("prive", "sensitivity = \"private\""));
+    let env = env("auto", &extra);
+    let cloud = Mock::new("cloud", ProviderKind::Api, distill_reply("01-Cours"));
+    let local = Mock::new("local", ProviderKind::Local, distill_reply("01-Cours"));
+    *local.classify.lock().unwrap() = Some(serde_json::json!({"kind": "cours", "lang": "fr", "sensitivity": "public"}));
+    env.e.set_provider_override("cloud", cloud.clone());
+    env.e.set_provider_override("local", local.clone());
+    let j = submit_as(&env, "c.md", "contenu de cours", "prive");
+    env.e.run_until_idle(10).unwrap();
+    let c: vk_types::classify::Classification = art(&env, &j.id, "classification").unwrap();
+    assert_eq!(c.sensitivity, Sensitivity::Private);
+    assert_eq!(c.source, vk_types::classify::ClassSource::Llm);
+    assert_eq!(c.kind, vk_types::classify::DocKind::Cours);
+}
+
+#[test]
+fn garbage_classifier_keeps_heuristic_and_job_continues() {
+    let env = env("auto", "\n[llm.classifier]\nmode = \"auto\"\n");
+    let cloud = Mock::new("cloud", ProviderKind::Api, distill_reply("01-Cours"));
+    let local = Mock::new("local", ProviderKind::Local, distill_reply("01-Cours"));
+    *local.classify.lock().unwrap() = Some(serde_json::json!({"nope": 1}));
+    env.e.set_provider_override("cloud", cloud.clone());
+    env.e.set_provider_override("local", local.clone());
+    let j = drop_file(&env, "g.md", "du texte");
+    env.e.run_until_idle(10).unwrap();
+    assert_eq!(job(&env, &j.id).state, JobState::Applied, "{:?}", job(&env, &j.id).last_error);
+    let c: vk_types::classify::Classification = art(&env, &j.id, "classification").unwrap();
+    assert_eq!(c.source, vk_types::classify::ClassSource::Heuristic);
+}
+
+#[test]
+fn split_action_writes_notes_and_moc() {
+    let env = env("auto", &route_short("court-split", "cloud", "split", ""));
+    let cloud = Mock::new("cloud", ProviderKind::Api, split_reply());
+    env.e.set_provider_override("cloud", cloud.clone());
+    let j = drop_file(&env, "cours.md", "Un cours court.");
+    env.e.run_until_idle(10).unwrap();
+    assert_eq!(job(&env, &j.id).state, JobState::Applied, "{:?}", job(&env, &j.id).last_error);
+    assert_eq!(art::<ActionKind>(&env, &j.id, "action"), Some(ActionKind::Split));
+    let files = all_files(&env.vault);
+    for n in ["01-Cours/Notion A.md", "01-Cours/Notion B.md", "01-Cours/Plan du cours.md"] {
+        assert!(files.contains(&n.to_string()), "{n} absent : {files:?}");
+    }
+    let moc = std::fs::read_to_string(env.vault.join("01-Cours/Plan du cours.md")).unwrap();
+    assert!(moc.contains("Notion A") && moc.contains("Notion B"), "{moc}");
+}
+
+#[test]
+fn tasks_action_without_llm_extracts_checkboxes() {
+    let env = env("never_llm", &watcher_extra("taches", "write_action = \"tasks\""));
+    let cloud = Mock::new("cloud", ProviderKind::Api, serde_json::json!({}));
+    env.e.set_provider_override("cloud", cloud.clone());
+    let j = submit_as(&env, "todo.md", "# Réunion\n- [ ] acheter du lait\n- [x] fait\n- [ ] appeler Paul\n", "taches");
+    env.e.run_until_idle(10).unwrap();
+    assert_eq!(job(&env, &j.id).state, JobState::Applied, "{:?}", job(&env, &j.id).last_error);
+    assert_eq!(cloud.calls(), 0);
+    let f = all_files(&env.vault).into_iter().find(|f| f.ends_with("Tâches.md")).expect("note de tâches");
+    let t = std::fs::read_to_string(env.vault.join(f)).unwrap();
+    assert!(t.contains("- [ ] acheter du lait") && t.contains("- [ ] appeler Paul") && !t.contains("fait"), "{t}");
+}
+
+#[test]
+fn watcher_write_action_journal() {
+    let env = env("auto", &watcher_extra("jrnl", "write_action = \"journal\""));
+    let cloud = Mock::new("cloud", ProviderKind::Api, serde_json::json!({"summary": "Journée calme.", "tags": ["journal"]}));
+    env.e.set_provider_override("cloud", cloud.clone());
+    let j = submit_as(&env, "jour.md", "Rien de spécial aujourd'hui.", "jrnl");
+    env.e.run_until_idle(10).unwrap();
+    assert_eq!(job(&env, &j.id).state, JobState::Applied, "{:?}", job(&env, &j.id).last_error);
+    let f = all_files(&env.vault).into_iter().find(|f| f.contains("Journal/")).expect("note de journal");
+    assert!(std::fs::read_to_string(env.vault.join(f)).unwrap().contains("Journée calme."));
+}
+
+fn two_models(review: &str, local_reply: serde_json::Value) -> (Env, Arc<Mock>, Arc<Mock>) {
+    let env = env("auto", &route_short("duo", "cloud", "create", review));
+    let cloud = Mock::new("cloud", ProviderKind::Api, distill_reply("01-Cours"));
+    let local = Mock::new("local", ProviderKind::Local, local_reply);
+    env.e.set_provider_override("cloud", cloud.clone());
+    env.e.set_provider_override("local", local.clone());
+    (env, cloud, local)
+}
+
+#[test]
+fn reviewer_output_replaces_draft() {
+    let mut corrected = distill_reply("01-Cours");
+    corrected["title"] = "Version corrigée".into();
+    let (env, cloud, local) = two_models("review = { provider = \"local\", mode = \"review\" }", corrected);
+    let j = drop_file(&env, "r.md", "texte court");
+    env.e.run_until_idle(10).unwrap();
+    assert_eq!(job(&env, &j.id).state, JobState::Applied, "{:?}", job(&env, &j.id).last_error);
+    assert_eq!((cloud.calls(), local.calls()), (1, 1));
+    assert!(local.seen.lock().unwrap()[0].prompt.contains("[brouillon]"));
+    assert!(env.vault.join("01-Cours/Version corrigée.md").exists());
+    let r: ReviewRecord = art(&env, &j.id, "review").unwrap();
+    assert_eq!((r.mode.as_str(), r.kept.as_str()), ("review", "reviewer"));
+}
+
+#[test]
+fn vote_disagreement_forces_human_review() {
+    // Le second modèle propose un autre dossier (l'inbox) ⇒ revue humaine malgré la politique « auto ».
+    let inbox = {
+        let e = env("auto", "");
+        e.e.open_vault("main").unwrap().inbox_dir.clone()
+    };
+    let (env, cloud, local) = two_models("review = { provider = \"local\", mode = \"vote\" }", distill_reply(&inbox));
+    let j = drop_file(&env, "v.md", "texte court");
+    env.e.run_until_idle(10).unwrap();
+    let jj = job(&env, &j.id);
+    assert_eq!(jj.state, JobState::NeedsReview, "{:?}", jj.last_error);
+    assert_eq!((cloud.calls(), local.calls()), (1, 1));
+    let r: ReviewRecord = art(&env, &j.id, "review").unwrap();
+    assert!(!r.agreed);
+    assert_eq!(art::<bool>(&env, &j.id, "force_review"), Some(true));
+}
+
+#[test]
+fn cost_estimated_is_emitted_before_usage() {
+    let env = env("auto", "");
+    let cloud = Mock::new("cloud", ProviderKind::Api, distill_reply("01-Cours"));
+    env.e.set_provider_override("cloud", cloud.clone());
+    let rx = env.e.hub.subscribe();
+    let j = drop_file(&env, "e.md", "texte");
+    env.e.run_until_idle(10).unwrap();
+    let evs: Vec<Event> = rx.try_iter().collect();
+    let est = evs.iter().position(|e| matches!(e, Event::CostEstimated { .. })).expect("CostEstimated");
+    let usage = evs.iter().position(|e| matches!(e, Event::UsageRecorded { .. })).expect("UsageRecorded");
+    assert!(est < usage);
+    assert!(art::<crate::actions::CostEstimate>(&env, &j.id, "estimate").is_some());
+}
+
+#[test]
+fn explain_route_makes_no_provider_call() {
+    let env = env("auto", &route_short("court-split", "cloud", "split", ""));
+    let cloud = Mock::new("cloud", ProviderKind::Api, split_reply());
+    let local = Mock::new("local", ProviderKind::Local, split_reply());
+    env.e.set_provider_override("cloud", cloud.clone());
+    env.e.set_provider_override("local", local.clone());
+    let x = env.e.explain_route("cours.md", "Un cours court.", None).unwrap();
+    assert_eq!((x.provider.as_str(), x.action, x.route.as_deref()), ("cloud", ActionKind::Split, Some("court-split")));
+    assert!(x.est_input_tokens > 0);
+    assert_eq!((cloud.calls(), local.calls()), (0, 0));
+}
+
+#[test]
+fn disabled_provider_is_not_used_by_routes() {
+    let env = env("auto", &route_short("court", "cloud", "create", ""));
+    let cloud = Mock::new("cloud", ProviderKind::Api, distill_reply("01-Cours"));
+    let local = Mock::new("local", ProviderKind::Local, distill_reply("01-Cours"));
+    env.e.set_provider_override("cloud", cloud.clone());
+    env.e.set_provider_override("local", local.clone());
+    env.e.toggle_provider("cloud", false).unwrap();
+    let j = drop_file(&env, "d.md", "texte court");
+    env.e.run_until_idle(10).unwrap();
+    assert_eq!(job(&env, &j.id).state, JobState::Applied, "{:?}", job(&env, &j.id).last_error);
+    assert_eq!((cloud.calls(), local.calls()), (0, 1));
+}
+
+#[test]
+fn example_routes_preset_is_a_valid_profile_fragment() {
+    let base = r##"
+version = 1
+[[vaults]]
+id = "main"
+path = "/tmp/x"
+[[providers]]
+id = "ollama"
+kind = "local"
+flavor = "ollama"
+base_url = "http://127.0.0.1:11434"
+model_fast = "m"
+[[providers]]
+id = "anthropic"
+kind = "api"
+flavor = "anthropic"
+model_fast = "m"
+"##;
+    let ex = std::fs::read_to_string(presets().join("examples/routes-et-actions.toml")).unwrap();
+    let p = vk_config::Profile::parse(&format!("{base}\n{ex}")).unwrap();
+    assert!(p.validate().is_empty(), "{:?}", p.validate());
+    assert_eq!(p.llm.routes.len(), 4);
+}
+
+#[test]
+fn disabling_provider_cancels_its_in_flight_call() {
+    let env = env("auto", "");
+    let slow = Arc::new(Slow { started: Default::default() });
+    env.e.set_provider_override("cloud", slow.clone());
+    let j = drop_file(&env, "long3.md", "# Long\nEncore un document.");
+    let e2 = env.e.clone();
+    let t = std::thread::spawn(move || e2.run_until_idle(5));
+    while !slow.started.load(std::sync::atomic::Ordering::SeqCst) {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let t0 = std::time::Instant::now();
+    env.e.toggle_provider("cloud", false).unwrap();
+    t.join().unwrap().unwrap();
+    assert!(t0.elapsed() < std::time::Duration::from_secs(3), "appel en vol non annulé");
+    assert_eq!(job(&env, &j.id).state, JobState::Paused);
+    assert!(!env.e.profile().providers.iter().find(|p| p.id == "cloud").unwrap().enabled);
+}
+
+#[test]
+fn explain_route_uses_sensitivity_of_rule_folder() {
+    let env = env("auto", "");
+    let x = env.e.explain_route("facture-edf.txt", "Montant 42 euros.", None).unwrap();
+    assert_eq!(x.classification.sensitivity, Sensitivity::Secret);
+}
+
+#[test]
+fn journal_action_falls_back_to_create_when_destination_is_less_sensitive() {
+    // Document privé, journal sous l'inbox (public) : on n'écrit pas dans le journal.
+    let env = env("auto", &watcher_extra("jrnl", "write_action = \"journal\"\nsensitivity = \"private\""));
+    let mut p = env.e.profile();
+    p.vaults[0].sensitivity = Sensitivity::Public; // coffre public : l'inbox l'est aussi
+    env.e.set_profile(p).unwrap();
+    let cloud = Mock::new("cloud", ProviderKind::Api, distill_reply("01-Cours"));
+    env.e.set_provider_override("cloud", cloud.clone());
+    let j = submit_as(&env, "jour.md", "Note du jour privée.", "jrnl");
+    env.e.run_until_idle(10).unwrap();
+    assert_eq!(art::<ActionKind>(&env, &j.id, "action"), Some(ActionKind::Create));
+    assert!(!all_files(&env.vault).iter().any(|f| f.contains("Journal/")), "{:?}", all_files(&env.vault));
+}
+
+#[test]
+fn enrich_catalog_only_offers_notes_at_least_as_sensitive_as_the_document() {
+    let env = env("auto", &watcher_extra("enr", "write_action = \"enrich\"\nsensitivity = \"private\""));
+    std::fs::create_dir_all(env.vault.join("02-Perso")).unwrap();
+    std::fs::write(env.vault.join("02-Perso/Note-privee.md"), "---\ntitle: Note-privee\n---\n# p\n").unwrap();
+    let mut p = env.e.profile();
+    p.vaults[0].sensitivity = Sensitivity::Public;
+    p.vaults[0].folders.insert("02-Perso".into(), vk_config::FolderCfg { sensitivity: Some(Sensitivity::Private), ..Default::default() });
+    env.e.set_profile(p).unwrap();
+    let cloud = Mock::new("cloud", ProviderKind::Api, serde_json::json!({}));
+    env.e.set_provider_override("cloud", cloud.clone());
+    let _ = submit_as(&env, "e.md", "Contenu privé à ajouter.", "enr");
+    env.e.run_until_idle(10).unwrap();
+    let seen = cloud.seen.lock().unwrap();
+    assert!(!seen.is_empty(), "le LLM aurait dû être appelé");
+    let sys = &seen[0].system;
+    assert!(sys.contains("02-Perso/Note-privee"), "{sys}");
+    assert!(!sys.contains("Groupes"), "note publique offerte à un document privé : {sys}");
+}
+
+#[test]
+fn stored_route_plan_is_rechecked_at_distill() {
+    // Job routé vers l'API, puis politique `local_only` AVANT Distill : l'API n'est pas appelée.
+    let env = env("auto", &route_short("court", "cloud", "create", ""));
+    let cloud = Mock::new("cloud", ProviderKind::Api, distill_reply("01-Cours"));
+    let local = Mock::new("local", ProviderKind::Local, distill_reply("01-Cours"));
+    env.e.set_provider_override("cloud", cloud.clone());
+    env.e.set_provider_override("local", local.clone());
+    let p = env.inbox.join("lo.md");
+    std::fs::write(&p, "texte court").unwrap();
+    let (mut j, _) = env.e.submit_file(&p, SourceKind::Drop, None).unwrap();
+    let pipe = env.e.pipeline(&j.pipeline).unwrap();
+    j.state = JobState::Running;
+    while j.stage != Stage::Distill {
+        assert!(env.e.run_stage(&mut j, &pipe).is_ok());
+        assert!(env.e.advance(&mut j));
+    }
+    let rp: vk_llm::route::RoutePlan = art(&env, &j.id, "route_plan").unwrap();
+    assert_eq!(rp.provider, "cloud");
+    let mut prof = env.e.profile();
+    prof.llm.policy = vk_config::LlmPolicy::LocalOnly;
+    env.e.set_profile(prof).unwrap();
+    env.e.run_stage(&mut j, &pipe).unwrap();
+    assert_eq!(cloud.calls(), 0, "route mémorisée revérifiée : l'API n'est plus autorisée");
+    assert_eq!(local.calls(), 1);
+}
+
+#[test]
+fn classifier_floor_includes_sensitivity_of_rule_folder() {
+    // « facture » → dossier secret par règle : le classeur LLM configuré sur l'API
+    // ne doit jamais être appelé (le plancher inclut la sensibilité du dossier de la règle).
+    let env = env("auto", "\n[llm.classifier]\nmode = \"llm\"\nprovider = \"cloud\"\n");
+    let cloud = Mock::new("cloud", ProviderKind::Api, distill_reply("01-Cours"));
+    let local = Mock::new("local", ProviderKind::Local, distill_reply("04-Admin"));
+    env.e.set_provider_override("cloud", cloud.clone());
+    env.e.set_provider_override("local", local.clone());
+    let j = drop_file(&env, "facture-edf.txt", "Montant 42 euros.");
+    env.e.run_until_idle(10).unwrap();
+    assert_eq!(cloud.calls(), 0, "classeur API jamais appelé pour un dossier secret");
+    let c: vk_types::classify::Classification = art(&env, &j.id, "classification").unwrap();
+    assert_eq!(c.sensitivity, Sensitivity::Secret);
+}
+
+#[test]
+fn cloud_reviewer_never_sees_secret_folders_or_notes() {
+    // Rédacteur local + relecteur cloud : le prompt est partagé, donc il ne doit contenir
+    // ni dossier secret ni note secrète (la requête part vers un fournisseur non local).
+    let extra = format!(
+        "{}{}",
+        watcher_extra("prive", "sensitivity = \"private\""),
+        route_short("duo", "local", "create", "review = { provider = \"cloud\", mode = \"review\" }")
+    );
+    let env = env("auto", &extra);
+    std::fs::create_dir_all(env.vault.join("04-Admin")).unwrap();
+    std::fs::write(env.vault.join("04-Admin/Impots-secrets.md"), "---\ntitle: Impots-secrets\n---\n# x\n").unwrap();
+    let cloud = Mock::new("cloud", ProviderKind::Api, distill_reply("01-Cours"));
+    let local = Mock::new("local", ProviderKind::Local, distill_reply("01-Cours"));
+    env.e.set_provider_override("cloud", cloud.clone());
+    env.e.set_provider_override("local", local.clone());
+    let j = submit_as(&env, "p.md", "texte court privé", "prive");
+    env.e.run_until_idle(10).unwrap();
+    assert_eq!(job(&env, &j.id).state, JobState::Applied, "{:?}", job(&env, &j.id).last_error);
+    assert_eq!((cloud.calls(), local.calls()), (1, 1), "rédacteur local puis relecteur cloud");
+    for m in [&cloud, &local] {
+        let sys = m.seen.lock().unwrap()[0].system.clone();
+        assert!(!sys.contains("04-Admin") && !sys.contains("Impots-secrets"), "fuite dans le prompt de {} : {sys}", m.id);
+    }
 }

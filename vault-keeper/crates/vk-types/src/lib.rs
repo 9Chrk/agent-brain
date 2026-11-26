@@ -7,8 +7,12 @@
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
+pub mod actions;
+pub mod classify;
+pub mod detect;
 pub mod distill;
 pub mod provider;
+pub use detect::{DetectedAgent, LlmDetection, OllamaProbe};
 pub use distill::{DistillLink, DistillOutput};
 
 /// Identifiant de job (hex, 16 caractères).
@@ -113,6 +117,8 @@ pub enum Stage {
     Convert,
     Archive,
     Redact,
+    /// Classification (optionnelle) : nature, langue, sensibilité du document.
+    Classify,
     Route,
     Distill,
     Plan,
@@ -122,11 +128,12 @@ pub enum Stage {
 }
 
 impl Stage {
-    pub const ALL: [Stage; 10] = [
+    pub const ALL: [Stage; 11] = [
         Stage::Detect,
         Stage::Convert,
         Stage::Archive,
         Stage::Redact,
+        Stage::Classify,
         Stage::Route,
         Stage::Distill,
         Stage::Plan,
@@ -140,7 +147,7 @@ impl Stage {
     }
     /// Étapes qui consomment des tokens (bloquées par la pause / le budget).
     pub fn uses_llm(self) -> bool {
-        matches!(self, Stage::Route | Stage::Distill)
+        matches!(self, Stage::Classify | Stage::Route | Stage::Distill)
     }
     pub fn as_str(self) -> &'static str {
         match self {
@@ -148,6 +155,7 @@ impl Stage {
             Stage::Convert => "convert",
             Stage::Archive => "archive",
             Stage::Redact => "redact",
+            Stage::Classify => "classify",
             Stage::Route => "route",
             Stage::Distill => "distill",
             Stage::Plan => "plan",
@@ -423,6 +431,9 @@ pub struct LlmRequest {
     pub max_output_tokens: u32,
     pub sensitivity: Sensitivity,
     pub job_id: Option<JobId>,
+    /// Modèle imposé par une route (D2) ; sinon `model_fast` / `model_smart` du fournisseur.
+    #[serde(default)]
+    pub model: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -488,11 +499,32 @@ pub struct EgressRecord {
 #[serde(rename_all = "snake_case", tag = "type")]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub enum Event {
-    JobUpdated { job: Job },
-    UsageRecorded { usage: Usage },
-    PauseChanged { scope: PauseScope, paused: bool },
-    Egress { record: EgressRecord },
-    Log { level: String, message: String },
+    JobUpdated {
+        job: Job,
+    },
+    UsageRecorded {
+        usage: Usage,
+    },
+    /// Coût estimé d'un appel, émis **avant** l'envoi (jamais après `UsageRecorded` du même appel).
+    CostEstimated {
+        job_id: JobId,
+        provider: ProviderId,
+        model: String,
+        input_tokens: u64,
+        output_tokens: u64,
+        cost_usd: f64,
+    },
+    PauseChanged {
+        scope: PauseScope,
+        paused: bool,
+    },
+    Egress {
+        record: EgressRecord,
+    },
+    Log {
+        level: String,
+        message: String,
+    },
 }
 
 // ------------------------------------------------------------------ erreurs

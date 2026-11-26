@@ -1,0 +1,8 @@
+{
+  "kind": "create",
+  "files": {"01-Cours/Existante.md": "# Existante\n"},
+  "source": "99-Archives/2026/11/abc-cours.pdf",
+  "original_text": "Cours sur les groupes.",
+  "title_of_source": "cours.pdf",
+  "output": {"title": "Groupes", "folder": "01-Cours", "note_type": "fiche", "tags": ["maths"], "summary": "Résumé", "body": "Un groupe est un ensemble muni d'une loi.", "links": [{"target": "01-Cours/Existante", "label": "E"}, {"target": "01-Cours/Fantome", "label": "F"}], "confidence": 0.9, "rationale": "cours"}
+}

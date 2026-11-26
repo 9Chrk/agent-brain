@@ -78,6 +78,7 @@ pub fn from_kb_json(text: &str) -> VkResult<(Profile, Vec<String>)> {
                 vault,
                 folder,
                 note_type: None,
+                write_action: None,
             });
         }
     }
@@ -91,6 +92,7 @@ pub fn from_kb_json(text: &str) -> VkResult<(Profile, Vec<String>)> {
                 policy: None,
                 sensitivity: None,
                 folder: None,
+                write_action: None,
                 include: d_include(),
                 exclude: vec![".*".into(), "*.tmp".into()],
                 paused: false,
@@ -111,6 +113,8 @@ pub fn from_kb_json(text: &str) -> VkResult<(Profile, Vec<String>)> {
                 adapter: None,
                 budget: None,
                 timeout_s: cap.get("timeout_s").and_then(|x| x.as_u64()).unwrap_or(120),
+                enabled: true,
+                priority: 100,
             });
             p.llm.policy = LlmPolicy::LocalOnly;
             for t in ["classify", "distill", "recap"] {
