@@ -107,6 +107,26 @@ provider = "ollama"
 }
 
 #[test]
+fn model_starting_with_dash_is_rejected() {
+    let bad = r#"
+[[llm.routes]]
+name = "r"
+provider = "ollama"
+model = "--evil"
+review = { provider = "ollama", model = " -x" }
+"#;
+    let p: Profile = toml::from_str(&format!("{BASE}{bad}")).unwrap();
+    let e = p.validate().join("\n");
+    assert!(e.contains("route r : model ne doit pas"), "{e}");
+    assert!(e.contains("model du relecteur"), "{e}");
+    let mut p: Profile = toml::from_str(BASE).unwrap();
+    p.providers[0].model_fast = Some("--config=x".into());
+    p.providers[0].model_smart = Some("-y".into());
+    let e = p.validate().join("\n");
+    assert!(e.contains("model_fast") && e.contains("model_smart"), "{e}");
+}
+
+#[test]
 fn write_action_validated() {
     let mut p = Profile::parse(BASE).unwrap();
     p.watchers[0].write_action = Some("split".into());

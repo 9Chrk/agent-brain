@@ -519,6 +519,12 @@ impl Profile {
             if !valid_id(&p.id) {
                 e.push(format!("id de fournisseur invalide : {}", p.id));
             }
+            // Une valeur `--model` commençant par « - » serait lue comme une option par l'agent CLI.
+            for (champ, m) in [("model_fast", &p.model_fast), ("model_smart", &p.model_smart)] {
+                if m.as_deref().is_some_and(|m| m.trim_start().starts_with('-')) {
+                    e.push(format!("{}: {champ} ne doit pas commencer par « - »", p.id));
+                }
+            }
             match p.kind {
                 ProviderKind::Agent => {
                     if p.command.as_deref().unwrap_or("").is_empty() {

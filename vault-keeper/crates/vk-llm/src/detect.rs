@@ -45,7 +45,13 @@ pub fn probe_ollama(base_url: &str, timeout: Duration) -> OllamaProbe {
         Some(h) if is_loopback_host(h) => {}
         _ => return fail(base_url, "sondage refusé : hôte non loopback (127.0.0.1, localhost, [::1] uniquement)"),
     }
-    let url = format!("{}/api/tags", base_url.trim_end_matches('/'));
+    // URL reconstruite depuis l'URL analysée (sans requête ni fragment) : pas de concaténation de chaînes.
+    let mut probe_url = u.clone();
+    probe_url.set_query(None);
+    probe_url.set_fragment(None);
+    let path = format!("{}/api/tags", u.path().trim_end_matches('/'));
+    probe_url.set_path(&path);
+    let url = probe_url.to_string();
     let agent = ureq::AgentBuilder::new()
         .redirects(0)
         .timeout_connect(timeout)
@@ -115,6 +121,28 @@ mod tests {
             serve("HTTP/1.1 302 Found\r\nlocation: http://example.com/\r\ncontent-length: 0\r\nconnection: close\r\n\r\n".into());
         let p = probe_ollama(&url, Duration::from_secs(2));
         assert!(!p.reachable);
+    }
+
+    #[test]
+    fn probe_url_is_built_from_parsed_url_even_with_query() {
+        // `http://127.0.0.1:PORT?x` : la requête ne doit pas se retrouver dans le chemin.
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = l.local_addr().unwrap().port();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            if let Some(mut s) = l.incoming().flatten().next() {
+                let mut buf = [0u8; 2048];
+                let n = s.read(&mut buf).unwrap_or(0);
+                let _ = tx.send(String::from_utf8_lossy(&buf[..n]).lines().next().unwrap_or("").to_string());
+                let body = r#"{"models":[]}"#;
+                let _ =
+                    s.write_all(format!("HTTP/1.1 200 OK\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len()).as_bytes());
+            }
+        });
+        let p = probe_ollama(&format!("http://127.0.0.1:{port}?x"), Duration::from_secs(2));
+        assert!(p.reachable, "{:?}", p.error);
+        let line = rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert_eq!(line, "GET /api/tags HTTP/1.1");
     }
 
     #[test]

@@ -174,6 +174,12 @@ impl Engine {
 
     /// Remplace le profil (validé), le sauvegarde et reconstruit la liste blanche réseau.
     pub fn set_profile(&self, p: Profile) -> VkResult<()> {
+        let mut slot = self.profile.write().unwrap_or_else(|x| x.into_inner());
+        self.commit_profile(&mut slot, p)
+    }
+
+    /// Valide, sauvegarde et installe `p` ; l'appelant tient le verrou d'écriture du profil.
+    fn commit_profile(&self, slot: &mut Profile, p: Profile) -> VkResult<()> {
         let errs = p.validate();
         if !errs.is_empty() {
             return Err(VkError::Config(errs.join(" ; ")));
@@ -182,17 +188,30 @@ impl Engine {
         p.save(&self.paths.profile())?;
         let sink: Arc<dyn EgressSink> = Arc::new(AuditSink { queue: self.queue.clone(), hub: self.hub.clone() });
         *self.http.write().unwrap_or_else(|x| x.into_inner()) = GuardedHttp::new(guard, sink);
-        *self.profile.write().unwrap_or_else(|x| x.into_inner()) = p;
+        *slot = p;
         Ok(())
     }
 
     /// Active / désactive un fournisseur (profil sauvegardé, effet immédiat :
     /// la sélection relit le profil à chaque appel).
     pub fn toggle_provider(&self, id: &str, enabled: bool) -> VkResult<()> {
-        let mut p = self.profile();
-        let pc = p.providers.iter_mut().find(|x| x.id == id).ok_or_else(|| VkError::Config(format!("fournisseur inconnu : {id}")))?;
-        pc.enabled = enabled;
-        self.set_profile(p)
+        {
+            // Lecture-modification-écriture sous le verrou d'écriture du profil : une sauvegarde
+            // concurrente ne peut pas écraser (ni perdre) cette bascule.
+            let mut slot = self.profile.write().unwrap_or_else(|x| x.into_inner());
+            let mut p = slot.clone();
+            let pc = p.providers.iter_mut().find(|x| x.id == id).ok_or_else(|| VkError::Config(format!("fournisseur inconnu : {id}")))?;
+            pc.enabled = enabled;
+            self.commit_profile(&mut slot, p)?;
+        }
+        if !enabled {
+            // Annule les appels en vol de ce fournisseur (jeton remplacé : les prochains appels, après
+            // une réactivation, repartent d'un jeton neuf).
+            if let Some(t) = self.cancel_provider.lock().unwrap_or_else(|p| p.into_inner()).insert(id.to_string(), CancelToken::new()) {
+                t.cancel();
+            }
+        }
+        Ok(())
     }
 
     pub fn secrets(&self) -> &dyn SecretStore {

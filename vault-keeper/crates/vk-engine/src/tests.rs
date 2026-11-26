@@ -951,6 +951,32 @@ model_fast = "m"
 }
 
 #[test]
+fn disabling_provider_cancels_its_in_flight_call() {
+    let env = env("auto", "");
+    let slow = Arc::new(Slow { started: Default::default() });
+    env.e.set_provider_override("cloud", slow.clone());
+    let j = drop_file(&env, "long3.md", "# Long\nEncore un document.");
+    let e2 = env.e.clone();
+    let t = std::thread::spawn(move || e2.run_until_idle(5));
+    while !slow.started.load(std::sync::atomic::Ordering::SeqCst) {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let t0 = std::time::Instant::now();
+    env.e.toggle_provider("cloud", false).unwrap();
+    t.join().unwrap().unwrap();
+    assert!(t0.elapsed() < std::time::Duration::from_secs(3), "appel en vol non annulé");
+    assert_eq!(job(&env, &j.id).state, JobState::Paused);
+    assert!(!env.e.profile().providers.iter().find(|p| p.id == "cloud").unwrap().enabled);
+}
+
+#[test]
+fn explain_route_uses_sensitivity_of_rule_folder() {
+    let env = env("auto", "");
+    let x = env.e.explain_route("facture-edf.txt", "Montant 42 euros.", None).unwrap();
+    assert_eq!(x.classification.sensitivity, Sensitivity::Secret);
+}
+
+#[test]
 fn journal_action_falls_back_to_create_when_destination_is_less_sensitive() {
     // Document privé, journal sous l'inbox (public) : on n'écrit pas dans le journal.
     let env = env("auto", &watcher_extra("jrnl", "write_action = \"journal\"\nsensitivity = \"private\""));

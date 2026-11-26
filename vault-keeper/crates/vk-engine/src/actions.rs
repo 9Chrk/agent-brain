@@ -443,7 +443,9 @@ impl Engine {
         let profile = self.profile();
         let vid = vault.map(String::from).or_else(|| self.default_vault()).ok_or_else(|| VkError::Config("aucun coffre".into()))?;
         let vcfg = profile.vault(&vid).ok_or_else(|| VkError::Config(format!("coffre inconnu : {vid}")))?;
-        let class = vk_route::classify::heuristic(file_name, text, vcfg.sensitivity);
+        // Même plancher que l'étape Classify : inclut le dossier choisi par une règle.
+        let floor = vcfg.sensitivity.max(crate::classify::rule_floor(&profile, file_name, text, &vid, None));
+        let class = vk_route::classify::heuristic(file_name, text, floor);
         let mut notes = vec![];
         let plan = vk_llm::route::resolve(&profile, &class, &self.paused_providers()?);
         let rp = match plan {

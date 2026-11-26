@@ -137,9 +137,16 @@ impl Profile {
             if self.provider(&r.provider).is_none() {
                 e.push(format!("route {n} : fournisseur inconnu {}", r.provider));
             }
+            let dash = |m: &Option<String>| m.as_deref().is_some_and(|m| m.trim_start().starts_with('-'));
+            if dash(&r.model) {
+                e.push(format!("route {n} : model ne doit pas commencer par « - »"));
+            }
             if let Some(rv) = &r.review {
                 if self.provider(&rv.provider).is_none() {
                     e.push(format!("route {n} : relecteur inconnu {}", rv.provider));
+                }
+                if dash(&rv.model) {
+                    e.push(format!("route {n} : model du relecteur ne doit pas commencer par « - »"));
                 }
             }
             if let Some(a) = &r.action {
