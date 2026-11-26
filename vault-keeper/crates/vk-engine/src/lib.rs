@@ -173,6 +173,7 @@ impl Engine {
             lock_dir,
             thermal,
         });
+        let recovered = recovered + e.recover_derived()?;
         if recovered > 0 {
             e.hub.log("info", format!("{recovered} job(s) repris après un arrêt inattendu"));
         }

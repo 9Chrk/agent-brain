@@ -174,6 +174,29 @@ impl Engine {
         self.profile().vault(vault).map(|v| v.policy).unwrap_or_default()
     }
 
+    /// Reprise après crash de `submit_plan` : un job dérivé resté `Paused` (créé avant que son
+    /// plan soit posé) est remis en file s'il a son plan, sinon échoué (sinon il resterait
+    /// en pause pour toujours). Renvoie le nombre de jobs remis en file.
+    pub(crate) fn recover_derived(&self) -> VkResult<usize> {
+        let mut n = 0;
+        for j in self.queue.list(Some(JobState::Paused), 1000)? {
+            let derive = j.stage == Stage::Review
+                && j.last_error.is_none()
+                && j.source.origin == SourceKind::Hook
+                && j.source.name.starts_with("plan-");
+            if !derive {
+                continue;
+            }
+            if self.queue.get_artifact(&j.id, "plan")?.is_some() {
+                self.queue.set_state(&j.id, JobState::Queued, None)?;
+                n += 1;
+            } else {
+                self.queue.set_state(&j.id, JobState::Failed, Some("plan dérivé perdu après un arrêt inattendu"))?;
+            }
+        }
+        Ok(n)
+    }
+
     /// Met en file un job dérivé démarrant à `Review` avec ce plan (autre coffre que le job d'origine).
     /// Le job passe ensuite par Review → Apply normalement (politique du coffre, undo par job).
     pub fn submit_plan(&self, plan: WritePlan, origin_job: &str) -> VkResult<(Job, bool)> {

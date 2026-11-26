@@ -258,3 +258,26 @@ fn submit_plan_never_auto_applies_into_never_llm_vault() {
     assert_eq!(j.state, JobState::NeedsReview, "{:?}", j.last_error);
     assert!(!c.prefs.join("03-Ressources/x.md").exists());
 }
+
+#[test]
+fn recover_requeues_orphan_derived_jobs() {
+    let c = cap_env("auto");
+    write_transcript(&c, &[]);
+    let origin = c.e.capture(&request(&c, "SessionEnd")).unwrap().queued.unwrap();
+    // Simule un crash de submit_plan : job dérivé créé Paused, avec ou sans plan posé.
+    let mk = |name: &str, with_plan: bool| {
+        let source = SourceRef { origin: SourceKind::Hook, path: None, name: name.into(), sha256: vk_ingest::sha256_hex(name.as_bytes()) };
+        let (j, _) = c.e.queue.enqueue_at(JobKind::Text, source, "capture", Some("prefs"), 0, 0, Stage::Review, JobState::Paused).unwrap();
+        if with_plan {
+            let mut p = derived_plan("prefs");
+            p.job_id = j.id.clone();
+            c.e.queue.put_json(&j.id, "plan", &p).unwrap();
+        }
+        j.id
+    };
+    let (avec, sans) = (mk("plan-a.md", true), mk("plan-b.md", false));
+    assert_eq!(c.e.recover_derived().unwrap(), 1);
+    assert_eq!(c.e.queue.get(&avec).unwrap().unwrap().state, JobState::Queued);
+    assert_eq!(c.e.queue.get(&sans).unwrap().unwrap().state, JobState::Failed);
+    assert_eq!(c.e.queue.get(&origin).unwrap().unwrap().state, JobState::Queued, "job d'origine intact");
+}
