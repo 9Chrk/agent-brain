@@ -8,6 +8,7 @@
 //! distantes ne sont pas téléchargées), aucune écriture disque, limites de
 //! taille contre les bombes de décompression.
 
+pub mod capture;
 pub mod converters;
 pub mod redact;
 

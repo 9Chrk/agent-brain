@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 vk-types.workspace = true
 vk-vault.workspace = true
+vk-config.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

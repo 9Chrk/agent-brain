@@ -101,6 +101,7 @@ pub fn from_kb_json(text: &str) -> VkResult<(Profile, Vec<String>)> {
         }
     }
     if let Some(cap) = v.get("capture") {
+        import_capture(&mut p, cap);
         if cap.get("backend").and_then(|x| x.as_str()) == Some("ollama") {
             p.providers.push(ProviderCfg {
                 id: "ollama".into(),
@@ -137,6 +138,33 @@ pub fn from_kb_json(text: &str) -> VkResult<(Profile, Vec<String>)> {
     Ok((p, warns))
 }
 
+/// Seuils de `capture.*` + coffres de mémoire (`AgentMemory` / `PersonalVault` s'ils existent).
+fn import_capture(p: &mut Profile, cap: &serde_json::Value) {
+    let num = |k: &str| cap.get(k).and_then(|x| x.as_u64()).map(|n| n as usize);
+    let has = |id: &str| p.vaults.iter().any(|v| v.id == id);
+    let (mem, prefs) = (has("AgentMemory"), has("PersonalVault"));
+    let c = &mut p.capture;
+    if let Some(b) = cap.get("enabled").and_then(|x| x.as_bool()) {
+        c.enabled = b;
+    }
+    c.min_new_user_turns = num("min_new_user_turns").unwrap_or(c.min_new_user_turns);
+    c.min_new_chars = num("min_new_chars").unwrap_or(c.min_new_chars);
+    c.recap_min_user_turns = num("recap_min_user_turns").unwrap_or(c.recap_min_user_turns);
+    c.max_transcript_chars = num("max_transcript_chars").unwrap_or(c.max_transcript_chars);
+    if let Some(f) = cap.get("min_confidence").and_then(|x| x.as_f64()) {
+        c.min_confidence = f as f32;
+    }
+    if let Some(m) = cap.get("milestone_patterns").and_then(|x| x.as_array()) {
+        c.milestone_patterns = m.iter().filter_map(|x| x.as_str()).map(String::from).collect();
+    }
+    if mem {
+        c.vault = Some("AgentMemory".into());
+    }
+    if prefs {
+        c.prefs_vault = Some("PersonalVault".into());
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -149,18 +177,26 @@ mod tests {
                "01-Cours": {"color": "#38bdf8", "default_type": "fiche"},
                "04-Administratif": {"color": "#f87171"}
             }},
-            "ULBVault": {"path": "~/Obsidian/ULB"}
+            "ULBVault": {"path": "~/Obsidian/ULB"},
+            "AgentMemory": {"path": "~/Obsidian/AgentMemory"}
           },
           "routing": {"inbox_dir": "~/Inbox-Obsidian", "rules": [
              {"pattern": "facture", "action": "route", "vault": "PersonalVault", "folder": "04-Administratif"},
              {"pattern": "\\.png$", "action": "skip"},
              {"pattern": "x", "action": "import-chatgpt"}
           ]},
-          "capture": {"backend": "ollama", "ollama_model": "qwen2.5:7b"},
+          "capture": {"backend": "ollama", "ollama_model": "qwen2.5:7b", "min_new_user_turns": 5, "min_new_chars": 4000,
+                      "milestone_patterns": ["git tag"], "max_transcript_chars": 9000},
           "secrets_regex": ["AKIA[0-9A-Z]{16}"]
         }"##;
         let (p, warns) = from_kb_json(j).unwrap();
-        assert_eq!(p.vaults.len(), 2);
+        assert_eq!(p.vaults.len(), 3);
+        assert_eq!(p.capture.min_new_user_turns, 5);
+        assert_eq!(p.capture.min_new_chars, 4000);
+        assert_eq!(p.capture.milestone_patterns, vec!["git tag".to_string()]);
+        assert_eq!(p.capture.max_transcript_chars, 9000);
+        assert_eq!(p.capture.vault.as_deref(), Some("AgentMemory"));
+        assert_eq!(p.capture.prefs_vault.as_deref(), Some("PersonalVault"));
         let pv = p.vault("PersonalVault").unwrap();
         assert_eq!(pv.folders["04-Administratif"].sensitivity, Some(Sensitivity::Secret));
         assert_eq!(p.routing.rules.len(), 2);

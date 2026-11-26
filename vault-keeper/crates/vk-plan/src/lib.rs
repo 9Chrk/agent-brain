@@ -8,6 +8,7 @@
 //!   modification concurrente (Obsidian, synchro) avant d'appliquer.
 
 pub mod actions;
+pub mod capture;
 
 use vk_types::{today, DistillOutput, Usage, VkError, VkResult, WriteOp, WritePlan};
 use vk_vault::{render::slugify, Vault};

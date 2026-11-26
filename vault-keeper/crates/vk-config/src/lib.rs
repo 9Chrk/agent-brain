@@ -18,7 +18,9 @@ mod llm_route;
 pub use llm_route::{ClassifierCfg, ClassifierMode, LlmRoute, OneOrMany, ReviewMode, RouteReview, RouteWhen};
 use vk_types::{ProviderKind, ReviewPolicy, Sensitivity, VkError, VkResult};
 
+pub mod capture;
 pub mod kb_import;
+pub use capture::CaptureCfg;
 
 pub const PROFILE_VERSION: u32 = 2;
 
@@ -99,6 +101,8 @@ pub struct Profile {
     pub redact: RedactCfg,
     #[serde(default)]
     pub app: AppCfg,
+    #[serde(default)]
+    pub capture: CaptureCfg,
 }
 
 impl Default for Profile {
@@ -112,6 +116,7 @@ impl Default for Profile {
             routing: RoutingCfg::default(),
             redact: RedactCfg::default(),
             app: AppCfg::default(),
+            capture: CaptureCfg::default(),
         }
     }
 }
@@ -587,6 +592,7 @@ impl Profile {
                 e.push(format!("redact : regex invalide {p}"));
             }
         }
+        e.extend(self.capture.validate(|id| self.vault(id).is_some()));
         // Aucun secret dans le profil (P : secrets jamais sur disque en clair).
         if let Ok(text) = toml::to_string(self) {
             if looks_like_secret(&text) {
