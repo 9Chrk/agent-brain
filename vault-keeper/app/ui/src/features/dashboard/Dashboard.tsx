@@ -1,13 +1,18 @@
-import { fmtTokens } from "../../ipc/api";
+import { lazy, Suspense, useMemo } from "react";
+import { fmtTokens, isTauri } from "../../ipc/api";
+import { MOCK_CORTEX } from "../../ipc/mock-cortex";
 import { useVk } from "../../store";
 import { StageBar, StateTag } from "../../components/ui";
 import type { ScreenProps } from "../../nav";
-import { BrainCanvas } from "./BrainCanvas";
+import { cortexFromVaults } from "./cortex/graph";
 import "./dashboard.css";
+
+// three.js (~600 Ko) n'est chargé qu'à l'ouverture de l'Accueil, pas au démarrage de l'app.
+const Cortex = lazy(() => import("./cortex/Cortex").then((m) => ({ default: m.Cortex })));
 
 const hhmm = (at: number) => new Date(at).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
 
-/** Accueil : instruments du jour, cerveau ASCII vivant, fil d'activité et journal. */
+/** Accueil : instruments du jour, cortex 3D des coffres, fil d'activité et journal. */
 export function Dashboard({ go }: ScreenProps) {
   const { jobs, feed, globalPaused, status } = useVk();
 
@@ -18,6 +23,13 @@ export function Dashboard({ go }: ScreenProps) {
   const failed = jobs.filter((j) => j.state === "failed").length;
   const tokens = status?.providers.reduce((a, p) => a + p.tokens_today, 0) ?? 0;
   const recent = jobs.slice(0, 10);
+
+  // Données réelles dans l'app (un domaine par coffre, une note par fichier ingéré) ;
+  // jeu d'exemple avec le backend simulé. Le graphe n'est reconstruit que si sa forme change.
+  const vaults = status?.vaults;
+  const shape = isTauri() ? JSON.stringify([vaults, jobs.map((j) => [j.id, j.vault, j.pipeline])]) : "demo";
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const cortex = useMemo(() => (isTauri() ? cortexFromVaults(vaults ?? [], jobs) : MOCK_CORTEX), [shape]);
 
   return (
     <div className="hm">
@@ -46,7 +58,9 @@ export function Dashboard({ go }: ScreenProps) {
 
       <div className="hm-main">
         <figure className="hm-brain">
-          <BrainCanvas jobs={jobs} />
+          <Suspense fallback={<div className="cx-wait" aria-busy="true" />}>
+            <Cortex data={cortex} jobs={jobs} />
+          </Suspense>
           <figcaption>
             <span>{globalPaused ? "En pause — l'IA attend, la conversion continue." : running ? `${running} fichier(s) en route vers tes coffres` : "Au repos"}</span>
             <button className="hm-link" onClick={() => go("drop")}>

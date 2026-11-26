@@ -11,10 +11,9 @@
 .hm-d.down { color: var(--danger); }
 .hm-stat.hot .hm-v { color: var(--accent); }
 
-.hm-main { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: var(--space-8); }
+.hm-main { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: var(--space-6); }
 .hm-brain { margin: 0; display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
-.brain { position: relative; height: clamp(300px, 56vh, 600px); }
-.brain canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.cx-wait { height: clamp(420px, calc(100vh - 230px), 860px); border-radius: 14px; background: radial-gradient(circle at 50% 48%, #090b11 0%, #06070a 56%, #040508 100%); }
 .hm-brain figcaption { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-3); font-size: 12.5px; color: var(--fg-muted); }
 
 .hm-link { border: 0; background: none; padding: 0; font: inherit; color: var(--accent); cursor: pointer; }
