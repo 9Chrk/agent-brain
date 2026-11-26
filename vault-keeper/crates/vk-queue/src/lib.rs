@@ -63,6 +63,11 @@ CREATE TABLE IF NOT EXISTS audit (
   bytes_out INTEGER NOT NULL, bytes_in INTEGER NOT NULL, tokens INTEGER NOT NULL,
   payload_sha256 TEXT NOT NULL, allowed INTEGER NOT NULL, reason TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS purges (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  at TEXT NOT NULL, job_id TEXT NOT NULL, vault TEXT,
+  reverted INTEGER NOT NULL, kept INTEGER NOT NULL, archive_removed INTEGER NOT NULL
+);
 "#;
 
 pub const SCHEMA_VERSION: i64 = 1;
@@ -226,6 +231,60 @@ impl Queue {
             )
             .map_err(e)?;
         Ok(j)
+    }
+
+    /// Comme [`Queue::update`] mais ne touche pas un job `cancelled` (annulé / purgé
+    /// pendant qu'il tournait) : le pipeline ne peut pas écraser une annulation.
+    /// `None` si le job est annulé (ou inconnu).
+    pub fn update_unless_cancelled(&self, job: &Job) -> VkResult<Option<Job>> {
+        let mut j = job.clone();
+        j.updated_at = now_iso();
+        let n = self
+            .c()
+            .execute(
+                "UPDATE jobs SET state=?2, stage=?3, attempts=?4, priority=?5, est_tokens=?6, vault=?7, last_error=?8, updated_at=?9, pipeline=?10 WHERE id=?1 AND state != 'cancelled'",
+                params![j.id, j.state.as_str(), j.stage.as_str(), j.attempts, j.priority, j.est_tokens as i64, j.vault, j.last_error, j.updated_at, j.pipeline],
+            )
+            .map_err(e)?;
+        Ok((n > 0).then_some(j))
+    }
+
+    /// Supprime tous les artefacts d'un job (contenu brut, converti, prompt, plan…).
+    pub fn delete_artifacts(&self, job: &str) -> VkResult<usize> {
+        self.c().execute("DELETE FROM artifacts WHERE job_id=?1", [job]).map_err(e)
+    }
+
+    /// Trace d'une purge — jamais de contenu du document, seulement des compteurs.
+    pub fn record_purge(&self, job: &str, vault: Option<&str>, reverted: usize, kept: usize, archive_removed: bool) -> VkResult<()> {
+        self.c()
+            .execute(
+                "INSERT INTO purges(at,job_id,vault,reverted,kept,archive_removed) VALUES(?1,?2,?3,?4,?5,?6)",
+                params![now_iso(), job, vault, reverted as i64, kept as i64, archive_removed as i64],
+            )
+            .map_err(e)?;
+        Ok(())
+    }
+
+    /// Supprime le journal d'annulation d'un job (il contient du contenu de notes).
+    pub fn delete_undo_for_job(&self, job: &str) -> VkResult<usize> {
+        self.c().execute("DELETE FROM undo WHERE job_id=?1", [job]).map_err(e)
+    }
+
+    /// Un autre job non annulé partage-t-il ce contenu (donc la même archive brute) ?
+    pub fn other_live_job_with_sha(&self, sha: &str, vault: Option<&str>, exclude: &str) -> VkResult<bool> {
+        self.c()
+            .query_row(
+                "SELECT COUNT(*) FROM jobs WHERE sha256=?1 AND id != ?2 AND state != 'cancelled' AND vault IS ?3",
+                params![sha, exclude, vault],
+                |r| r.get::<_, i64>(0),
+            )
+            .map(|n| n > 0)
+            .map_err(e)
+    }
+
+    /// Nombre de purges enregistrées pour un job.
+    pub fn purge_count(&self, job: &str) -> VkResult<u64> {
+        self.c().query_row("SELECT COUNT(*) FROM purges WHERE job_id=?1", [job], |r| r.get::<_, i64>(0)).map(|n| n as u64).map_err(e)
     }
 
     pub fn set_state(&self, id: &str, state: JobState, err: Option<&str>) -> VkResult<Option<Job>> {

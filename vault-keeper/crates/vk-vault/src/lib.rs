@@ -264,6 +264,34 @@ impl Vault {
         Ok(rel)
     }
 
+    /// « Purger » : supprime l'archive brute d'un job. **Seule suppression hors
+    /// annulation** : le chemin doit être sous `archive_dir`, jailé, non symlink,
+    /// un fichier régulier, et son contenu doit avoir l'empreinte `expected_sha`
+    /// (sinon `Conflict` : ce n'est plus l'archive du job, on n'y touche pas).
+    /// `Ok(false)` si le fichier n'existe plus.
+    pub fn purge_raw_archive(&self, rel: &str, expected_sha: &str) -> VkResult<bool> {
+        let norm = rel.replace('\\', "/");
+        let prefix = format!("{}/", self.archive_dir.trim_end_matches('/'));
+        if !norm.starts_with(&prefix) {
+            return Err(VkError::Jail(format!("{rel} (hors du dossier d'archive)")));
+        }
+        let abs = self.jail(&norm)?;
+        let _g = self.lock()?;
+        let md = match fs::symlink_metadata(&abs) {
+            Ok(m) => m,
+            Err(_) => return Ok(false),
+        };
+        if !md.file_type().is_file() {
+            return Err(VkError::Jail(format!("{rel} (pas un fichier régulier)")));
+        }
+        let bytes = fs::read(&abs).map_err(|e| VkError::Other(e.to_string()))?;
+        if !sha256_hex(&bytes).eq_ignore_ascii_case(expected_sha) {
+            return Err(VkError::Conflict(norm));
+        }
+        fs::remove_file(&abs).map_err(|e| VkError::Other(e.to_string()))?;
+        Ok(true)
+    }
+
     /// Calcule le résultat de chaque op **sans écrire** (aperçu de revue),
     /// en enchaînant les ops sur un même fichier.
     pub fn preview(&self, plan: &WritePlan, today: &str) -> VkResult<Vec<OpPreview>> {

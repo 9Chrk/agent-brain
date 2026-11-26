@@ -98,7 +98,32 @@ pub struct Engine {
     overrides: RwLock<BTreeMap<String, Arc<dyn Provider>>>,
     cancel_global: RwLock<CancelToken>,
     cancel_provider: Mutex<BTreeMap<String, CancelToken>>,
+    /// Jobs en cours de traitement : jeton d'annulation propre au job + drapeau « purgé ».
+    active: Mutex<BTreeMap<String, ActiveJob>>,
+    /// Sérialise les écritures du pipeline (archive, apply, jardinage) avec `purge` :
+    /// après une purge, plus aucune écriture du job n'est possible.
+    write_gate: Mutex<()>,
     lock_dir: PathBuf,
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct ActiveJob {
+    pub token: CancelToken,
+    pub purged: bool,
+}
+
+/// Résultat d'une purge.
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct PurgeReport {
+    /// Écritures du coffre annulées.
+    pub reverted: u32,
+    /// Fichiers modifiés depuis par l'utilisateur : conservés.
+    pub kept: Vec<String>,
+    /// L'archive brute a été supprimée.
+    pub archive_removed: bool,
+    /// Pourquoi l'archive n'a pas été supprimée (partagée, empreinte différente…).
+    pub archive_note: Option<String>,
 }
 
 impl Engine {
@@ -126,6 +151,8 @@ impl Engine {
             overrides: RwLock::new(BTreeMap::new()),
             cancel_global: RwLock::new(CancelToken::new()),
             cancel_provider: Mutex::new(BTreeMap::new()),
+            active: Mutex::new(BTreeMap::new()),
+            write_gate: Mutex::new(()),
             lock_dir,
         });
         if recovered > 0 {
@@ -329,6 +356,32 @@ impl Engine {
         CancelToken::child_of(&[&g, &p])
     }
 
+    /// Jeton d'un appel LLM / outil d'un job : annulé par la pause globale, celle du
+    /// fournisseur, OU l'annulation / la purge du job.
+    pub(crate) fn cancel_token_for_job(&self, job: &str, provider: &str) -> CancelToken {
+        let g = self.cancel_global.read().unwrap_or_else(|p| p.into_inner()).clone();
+        let p = self.cancel_provider.lock().unwrap_or_else(|x| x.into_inner()).entry(provider.into()).or_default().clone();
+        let j = self.active.lock().unwrap_or_else(|x| x.into_inner()).entry(job.into()).or_default().token.clone();
+        CancelToken::child_of(&[&g, &p, &j])
+    }
+
+    /// Annule les appels en cours d'un job ; `purged` pose le drapeau de purge.
+    fn abort_active(&self, job: &str, purged: bool) {
+        if let Some(a) = self.active.lock().unwrap_or_else(|x| x.into_inner()).get_mut(job) {
+            a.token.cancel();
+            a.purged |= purged;
+        }
+    }
+
+    /// Verrou d'écriture du pipeline ; `Cancelled` si le job a été annulé / purgé entre-temps.
+    pub(crate) fn write_gate(&self, job: &str) -> VkResult<std::sync::MutexGuard<'_, ()>> {
+        let g = self.write_gate.lock().unwrap_or_else(|x| x.into_inner());
+        match self.queue.get(job)? {
+            Some(j) if j.state != JobState::Cancelled => Ok(g),
+            _ => Err(VkError::Cancelled),
+        }
+    }
+
     pub fn paused_providers(&self) -> VkResult<BTreeSet<String>> {
         Ok(self
             .queue
@@ -488,6 +541,9 @@ impl Engine {
         if !matches!(j.state, JobState::Failed | JobState::Cancelled | JobState::WaitingBudget | JobState::Paused) {
             return Err(VkError::Other("seul un job échoué, annulé ou bloqué peut être relancé".into()));
         }
+        if self.queue.purge_count(job)? > 0 {
+            return Err(VkError::Other("job purgé : son contenu a été supprimé, redéposez le fichier".into()));
+        }
         j.state = JobState::Queued;
         j.last_error = None;
         let j = self.queue.update(&j)?;
@@ -506,7 +562,52 @@ impl Engine {
         if let Some(j) = self.queue.set_state(job, JobState::Cancelled, Some("annulé par l'utilisateur"))? {
             self.emit_job(&j);
         }
+        // Coupe l'appel LLM / outil en vol (l'état Cancelled n'est plus écrasé par le pipeline).
+        self.abort_active(job, false);
         Ok(())
+    }
+
+    /// « Purger » : annule complètement un job. Coupe l'appel en vol, annule ses
+    /// écritures dans le coffre (sauf notes modifiées depuis : conservées et
+    /// signalées), supprime l'archive brute (empreinte vérifiée), ses artefacts
+    /// et son journal d'annulation, puis trace la purge (sans contenu).
+    pub fn purge(&self, job: &str) -> VkResult<PurgeReport> {
+        let j = self.queue.get(job)?.ok_or_else(|| VkError::Other("job inconnu".into()))?;
+        if let Some(u) = self.queue.set_state(job, JobState::Cancelled, Some("purgé"))? {
+            self.emit_job(&u);
+        }
+        self.abort_active(job, true);
+        // Après ce verrou, aucune écriture du pipeline pour ce job n'est plus possible
+        // (archive / apply / jardinage vérifient l'état sous le même verrou).
+        let _gate = self.write_gate.lock().unwrap_or_else(|x| x.into_inner());
+        let mut report = PurgeReport::default();
+        let (ok, conflicts) = self.revert_entries(self.queue.undo_for_job(job)?)?;
+        report.reverted = ok as u32;
+        report.kept = conflicts;
+        if let Some(rel) = self.queue.get_json::<String>(job, "archive")? {
+            let sha = &j.source.sha256;
+            if self.queue.other_live_job_with_sha(sha, j.vault.as_deref(), job)? {
+                report.archive_note = Some("archive partagée avec un autre job : conservée".into());
+            } else {
+                match j.vault.as_deref().map(|v| self.open_vault(v)).transpose()?.map(|v| v.purge_raw_archive(&rel, sha)) {
+                    Some(Ok(removed)) => report.archive_removed = removed,
+                    Some(Err(e)) => report.archive_note = Some(e.to_string()),
+                    None => {}
+                }
+            }
+        }
+        self.queue.delete_artifacts(job)?;
+        self.queue.delete_undo_for_job(job)?;
+        self.queue.record_purge(job, j.vault.as_deref(), ok, report.kept.len(), report.archive_removed)?;
+        let msg = if report.kept.is_empty() {
+            "purgé".to_string()
+        } else {
+            format!("purgé ({} note(s) modifiée(s) conservée(s))", report.kept.len())
+        };
+        if let Some(u) = self.queue.set_state(job, JobState::Cancelled, Some(&msg))? {
+            self.emit_job(&u);
+        }
+        Ok(report)
     }
 
     fn revert_entries(&self, entries: Vec<(i64, String, String)>) -> VkResult<(usize, Vec<String>)> {
