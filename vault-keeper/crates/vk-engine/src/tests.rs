@@ -1025,7 +1025,7 @@ fn stored_route_plan_is_rechecked_at_distill() {
     let pipe = env.e.pipeline(&j.pipeline).unwrap();
     j.state = JobState::Running;
     while j.stage != Stage::Distill {
-        assert!(matches!(env.e.run_stage(&mut j, &pipe), Ok(_)));
+        assert!(env.e.run_stage(&mut j, &pipe).is_ok());
         assert!(env.e.advance(&mut j));
     }
     let rp: vk_llm::route::RoutePlan = art(&env, &j.id, "route_plan").unwrap();
