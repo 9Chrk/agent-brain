@@ -153,3 +153,18 @@ fn loopback_detection() {
     assert!(!is_loopback_url("http://127.0.0.1.evil.com"));
     assert!(!is_loopback_url("http://localhost.evil.com"));
 }
+
+#[test]
+fn thermal_mode_roundtrips_and_defaults_to_balanced() {
+    use vk_types::system::ThermalMode;
+    // Ancien profil sans le champ : équilibré.
+    let old = Profile::parse("version = 1\n[app]\nlanguage = \"fr\"\n").unwrap();
+    assert_eq!(old.app.thermal_mode, ThermalMode::Balanced);
+    assert_eq!(Profile::default().app.thermal_mode, ThermalMode::Balanced);
+    // Valeur explicite, puis aller-retour TOML.
+    let p = Profile::parse("version = 1\n[app]\nthermal_mode = \"quiet\"\n").unwrap();
+    assert_eq!(p.app.thermal_mode, ThermalMode::Quiet);
+    let text = toml::to_string(&p).unwrap();
+    assert!(text.contains("thermal_mode = \"quiet\""), "{text}");
+    assert_eq!(Profile::parse(&text).unwrap().app.thermal_mode, ThermalMode::Quiet);
+}

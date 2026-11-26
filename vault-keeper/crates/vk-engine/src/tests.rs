@@ -1079,3 +1079,5 @@ fn cloud_reviewer_never_sees_secret_folders_or_notes() {
         assert!(!sys.contains("04-Admin") && !sys.contains("Impots-secrets"), "fuite dans le prompt de {} : {sys}", m.id);
     }
 }
+
+mod thermal;

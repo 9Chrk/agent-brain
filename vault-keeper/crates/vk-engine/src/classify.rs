@@ -74,6 +74,7 @@ impl Engine {
             sensitivity: sens,
             job_id: Some(job.id.clone()),
             model: None,
+            local: self.local_hints_for(pid),
         };
         let provider = self.provider(pid)?;
         let est = provider.estimate(&req);

@@ -194,6 +194,7 @@ fn req() -> LlmRequest {
         sensitivity: Sensitivity::Secret,
         job_id: Some("j1".into()),
         model: None,
+        local: Default::default(),
     }
 }
 
@@ -306,4 +307,24 @@ fn request_model_overrides_provider_model() {
     prov.call_json(&r, &serde_json::json!({"type":"object"}), &CancelToken::new()).unwrap();
     assert!(s.bodies.lock().unwrap()[0].contains("modele-impose"));
     assert_eq!(prov.model_for(&r), "modele-impose");
+}
+
+#[test]
+fn ollama_options_carry_thermal_hints_only_when_set() {
+    let s = spy(200, "", r#"{"message":{"content":"{\"a\":1}"},"prompt_eval_count":1,"eval_count":1}"#);
+    let (p, cfg) = local_provider(s.port, "ollama");
+    let http = GuardedHttp::new(EgressGuard::from_profile(&p).unwrap(), Arc::new(NullSink));
+    let prov = providers::build(&cfg, http, None, Arc::new(Pricing::default())).unwrap();
+    let schema = serde_json::json!({"type":"object"});
+    // Sans bridage : ni num_thread ni num_ctx.
+    prov.call_json(&req(), &schema, &CancelToken::new()).unwrap();
+    let mut r = req();
+    r.local = vk_types::system::LocalHints { num_thread: Some(3), num_ctx: Some(2048) };
+    prov.call_json(&r, &schema, &CancelToken::new()).unwrap();
+    let bodies = s.bodies.lock().unwrap();
+    let v0: serde_json::Value = serde_json::from_str(&bodies[0]).unwrap();
+    assert!(v0["options"].get("num_thread").is_none() && v0["options"].get("num_ctx").is_none());
+    let v1: serde_json::Value = serde_json::from_str(&bodies[1]).unwrap();
+    assert_eq!(v1["options"]["num_thread"], 3);
+    assert_eq!(v1["options"]["num_ctx"], 2048);
 }

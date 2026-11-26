@@ -56,3 +56,10 @@ Légende : ✅ fait et testé · 🟡 fait, à valider en conditions réelles ·
 | D2 | Coût estimé avant envoi (`estimate`, `Event::CostEstimated`), `explain_route` / IPC | ✅ | tests `cost_estimated_is_emitted_before_usage`, `explain_route_makes_no_provider_call` |
 | D4 | Actions `create/enrich/split/merge/tag_link/journal/tasks` de bout en bout | ✅ | tests `split_action_*`, `tasks_action_*`, `watcher_write_action_journal` |
 | D3/D5 | Agent `qwen-code`, détection Ollama / CLI | 🟡 | testés avec faux binaires / faux serveurs ; à valider avec de vrais modèles |
+
+## Lot E1 (v0.2) — régulation thermique
+
+| § | Élément | État | Où / preuve |
+|---|---|---|---|
+| E1-a | Sondes en lecture seule + gouverneur pur à hystérésis | ✅ | `crates/vk-system`, `docs/architecture/thermal.md` |
+| E1-b | Intégration moteur : pause thermique du LLM local (mémoire), bridage Ollama (`num_thread` / `num_ctx`), pause entre jobs du worker, `Event::SystemChanged`, `app.thermal_mode`, `vk thermal`, IPC `thermal_status` / `set_thermal_mode` | ✅ (code) / 🟡 | `vk-engine/src/thermal.rs`, tests `tests/thermal.rs` (sonde simulée) ; sondes OS réelles à valider sur macOS / Windows ; aucun écran UI |

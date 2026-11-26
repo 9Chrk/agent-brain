@@ -435,6 +435,9 @@ pub struct LlmRequest {
     /// Modèle imposé par une route (D2) ; sinon `model_fast` / `model_smart` du fournisseur.
     #[serde(default)]
     pub model: Option<String>,
+    /// Bridage thermique pour un fournisseur local (Ollama) ; ignoré ailleurs.
+    #[serde(default)]
+    pub local: system::LocalHints,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

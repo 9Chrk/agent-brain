@@ -22,6 +22,8 @@ use vk_types::*;
 struct AppState {
     engine: Arc<Engine>,
     daemon: Mutex<Option<vk_engine::vk_watch_handle::Handle>>,
+    /// Fil d'échantillonnage thermique : arrêté à la destruction de l'état de l'app.
+    _thermal: vk_engine::thermal::ThermalHandle,
 }
 
 type R<T> = Result<T, String>;
@@ -164,6 +166,16 @@ fn set_pause(s: State<'_, AppState>, scope: PauseScope, paused: bool) -> R<()> {
 #[tauri::command]
 fn toggle_provider(s: State<'_, AppState>, id: String, enabled: bool) -> R<()> {
     s.engine.toggle_provider(&id, enabled).map_err(e)
+}
+
+#[tauri::command]
+fn thermal_status(s: State<'_, AppState>) -> system::ThermalStatus {
+    s.engine.thermal_status()
+}
+
+#[tauri::command]
+fn set_thermal_mode(s: State<'_, AppState>, mode: system::ThermalMode) -> R<system::ThermalStatus> {
+    s.engine.set_thermal_mode(mode).map_err(e)
 }
 
 /// Explique le routage d'un texte (classification, route, action, coût estimé) : aucun appel LLM.
@@ -344,7 +356,8 @@ pub fn run() {
             let engine = Engine::open(paths, presets_dir(app.handle()), secrets)?;
             bridge_events(app.handle().clone(), engine.clone());
             let daemon = if engine.profile().vaults.is_empty() { None } else { engine.spawn_daemon().ok() };
-            app.manage(AppState { engine: engine.clone(), daemon: Mutex::new(daemon) });
+            let thermal = engine.spawn_thermal(Box::new(vk_system::OsProbe::new()));
+            app.manage(AppState { engine: engine.clone(), daemon: Mutex::new(daemon), _thermal: thermal });
             let _ = app.global_shortcut().register(shortcut);
 
             // Tray : pause, état, ouvrir, quitter.
@@ -403,6 +416,8 @@ pub fn run() {
             undo_hours,
             set_pause,
             toggle_provider,
+            thermal_status,
+            set_thermal_mode,
             explain_route,
             detect_llms,
             get_profile,

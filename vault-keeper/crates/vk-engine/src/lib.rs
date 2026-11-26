@@ -11,6 +11,7 @@ pub mod classify;
 pub mod history;
 pub mod pipeline;
 pub mod prompts;
+pub mod thermal;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -111,6 +112,8 @@ pub struct Engine {
     /// après une purge, plus aucune écriture du job n'est possible.
     write_gate: Mutex<()>,
     lock_dir: PathBuf,
+    /// Régulation thermique (Lot E1) : gouverneur + sonde, voir `thermal.rs`.
+    pub(crate) thermal: Arc<thermal::Thermal>,
 }
 
 #[derive(Debug, Default)]
@@ -145,6 +148,7 @@ impl Engine {
         let sink: Arc<dyn EgressSink> = Arc::new(AuditSink { queue: queue.clone(), hub: hub.clone() });
         let http = GuardedHttp::new(EgressGuard::from_profile(&profile)?, sink);
         let lock_dir = paths.data_dir.join("locks");
+        let thermal = Arc::new(thermal::Thermal::new(profile.app.thermal_mode));
         let e = Arc::new(Self {
             paths,
             presets_dir,
@@ -161,6 +165,7 @@ impl Engine {
             active: Mutex::new(BTreeMap::new()),
             write_gate: Mutex::new(()),
             lock_dir,
+            thermal,
         });
         if recovered > 0 {
             e.hub.log("info", format!("{recovered} job(s) repris après un arrêt inattendu"));
@@ -174,8 +179,13 @@ impl Engine {
 
     /// Remplace le profil (validé), le sauvegarde et reconstruit la liste blanche réseau.
     pub fn set_profile(&self, p: Profile) -> VkResult<()> {
-        let mut slot = self.profile.write().unwrap_or_else(|x| x.into_inner());
-        self.commit_profile(&mut slot, p)
+        let mode = p.app.thermal_mode;
+        {
+            let mut slot = self.profile.write().unwrap_or_else(|x| x.into_inner());
+            self.commit_profile(&mut slot, p)?;
+        }
+        // Le mode thermique édité via le profil s'applique sans redémarrage.
+        self.sync_thermal_mode(mode)
     }
 
     /// Valide, sauvegarde et installe `p` ; l'appelant tient le verrou d'écriture du profil.
@@ -371,16 +381,21 @@ impl Engine {
             _ => {}
         }
         if !paused {
-            // Les jobs en pause / en attente de budget repartent.
-            for st in [JobState::Paused, JobState::WaitingBudget] {
-                for j in self.queue.list(Some(st), 10_000)? {
-                    if let Some(u) = self.queue.set_state(&j.id, JobState::Queued, None)? {
-                        self.emit_job(&u);
-                    }
+            self.requeue_paused_jobs()?;
+        }
+        self.hub.emit(Event::PauseChanged { scope, paused });
+        Ok(())
+    }
+
+    /// Les jobs en pause / en attente de budget repartent (reprise utilisateur ou thermique).
+    pub(crate) fn requeue_paused_jobs(&self) -> VkResult<()> {
+        for st in [JobState::Paused, JobState::WaitingBudget] {
+            for j in self.queue.list(Some(st), 10_000)? {
+                if let Some(u) = self.queue.set_state(&j.id, JobState::Queued, None)? {
+                    self.emit_job(&u);
                 }
             }
         }
-        self.hub.emit(Event::PauseChanged { scope, paused });
         Ok(())
     }
 
@@ -418,8 +433,10 @@ impl Engine {
         }
     }
 
+    /// Fournisseurs en pause : pauses utilisateur (persistées) + fournisseurs locaux
+    /// en pause thermique (en mémoire, voir `thermal.rs`).
     pub fn paused_providers(&self) -> VkResult<BTreeSet<String>> {
-        Ok(self
+        let mut set: BTreeSet<String> = self
             .queue
             .paused_scopes()?
             .into_iter()
@@ -427,7 +444,9 @@ impl Engine {
                 PauseScope::Provider(p) => Some(p),
                 _ => None,
             })
-            .collect())
+            .collect();
+        set.extend(self.thermal_paused_providers());
+        Ok(set)
     }
 
     // ------------------------------------------------------------ fournisseurs
@@ -465,6 +484,7 @@ impl Engine {
             sensitivity: Sensitivity::Public,
             job_id: None,
             model: None,
+            local: self.local_hints_for(id),
         };
         let schema =
             serde_json::json!({"type":"object","additionalProperties":false,"required":["ok"],"properties":{"ok":{"type":"boolean"}}});

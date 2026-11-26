@@ -1,5 +1,6 @@
 //! Mode daemon : watchers + worker en tâche de fond. Arrêt = `drop` du handle.
 
+use crate::thermal::sleep_unless_stopped;
 use crate::Engine;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc};
@@ -42,8 +43,16 @@ pub fn spawn(engine: Arc<Engine>) -> VkResult<Handle> {
     let (e2, s2) = (engine, stop.clone());
     std::thread::spawn(move || {
         while !s2.load(Ordering::SeqCst) {
-            match e2.run_until_idle(50) {
+            // Bridage thermique (Lot E1) : 0 = aucun job ; sinon pause entre deux jobs.
+            let t = e2.thermal_throttle();
+            if t.max_concurrent_jobs == 0 {
+                sleep_unless_stopped(Duration::from_secs(1), &s2);
+                continue;
+            }
+            let batch = if t.cooldown_ms > 0 { 1 } else { 50 };
+            match e2.run_until_idle(batch) {
                 Ok(0) | Err(_) => std::thread::sleep(Duration::from_millis(700)),
+                Ok(_) if t.cooldown_ms > 0 => sleep_unless_stopped(Duration::from_millis(t.cooldown_ms), &s2),
                 Ok(_) => {}
             }
         }

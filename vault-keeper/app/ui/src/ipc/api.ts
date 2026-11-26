@@ -17,9 +17,11 @@ import type { WritePlan } from "./generated/WritePlan";
 import type { PauseScope } from "./generated/PauseScope";
 import type { LlmDetection } from "./generated/LlmDetection";
 import type { RouteExplanation } from "./generated/RouteExplanation";
+import type { ThermalMode } from "./generated/ThermalMode";
+import type { ThermalStatus } from "./generated/ThermalStatus";
 import { mockBackend } from "./mock";
 
-export type { Event, FileChangeKind, HistoryDiff, HistoryEntry, Job, JobState, OpPreview, EgressRecord, Status, Usage, WritePlan, PauseScope, LlmDetection };
+export type { Event, FileChangeKind, HistoryDiff, HistoryEntry, Job, JobState, OpPreview, EgressRecord, Status, Usage, WritePlan, PauseScope, LlmDetection, ThermalMode, ThermalStatus };
 
 /** Rapport qualité (miroir de `vk_garden::LintReport`). */
 export interface LintReport {
@@ -100,7 +102,7 @@ export interface ProfileJson {
   llm: { policy: "local_only" | "local_first" | "cloud_first" | "off"; routing: Record<string, string>; local_fallback: boolean; monthly_budget?: number };
   routing: { rules: RoutingRule[] };
   redact: { extra_patterns: string[]; entropy: boolean };
-  app: { ascii_background: boolean; updates: boolean; language: string; default_pipeline: string; preview_prompts: boolean };
+  app: { ascii_background: boolean; updates: boolean; language: string; default_pipeline: string; preview_prompts: boolean; thermal_mode: ThermalMode };
 }
 
 export interface QuestionOption {
@@ -144,6 +146,10 @@ export interface Backend {
   toggleProvider(id: string, enabled: boolean): Promise<void>;
   explainRoute(fileName: string, text: string, vault?: string): Promise<RouteExplanation>;
   detectLlms(): Promise<LlmDetection>;
+  /** Régulation thermique : état courant (régime, bridage, dernière mesure). */
+  thermalStatus(): Promise<ThermalStatus>;
+  /** Change le profil thermique (persisté dans le profil) et renvoie le nouvel état. */
+  setThermalMode(mode: ThermalMode): Promise<ThermalStatus>;
   getProfile(): Promise<string>;
   saveProfile(toml: string): Promise<void>;
   profileJson(): Promise<ProfileJson>;
@@ -189,6 +195,8 @@ function tauriBackend(invoke: Invoke, listen: (cb: (e: Event) => void) => Promis
     toggleProvider: (id, enabled) => invoke("toggle_provider", { id, enabled }),
     explainRoute: (fileName, text, vault) => invoke("explain_route", { fileName, text, vault: vault ?? null }),
     detectLlms: () => invoke("detect_llms"),
+    thermalStatus: () => invoke("thermal_status"),
+    setThermalMode: (mode) => invoke("set_thermal_mode", { mode }),
     getProfile: () => invoke("get_profile"),
     saveProfile: (toml) => invoke("save_profile", { toml }),
     profileJson: () => invoke("profile_json"),

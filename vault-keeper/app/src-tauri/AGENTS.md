@@ -8,4 +8,6 @@
 
 **Historique** : `history(limit)`, `history_diff(job, path)` (lecture seule) et `open_in_obsidian(job, path)`. Cette dernière obtient l'URL via `Engine::obsidian_url_for` (chemin validé contre le journal d'annulation du job), vérifie qu'elle commence par `obsidian://open?` puis l'ouvre avec `tauri-plugin-opener` **appelé uniquement depuis Rust** (`app.opener().open_url`). Le plugin est enregistré mais aucune permission `opener:*` n'est donnée à la fenêtre (`check-boundaries.sh` l'interdit) : le front ne peut rien ouvrir lui-même. Aucun réseau (schéma d'application local) ; pas de `process::Command` dans le code du projet.
 
+**Thermique (E1)** : `thermal_status` et `set_thermal_mode(mode)` (persiste `app.thermal_mode`) ; le setup lance `Engine::spawn_thermal(OsProbe)` et garde le handle dans `AppState`. L'événement `system_changed` passe par le pont `vk-event`. Pas d'écran UI pour l'instant (`api.ts` / `mock.ts` seulement).
+
 **Ajouter une commande** : fonction `#[tauri::command]` → `generate_handler!` → `app/ui/src/ipc/api.ts` (+ `mock.ts`). Voir `docs/extending/add-screen.md`.
