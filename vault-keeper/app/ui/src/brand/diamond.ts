@@ -4,11 +4,17 @@ import { hash2, ALIEN } from "../ascii/fx";
 
 const FILL = " ·:-=+*#%@";
 
+const GIRDLE = 0.3;
+
+/** Demi-largeur de la silhouette à la hauteur `y` ∈ [0, 1] (table 0,42 → ceinture 1 → pointe 0). */
+export function diamondHalfWidth(y: number): number {
+  return y < GIRDLE ? 0.42 + (y / GIRDLE) * 0.58 : (1 - y) / (1 - GIRDLE);
+}
+
 /** Ombrage de la facette (lumière en haut à gauche), ou -1 hors du diamant, -2 trou de serrure. */
 export function diamondShade(u: number, y: number): number {
   // u ∈ [-1, 1] (gauche → droite), y ∈ [0, 1] (table → pointe)
-  const GIRDLE = 0.3;
-  const half = y < GIRDLE ? 0.42 + (y / GIRDLE) * 0.58 : (1 - y) / (1 - GIRDLE);
+  const half = diamondHalfWidth(y);
   if (y < 0 || y > 1 || Math.abs(u) > half) return -1;
   // trou de serrure (sur le pavillon)
   const kx = u / 0.11, ky = (y - 0.47) / 0.11;

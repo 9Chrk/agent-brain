@@ -283,19 +283,6 @@ textarea.code { width: 100%; font-family: var(--font-mono); font-size: 12px; }
 .toast-ok .glyph { color: var(--ok); } .toast-error .glyph { color: var(--danger); } .toast-warn .glyph { color: var(--warn); } .toast-info .glyph { color: var(--fg-muted); }
 @keyframes toast-in { from { opacity: 0; transform: translateY(12px) scale(0.96); } }
 
-/* ---------- splash */
-.splash { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; background: var(--bg); transition: opacity var(--motion-slow) var(--ease-out), transform var(--motion-slow) var(--ease-out); }
-.splash.out { opacity: 0; transform: scale(1.02); pointer-events: none; }
-.splash-inner { display: flex; flex-direction: column; align-items: center; gap: var(--space-4); }
-.splash-art { margin: 0; font: 13px/1 var(--font-mono); color: var(--accent); white-space: pre; text-shadow: 0 0 18px color-mix(in srgb, var(--accent) 45%, transparent); }
-.splash-name { font: 600 13px var(--font-mono); letter-spacing: 0.5em; text-transform: uppercase; color: var(--fg); padding-left: 0.5em; }
-.splash-steps { list-style: none; margin: 0; padding: 0; width: 300px; display: flex; flex-direction: column; gap: 4px; font: 12px var(--font-mono); }
-.splash-steps li { display: flex; justify-content: space-between; color: var(--fg-faint); transition: color var(--motion); }
-.splash-steps li.done { color: var(--fg-muted); }
-.splash-steps li.done .st { color: var(--ok); }
-.splash-steps li.cur { color: var(--fg); }
-.splash-bar { width: 300px; }
-
 @media (prefers-reduced-motion: reduce) {
   .stagebar .cur, .feed h3 .dot, .skeleton::after { animation: none; }
   .page, .stagger > *, .job, .log li, .crumb-anim, .dots i, .panel-body.opening, .nav-pages.opening, .shell.side-anim .sidebar .nav, .shell.side-anim .content > * { animation: none; }
