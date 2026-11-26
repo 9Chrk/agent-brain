@@ -132,6 +132,7 @@ mod tests {
             include: vec!["*.md".into(), "*.pdf".into()],
             exclude: vec!["brouillon*".into()],
             paused: false,
+            mirror: false,
         }
     }
 

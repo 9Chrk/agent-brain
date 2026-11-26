@@ -509,7 +509,8 @@ impl Engine {
             Stage::Garden => {
                 let _gate = self.write_gate(&id)?;
                 let written: Vec<String> = self.queue.get_json(&id, "applied")?.unwrap_or_default();
-                if let (Some(v), false) = (job.vault.as_deref(), written.is_empty()) {
+                let gardened = job.vault.as_deref().and_then(|v| self.profile().vault(v).map(|c| c.gardened)).unwrap_or(true);
+                if let (Some(v), false, true) = (job.vault.as_deref(), written.is_empty(), gardened) {
                     let only: Vec<String> = written.iter().map(|w| w.trim_end_matches(".md").to_string()).collect();
                     let r = self.open_vault(v).and_then(|vault| {
                         if let Some(plan) = vk_garden::autolink_plan(&vault, Some(&only), 5)? {

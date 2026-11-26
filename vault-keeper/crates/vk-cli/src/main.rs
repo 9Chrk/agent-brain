@@ -137,6 +137,9 @@ enum Cmd {
         path: PathBuf,
         #[arg(long)]
         force: bool,
+        /// Affiche le profil qui serait créé (TOML) et les avertissements, sans rien écrire.
+        #[arg(long)]
+        dry_run: bool,
     },
     /// Exporter / importer le profil (sans secret) pour recréer un setup.
     Profile {
@@ -544,6 +547,9 @@ fn main() -> Result<()> {
                 for n in &r.outside_allowed {
                     println!("  hors dossiers autorisés {n}");
                 }
+                for (n, h) in &r.duplicate_sections {
+                    println!("  sections dupliquées {n} : {}", h.join(" | "));
+                }
             });
         }
         Cmd::Garden { vault } => {
@@ -597,14 +603,21 @@ fn main() -> Result<()> {
             let d = e.route_test(&name, &content, None)?;
             out(json, &d, || println!("{d:?}"));
         }
-        Cmd::ImportKbConfig { path, force } => {
-            if e.paths.profile().exists() && !force {
-                bail!("un profil existe déjà : --force pour le remplacer");
+        Cmd::ImportKbConfig { path, force, dry_run } => {
+            let r = vk_config::kb_import::from_kb_json_report(&std::fs::read_to_string(&path)?)?;
+            if dry_run {
+                println!("{}", r.profile.to_toml()?);
+            } else {
+                if e.paths.profile().exists() && !force {
+                    bail!("un profil existe déjà : --force pour le remplacer");
+                }
+                e.set_profile(r.profile)?;
+                println!("✓ profil importé depuis {}", path.display());
             }
-            let (p, warns) = vk_config::kb_import::from_kb_json(&std::fs::read_to_string(&path)?)?;
-            e.set_profile(p)?;
-            println!("✓ profil importé depuis {}", path.display());
-            for w in warns {
+            for n in r.notes {
+                println!("ℹ {n}");
+            }
+            for w in r.warnings {
                 println!("⚠ {w}");
             }
         }

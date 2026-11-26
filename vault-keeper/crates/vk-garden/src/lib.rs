@@ -3,24 +3,25 @@
 //! * [`lint`] : rapport qualité (frontmatter requis, liens cassés, notes orphelines).
 //! * [`autolink_plan`] : `WritePlan` d'`AddLink` quand une note mentionne le
 //!   titre d'une autre (jamais de réécriture du texte : on ajoute sous `## Liens`).
-//! * [`graph_json`] : couleurs du graphe Obsidian à partir des dossiers du profil.
+//! * [`graph_json`] / [`graph_json_with`] : couleurs du graphe Obsidian (dossiers, groupes
+//!   par coffre, groupes transverses, palette) — même ordre que `kb/graph.py`.
+//! * Lint « sections dupliquées » : détection seule (port de `deduplicate_body` de
+//!   `kb/cleaner.py`) ; la réécriture automatique a été abandonnée (jamais de réécriture).
 //!
 //! Lecture seule sur le disque : toute écriture passe par `vk-vault`.
 
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
 use unicode_normalization::UnicodeNormalization;
-use vk_config::VaultCfg;
+use vk_config::{GraphCfg, GraphGroup, Profile, VaultCfg};
 use vk_types::{VkResult, WriteOp, WritePlan};
 use vk_vault::{render, Vault};
 
-/// Champs requis par type (comme `note_types` de kb).
-pub fn required_fields(note_type: &str) -> &'static [&'static str] {
-    match note_type {
-        "session" => &["title", "type", "tags", "created", "source"],
-        _ => &["title", "type", "tags", "created"],
-    }
+/// Champs requis par type, valeurs intégrées (profil sans `note_types`).
+pub fn required_fields(note_type: &str) -> Vec<String> {
+    vk_config::default_required_fields(note_type)
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -30,11 +31,18 @@ pub struct LintReport {
     pub broken_links: Vec<(String, String)>,
     pub orphans: Vec<String>,
     pub outside_allowed: Vec<String>,
+    /// (note, titres de sections répétés) — rapport seul, rien n'est réécrit.
+    #[serde(default)]
+    pub duplicate_sections: Vec<(String, Vec<String>)>,
 }
 
 impl LintReport {
     pub fn issues(&self) -> usize {
-        self.missing_fields.len() + self.broken_links.len() + self.orphans.len() + self.outside_allowed.len()
+        self.missing_fields.len()
+            + self.broken_links.len()
+            + self.orphans.len()
+            + self.outside_allowed.len()
+            + self.duplicate_sections.len()
     }
 }
 
@@ -53,7 +61,70 @@ fn resolve<'a>(link: &str, notes: &'a [String], by_name: &'a BTreeMap<String, Ve
     notes.iter().find(|n| norm(n) == l).or_else(|| by_name.get(&l).and_then(|v| v.first()))
 }
 
+/// Section répétée dans une note : titre exact, lignes déjà présentes dans la
+/// première occurrence (doublons stricts) et lignes nouvelles (à fusionner à la main).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DuplicateSection {
+    pub heading: String,
+    pub repeated_lines: usize,
+    pub new_lines: usize,
+}
+
+/// Détecte les titres de section répétés (port **détection seule** de
+/// `deduplicate_body` de `kb/cleaner.py`). Les `#` dans un bloc de code ne sont pas des titres.
+pub fn duplicate_sections(body: &str) -> Vec<DuplicateSection> {
+    let mut first: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    let mut found: Vec<DuplicateSection> = vec![];
+    let mut cur: Option<(String, bool)> = None; // (titre, est un doublon)
+    let mut fenced = false;
+    for line in body.lines() {
+        if line.trim_start().starts_with("```") || line.trim_start().starts_with("~~~") {
+            fenced = !fenced;
+        }
+        if !fenced && line.starts_with('#') {
+            let h = line.trim().to_string();
+            if first.contains_key(&h) {
+                if !found.iter().any(|d| d.heading == h) {
+                    found.push(DuplicateSection { heading: h.clone(), repeated_lines: 0, new_lines: 0 });
+                }
+                cur = Some((h, true));
+            } else {
+                first.insert(h.clone(), BTreeSet::new());
+                cur = Some((h, false));
+            }
+            continue;
+        }
+        let t = line.trim();
+        if t.is_empty() {
+            continue;
+        }
+        match &cur {
+            Some((h, false)) => {
+                first.entry(h.clone()).or_default().insert(t.to_string());
+            }
+            Some((h, true)) => {
+                let seen = first.get(h).map(|s| s.contains(t)).unwrap_or(false);
+                if let Some(d) = found.iter_mut().find(|d| &d.heading == h) {
+                    if seen {
+                        d.repeated_lines += 1;
+                    } else {
+                        d.new_lines += 1;
+                    }
+                }
+            }
+            None => {}
+        }
+    }
+    found
+}
+
+/// Lint avec les valeurs intégrées (équivaut à un profil sans `note_types`).
 pub fn lint(vault: &Vault) -> VkResult<LintReport> {
+    lint_with(vault, &Profile::default())
+}
+
+/// Lint piloté par le profil (`note_types.<type>.required`).
+pub fn lint_with(vault: &Vault, profile: &Profile) -> VkResult<LintReport> {
     let notes = vault.iter_notes();
     let mut by_name: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for n in &notes {
@@ -69,11 +140,14 @@ pub fn lint(vault: &Vault) -> VkResult<LintReport> {
         if !vault.folder_allowed(n) && !is_index && n.contains('/') && !top.eq_ignore_ascii_case(&vault.archive_dir) {
             r.outside_allowed.push(n.clone());
         }
-        let (fields, raw, _) = render::split_frontmatter(&text);
+        let (fields, raw, body) = render::split_frontmatter(&text);
+        let dups = duplicate_sections(body);
+        if !dups.is_empty() {
+            r.duplicate_sections.push((n.clone(), dups.into_iter().map(|d| d.heading).collect()));
+        }
         if !raw.is_empty() {
             let ty = fields.iter().find(|(k, _)| k == "type").map(|(_, v)| v.as_str()).unwrap_or("note");
-            let missing: Vec<String> =
-                required_fields(ty).iter().filter(|f| !fields.iter().any(|(k, _)| k == *f)).map(|s| s.to_string()).collect();
+            let missing: Vec<String> = profile.required_fields(ty).into_iter().filter(|f| !fields.iter().any(|(k, _)| k == f)).collect();
             if !missing.is_empty() {
                 r.missing_fields.push((n.clone(), missing));
             }
@@ -154,18 +228,64 @@ pub fn autolink_plan(vault: &Vault, only: Option<&[String]>, max_links: usize) -
     }))
 }
 
-/// `.obsidian/graph.json` fusionné : on remplace `colorGroups`, on garde le reste.
+fn color_group(query: &str, color: &str) -> Option<serde_json::Value> {
+    let rgb = u32::from_str_radix(color.trim_start_matches('#'), 16).ok()?;
+    Some(serde_json::json!({"query": query, "color": {"a": 1, "rgb": rgb}}))
+}
+
+fn group_json(g: &GraphGroup) -> Option<serde_json::Value> {
+    color_group(&g.query, &g.color)
+}
+
+/// Couleur de palette stable pour un nom de dossier (hachage SHA-256 du nom).
+fn palette_color<'a>(palette: &'a [String], name: &str) -> Option<&'a String> {
+    if palette.is_empty() {
+        return None;
+    }
+    let h = vk_vault::sha256_hex(name.as_bytes());
+    let n = u64::from_str_radix(&h[..15], 16).unwrap_or(0);
+    palette.get((n % palette.len() as u64) as usize)
+}
+
+/// `.obsidian/graph.json` fusionné (sans groupes transverses ni palette).
 pub fn graph_json(existing: Option<&str>, cfg: &VaultCfg) -> String {
+    graph_json_with(existing, cfg, &GraphCfg::default(), None)
+}
+
+/// Comme `kb/graph.py::build_groups`, dans le même ordre : groupes transverses
+/// (`graph.extra_groups`) en tête — le premier qui correspond gagne — puis, soit les
+/// `graph_groups` du coffre (s'il y en a), soit un groupe par dossier déclaré ; les dossiers
+/// sans couleur et (si `root` est fourni) les dossiers présents sur disque mais non déclarés
+/// reçoivent une couleur de `graph.palette`. On remplace `colorGroups`, on garde le reste.
+pub fn graph_json_with(existing: Option<&str>, cfg: &VaultCfg, graph: &GraphCfg, root: Option<&Path>) -> String {
     let mut v: serde_json::Value = existing.and_then(|e| serde_json::from_str(e).ok()).unwrap_or_else(|| serde_json::json!({}));
-    let groups: Vec<serde_json::Value> = cfg
-        .folders
-        .iter()
-        .filter_map(|(name, f)| {
-            let c = f.color.as_deref()?.trim_start_matches('#');
-            let rgb = u32::from_str_radix(c, 16).ok()?;
-            Some(serde_json::json!({"query": format!("path:\"{name}\""), "color": {"a": 1, "rgb": rgb}}))
-        })
-        .collect();
+    let mut groups: Vec<serde_json::Value> = graph.extra_groups.iter().filter_map(group_json).collect();
+    if !cfg.graph_groups.is_empty() {
+        groups.extend(cfg.graph_groups.iter().filter_map(group_json));
+    } else {
+        for (name, f) in &cfg.folders {
+            let color = f.color.as_deref().or_else(|| palette_color(&graph.palette, name).map(String::as_str));
+            if let Some(g) = color.and_then(|c| color_group(&format!("path:\"{name}\""), c)) {
+                groups.push(g);
+            }
+        }
+        if let Some(root) = root {
+            let mut dirs: Vec<String> = std::fs::read_dir(root)
+                .map(|rd| {
+                    rd.flatten()
+                        .filter(|e| e.file_type().map(|t| t.is_dir()).unwrap_or(false))
+                        .filter_map(|e| e.file_name().into_string().ok())
+                        .collect()
+                })
+                .unwrap_or_default();
+            dirs.sort();
+            for d in dirs.iter().filter(|d| !d.starts_with('.') && !cfg.folders.contains_key(*d)) {
+                if let Some(g) = palette_color(&graph.palette, d).and_then(|c| color_group(&format!("path:\"{d}\""), c)) {
+                    groups.push(g);
+                }
+            }
+        }
+    }
     if let Some(o) = v.as_object_mut() {
         o.insert("colorGroups".into(), serde_json::Value::Array(groups));
     }
@@ -228,5 +348,53 @@ mod tests {
         assert_eq!(v["showTags"], true);
         assert_eq!(v["colorGroups"][0]["color"]["rgb"], 0x38bdf8);
         assert_eq!(v["colorGroups"][0]["query"], "path:\"01-Cours\"");
+    }
+
+    #[test]
+    fn lint_is_profile_driven() {
+        let (_d, v) = vault();
+        let mut p = Profile::default();
+        p.note_types.insert("fiche".into(), vk_config::NoteTypeCfg { required: vec!["title".into(), "summary".into()] });
+        let r = lint_with(&v, &p).unwrap();
+        let m = r.missing_fields.iter().find(|(n, _)| n == "01-Cours/Anneaux").unwrap();
+        assert_eq!(m.1, vec!["summary".to_string()]);
+    }
+
+    #[test]
+    fn detects_duplicate_sections_report_only() {
+        let body = "# T\n### Décisions\n- a\n- b\n### Autre\nx\n### Décisions\n- a\n- c\n```sh\n# commentaire\n```\n";
+        let d = duplicate_sections(body);
+        assert_eq!(d, vec![DuplicateSection { heading: "### Décisions".into(), repeated_lines: 1, new_lines: 4 }]);
+        assert!(duplicate_sections("# A\n## B\n## C\n").is_empty());
+    }
+
+    #[test]
+    fn lint_reports_duplicate_sections() {
+        let (d, v) = vault();
+        std::fs::write(
+            d.path().join("v/01-Cours/Dup.md"),
+            "---\ntitle: D\ntype: fiche\ntags: [x]\ncreated: 2026-01-01\n---\n## S\n- a\n## S\n- a\n",
+        )
+        .unwrap();
+        let r = lint(&v).unwrap();
+        assert_eq!(r.duplicate_sections, vec![("01-Cours/Dup".to_string(), vec!["## S".to_string()])]);
+    }
+
+    #[test]
+    fn graph_order_extra_then_vault_groups_or_folders_then_palette() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(d.path().join("Libre")).unwrap();
+        let cfg: VaultCfg = toml::from_str("id='m'\npath='/x'\n[folders.'A']\ncolor='#111111'\n[folders.'B']\n").unwrap();
+        let graph = GraphCfg {
+            extra_groups: vec![GraphGroup { query: "tag:#auto".into(), color: "#fde047".into() }],
+            palette: vec!["#22d3ee".into(), "#e879f9".into()],
+        };
+        let j: serde_json::Value = serde_json::from_str(&graph_json_with(None, &cfg, &graph, Some(d.path()))).unwrap();
+        let q: Vec<&str> = j["colorGroups"].as_array().unwrap().iter().map(|g| g["query"].as_str().unwrap()).collect();
+        assert_eq!(q, vec!["tag:#auto", "path:\"A\"", "path:\"B\"", "path:\"Libre\""]);
+        let cfg2: VaultCfg = toml::from_str("id='m'\npath='/x'\n[[graph_groups]]\nquery='path:INFO'\ncolor='#38bdf8'\n").unwrap();
+        let j: serde_json::Value = serde_json::from_str(&graph_json_with(None, &cfg2, &graph, Some(d.path()))).unwrap();
+        let q: Vec<&str> = j["colorGroups"].as_array().unwrap().iter().map(|g| g["query"].as_str().unwrap()).collect();
+        assert_eq!(q, vec!["tag:#auto", "path:INFO"]);
     }
 }
