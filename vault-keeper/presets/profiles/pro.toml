@@ -1,0 +1,46 @@
+# Travail / réunions / clients — comptes rendus, clients et tâches du boulot.
+# Pour qui : salarié·e, indépendant·e ou chef·fe de projet qui enchaîne les réunions.
+# Les listes de tâches sont extraites sans IA (action `tasks`).
+[preset]
+name = "Travail / réunions"
+summary = "Range tes comptes rendus de réunion, tes clients et tes tâches."
+audience = "Salarié·e, indépendant·e"
+order = 5
+
+[[vaults]]
+id = "main"
+[vaults.folders."60-Reunions"]
+color = "#60a5fa"
+default_type = "note"
+desc = "Comptes rendus de réunion"
+[vaults.folders."61-Clients"]
+color = "#fb923c"
+default_type = "note"
+desc = "Clients, devis et contrats"
+[vaults.folders."62-Projets-Pro"]
+color = "#34d399"
+default_type = "projet"
+desc = "Projets du travail"
+[vaults.folders."Tâches"]
+color = "#f472b6"
+default_type = "note"
+desc = "Tâches extraites de tes documents"
+
+[[routing.rules]]
+pattern = '(r[eé]union|meeting|compte.rendu|ordre.du.jour|minutes)'
+action = "route"
+vault = "main"
+folder = "60-Reunions"
+
+[[routing.rules]]
+pattern = '(client|devis|contrat|cahier.des.charges|proposal)'
+action = "route"
+vault = "main"
+folder = "61-Clients"
+
+[[routing.rules]]
+pattern = '(to.?do|action.items|t[aâ]ches)'
+action = "route"
+vault = "main"
+folder = "Tâches"
+write_action = "tasks"

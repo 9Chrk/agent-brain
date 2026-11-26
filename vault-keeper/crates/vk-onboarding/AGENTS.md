@@ -8,4 +8,6 @@
 
 **Scan du coffre** : `scan_vault_path(&str) -> VaultScan` (`scan.rs`, lecture seule, borné : profondeur 2, 2000 entrées, 50 coffres ; ignore cachés / `node_modules` / liens symboliques) → `Vault | Parent | Empty | Missing | InsideVault | Invalid`.
 
+**Presets d'usage** : `list_usage_presets` / `preview_usage_preset` / `apply_usage_preset` (`presets.rs`) — ajout sans écrasement, idempotent ; le profil est écrit par l'appelant via `vk-config` (`set_profile`). Voir `presets/AGENTS.md`.
+
 **Tests** : `cargo test -p vk-onboarding` (valide le questionnaire et **tous** les presets livrés).

@@ -302,6 +302,29 @@ fn finish_onboarding(s: State<'_, AppState>, answers: BTreeMap<String, Answer>) 
     Ok(None)
 }
 
+/// Presets d'usage (règles préfaites) et leur état par rapport au profil courant.
+#[tauri::command]
+fn list_presets(s: State<'_, AppState>) -> R<Vec<vk_types::PresetInfo>> {
+    vk_onboarding::list_usage_presets(&s.engine.presets_dir, &s.engine.profile()).map_err(e)
+}
+
+/// Ce que l'ajout d'un preset changerait (aucune écriture).
+#[tauri::command]
+fn preview_preset(s: State<'_, AppState>, id: String) -> R<vk_types::PresetDiff> {
+    vk_onboarding::preview_usage_preset(&s.engine.presets_dir, &s.engine.profile(), &id).map_err(e)
+}
+
+/// Ajoute un preset au profil (idempotent, n'écrase rien) ; `vk-config` écrit le profil.
+#[tauri::command]
+fn apply_preset(s: State<'_, AppState>, id: String) -> R<vk_types::PresetDiff> {
+    let (p, diff) = vk_onboarding::apply_usage_preset(&s.engine.presets_dir, &s.engine.profile(), &id).map_err(e)?;
+    if !diff.is_empty() {
+        s.engine.set_profile(p).map_err(e)?;
+        restart_daemon(&s)?;
+    }
+    Ok(diff)
+}
+
 // ------------------------------------------------------------------ démarrage
 
 fn presets_dir(app: &AppHandle) -> PathBuf {
@@ -429,7 +452,10 @@ pub fn run() {
             search_notes,
             route_test,
             questionnaire,
-            finish_onboarding
+            finish_onboarding,
+            list_presets,
+            preview_preset,
+            apply_preset
         ])
         .run(tauri::generate_context!())
         .expect("erreur au lancement de Vault Keeper");

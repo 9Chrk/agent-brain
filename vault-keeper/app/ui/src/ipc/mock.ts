@@ -2,6 +2,7 @@
 // Aucune donnée réelle, aucun réseau.
 
 import type { Backend, ProfileJson, Question, RouteDecision } from "./api";
+import { MOCK_PRESETS, applyMockPreset, presetDiff, presetInfo, presetOf } from "./mockPresets";
 import type { Event } from "./generated/Event";
 import type { HistoryEntry } from "./generated/HistoryEntry";
 import type { Job } from "./generated/Job";
@@ -224,6 +225,13 @@ export function mockBackend(): Backend {
       /facture/i.test(name) ? { decision: "route", vault: "main", folder: "21-Administratif", note_type: null, rule: "facture" } : { decision: "needs_llm", vault: "main" },
     questionnaire: async () => questions,
     finishOnboarding: async () => null,
+    listPresets: async () => MOCK_PRESETS.map((x) => presetInfo(x, profile)),
+    previewPreset: async (id) => presetDiff(presetOf(id), profile),
+    applyPreset: async (id) => {
+      const [next, diff] = applyMockPreset(presetOf(id), profile);
+      profile = next;
+      return diff;
+    },
     onEvent: async (cb) => {
       listeners.push(cb);
       return () => listeners.splice(listeners.indexOf(cb), 1);

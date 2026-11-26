@@ -5,6 +5,7 @@ import { useVk } from "../../store";
 import { Panel } from "../../components/ui";
 import { fxRipple } from "../../ascii/bus";
 import { Destinations } from "./Destinations";
+import { Presets } from "./Presets";
 import { describeDecision, describeWhen } from "./model";
 import "./routing.css";
 
@@ -132,6 +133,13 @@ export function Routing(_: ScreenProps) {
           {tab === "dest" ? <Destinations p={p} setP={edit} /> : <ModelRoutes p={p} setP={edit} />}
         </div>
       </Panel>
+
+      <Presets
+        dirty={dirty}
+        onApplied={() => {
+          void b?.profileJson().then(setP);
+        }}
+      />
     </div>
   );
 }

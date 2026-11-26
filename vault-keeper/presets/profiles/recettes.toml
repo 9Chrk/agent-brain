@@ -1,0 +1,40 @@
+# Recettes (cuisine) — recettes, menus de la semaine et listes de courses.
+# Pour qui : toute personne qui cuisine et veut retrouver ses recettes.
+[preset]
+name = "Recettes"
+summary = "Garde tes recettes, tes menus de la semaine et tes listes de courses."
+audience = "Cuisinier·ère"
+order = 8
+
+[[vaults]]
+id = "main"
+[vaults.folders."50-Recettes"]
+color = "#fb7185"
+default_type = "fiche"
+desc = "Une fiche par recette"
+[vaults.folders."51-Menus"]
+color = "#facc15"
+default_type = "note"
+desc = "Menus et plannings de repas"
+[vaults.folders."52-Courses"]
+color = "#4ade80"
+default_type = "note"
+desc = "Listes de courses"
+
+[[routing.rules]]
+pattern = '(liste.de.courses|courses|shopping.list|grocery)'
+action = "route"
+vault = "main"
+folder = "52-Courses"
+
+[[routing.rules]]
+pattern = '(menu|planning.repas|meal.plan)'
+action = "route"
+vault = "main"
+folder = "51-Menus"
+
+[[routing.rules]]
+pattern = '(recette|recipe|ingr[eé]dients?|cuisson|g[aâ]teau|tarte)'
+action = "route"
+vault = "main"
+folder = "50-Recettes"

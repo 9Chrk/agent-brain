@@ -1,12 +1,40 @@
-# Preset « Recherche / lectures ».
+# Recherche / lectures — articles scientifiques, concepts et synthèses.
+# Pour qui : chercheur·se, doctorant·e ou curieux·se qui lit beaucoup de publications.
+[preset]
+name = "Recherche / lectures"
+summary = "Une fiche par lecture, une note par concept, et des synthèses pour relier le tout."
+audience = "Chercheur·se, doctorant·e"
+order = 3
+
 [[vaults]]
 id = "main"
 [vaults.folders."10-Lectures"]
 color = "#22d3ee"
 default_type = "fiche"
+desc = "Une fiche par article ou livre lu"
 [vaults.folders."11-Concepts"]
 color = "#e879f9"
 default_type = "fiche"
+desc = "Définitions et notions clés"
 [vaults.folders."12-Syntheses"]
 color = "#fbbf24"
 default_type = "synthese"
+desc = "Synthèses qui relient plusieurs lectures"
+
+[[routing.rules]]
+pattern = '(synth[eè]se|survey|literature.review|[eé]tat.de.l.art)'
+action = "route"
+vault = "main"
+folder = "12-Syntheses"
+
+[[routing.rules]]
+pattern = '(arxiv|\bdoi\b|et.al|publication|th[eè]se|dissertation|preprint|\bpapers?\b)'
+action = "route"
+vault = "main"
+folder = "10-Lectures"
+
+[[routing.rules]]
+pattern = '(d[eé]finition|th[eé]or[eè]me|lemme|lemma|concept|notion)'
+action = "route"
+vault = "main"
+folder = "11-Concepts"

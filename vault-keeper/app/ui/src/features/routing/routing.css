@@ -17,3 +17,11 @@
 .table td.when { font: 12px var(--font-mono); color: var(--fg-muted); white-space: nowrap; }
 @media (max-width: 900px) { .sim-form { grid-template-columns: 1fr; } }
 @media (prefers-reduced-motion: reduce) { .chain li, .tab-body { animation: none; } }
+/* règles préfaites : aperçu avant ajout */
+.preset p { margin: 0; }
+.preset-preview { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: 8px; background: var(--bg-sunken); animation: rise var(--motion) var(--ease-out) both; }
+.preset-preview ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; font-size: 12px; }
+.preset-preview code { font: 11.5px var(--font-mono); color: var(--fg-muted); word-break: break-all; }
+.preset-preview .k { font: 600 10px var(--font-mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--fg-faint); margin-right: 6px; }
+.preset-done { color: var(--ok); animation: rise var(--motion) var(--ease-out) both; }
+@media (prefers-reduced-motion: reduce) { .preset-preview, .preset-done { animation: none; } }

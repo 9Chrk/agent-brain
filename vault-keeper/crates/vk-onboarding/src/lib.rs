@@ -178,6 +178,11 @@ impl Questionnaire {
                         let text =
                             std::fs::read_to_string(presets_dir.join(preset)).map_err(|e| VkError::Config(format!("{preset} : {e}")))?;
                         let frag: toml::Value = toml::from_str(&text).map_err(|e| VkError::Config(format!("{preset} : {e}")))?;
+                        let mut frag = frag;
+                        // La table `[preset]` (nom, résumé) décrit le preset pour l'UI : pas du profil.
+                        if let Some(t) = frag.as_table_mut() {
+                            t.remove("preset");
+                        }
                         merge(&mut v, frag);
                     }
                     Effect::Set { set } => {
@@ -395,7 +400,9 @@ pub fn write_custom_needs(path: &Path, content: &str) -> VkResult<()> {
     std::fs::write(path, content).map_err(|e| VkError::Other(e.to_string()))
 }
 
+pub mod presets;
 pub mod scan;
+pub use presets::{apply_usage_preset, list_usage_presets, preview_usage_preset};
 pub use scan::scan_vault_path;
 
 #[cfg(test)]

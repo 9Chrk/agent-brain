@@ -18,13 +18,16 @@ import type { PauseScope } from "./generated/PauseScope";
 import type { LlmDetection } from "./generated/LlmDetection";
 import type { VaultScan } from "./generated/VaultScan";
 import type { VaultScanKind } from "./generated/VaultScanKind";
+import type { PresetDiff } from "./generated/PresetDiff";
+import type { PresetInfo } from "./generated/PresetInfo";
+import type { PresetRuleBrief } from "./generated/PresetRuleBrief";
 import type { FoundVault } from "./generated/FoundVault";
 import type { RouteExplanation } from "./generated/RouteExplanation";
 import type { ThermalMode } from "./generated/ThermalMode";
 import type { ThermalStatus } from "./generated/ThermalStatus";
 import { mockBackend } from "./mock";
 
-export type { Event, FileChangeKind, HistoryDiff, HistoryEntry, Job, JobState, OpPreview, EgressRecord, Status, Usage, WritePlan, PauseScope, LlmDetection, VaultScan, VaultScanKind, FoundVault, ThermalMode, ThermalStatus, RouteExplanation };
+export type { Event, FileChangeKind, HistoryDiff, HistoryEntry, Job, JobState, OpPreview, EgressRecord, Status, Usage, WritePlan, PauseScope, LlmDetection, VaultScan, VaultScanKind, FoundVault, PresetDiff, PresetInfo, PresetRuleBrief, ThermalMode, ThermalStatus, RouteExplanation };
 
 /** Rapport qualité (miroir de `vk_garden::LintReport`). */
 export interface LintReport {
@@ -96,6 +99,8 @@ export interface RoutingRule {
   vault?: string;
   folder?: string;
   note_type?: string;
+  /** Action d'écriture imposée par la règle (`split`, `journal`, `tag_link`, `tasks`…). */
+  write_action?: string;
 }
 /** Route LLM par contenu (miroir de `vk_config::LlmRoute`, lot D2). Champ absent = indifférent. */
 export interface LlmRouteJson {
@@ -179,6 +184,12 @@ export interface Backend {
   routeTest(name: string, content: string): Promise<RouteDecision>;
   questionnaire(): Promise<Question[]>;
   finishOnboarding(answers: Record<string, Answer>): Promise<string | null>;
+  /** Règles préfaites par usage (étudiant, dev, journal…) et leur état dans le profil courant. */
+  listPresets(): Promise<PresetInfo[]>;
+  /** Ce que l'ajout d'un preset changerait (aucune écriture). */
+  previewPreset(id: string): Promise<PresetDiff>;
+  /** Ajoute un preset au profil : idempotent, n'écrase rien. */
+  applyPreset(id: string): Promise<PresetDiff>;
   onEvent(cb: (e: Event) => void): Promise<() => void>;
 }
 
@@ -226,6 +237,9 @@ function tauriBackend(invoke: Invoke, listen: (cb: (e: Event) => void) => Promis
     routeTest: (name, content) => invoke("route_test", { name, content }),
     questionnaire: () => invoke("questionnaire"),
     finishOnboarding: (answers) => invoke("finish_onboarding", { answers }),
+    listPresets: () => invoke("list_presets"),
+    previewPreset: (id) => invoke("preview_preset", { id }),
+    applyPreset: (id) => invoke("apply_preset", { id }),
     onEvent: listen,
   };
 }

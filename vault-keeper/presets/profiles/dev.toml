@@ -1,24 +1,57 @@
-# Preset « Mémoire technique de dev » (structure de l'AgentMemory de kb).
+# Mémoire technique de dev — projets, architecture, runbooks, API et sessions de travail.
+# Pour qui : développeur·se qui veut retrouver une décision, un bug résolu ou un endpoint.
+# Les docs d'API et le code sont étiquetés et reliés sans être réécrits (action `tag_link`).
+[preset]
+name = "Mémoire de dev"
+summary = "Garde tes décisions d'architecture, tes runbooks de bugs et tes notes d'API."
+audience = "Développeur·se"
+order = 2
+
 [[vaults]]
 id = "main"
 [vaults.folders."01-Projets"]
 color = "#1f56f9"
 default_type = "projet"
+desc = "Une note par projet"
 [vaults.folders."02-Architecture"]
 color = "#a752e0"
 default_type = "note"
+desc = "Décisions et schémas d'architecture"
 [vaults.folders."03-Debug-Runbooks"]
 color = "#f58e2e"
 default_type = "runbook"
+desc = "Bugs résolus et procédures"
 [vaults.folders."04-APIs"]
 color = "#71e052"
 default_type = "note"
+desc = "Notes sur les API et leurs endpoints"
 [vaults.folders."05-Sessions"]
 color = "#14b8a6"
 default_type = "session"
+desc = "Résumés de tes sessions de travail"
 
 [[routing.rules]]
-pattern = "(runbook|postmortem|incident)"
+pattern = '(runbook|postmortem|incident)'
 action = "route"
 vault = "main"
 folder = "03-Debug-Runbooks"
+
+[[routing.rules]]
+pattern = '(\badr\b|\brfc\b|architecture|design.doc)'
+action = "route"
+vault = "main"
+folder = "02-Architecture"
+
+[[routing.rules]]
+pattern = '(openapi|swagger|endpoint|\bapi\b)'
+action = "route"
+vault = "main"
+folder = "04-APIs"
+write_action = "tag_link"
+
+[[routing.rules]]
+pattern = '\.(rs|py|tsx?|jsx?|go|java|kt|swift|c|cpp|sh|sql)$'
+action = "route"
+vault = "main"
+folder = "01-Projets"
+write_action = "tag_link"

@@ -22,6 +22,10 @@
     - { id: dev,       label: "Mémoire technique de dev", effects: [{ preset: profiles/dev.toml }] }
     - { id: recherche, label: "Recherche / lectures",     effects: [{ preset: profiles/chercheur.toml }] }
     - { id: perso,     label: "Vie perso / admin",        effects: [{ preset: profiles/perso.toml }] }
+    - { id: pro,       label: "Travail / réunions / clients", effects: [{ preset: profiles/pro.toml }] }
+    - { id: veille,    label: "Lecture / veille (articles, newsletters)", effects: [{ preset: profiles/veille.toml }] }
+    - { id: journal,   label: "Journal du quotidien",     effects: [{ preset: profiles/journal.toml }] }
+    - { id: recettes,  label: "Recettes de cuisine",      effects: [{ preset: profiles/recettes.toml }] }
 
 - id: structure
   question: "Quelle organisation de dossiers veux-tu ?"

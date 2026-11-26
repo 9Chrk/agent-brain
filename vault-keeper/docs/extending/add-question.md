@@ -16,5 +16,7 @@ Effets : `{ preset: profiles/x.toml }` (fusion profonde) ou `{ set: { chemin.poi
 Dans `vaults`, `providers`, `watchers`, un segment désigne l'élément par `id` (`vaults.main.policy`).
 Réponse libre : `{{value}}` (texte) ou `{{number}}`.
 
+Presets d'usage : `docs/extending/add-preset.md`.
+
 **Vérifier** : `cargo test -p vk-onboarding` (valide le fichier et tous les presets).
 Garder `custom_needs` en dernière question.

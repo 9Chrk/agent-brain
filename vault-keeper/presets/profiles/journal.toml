@@ -1,0 +1,36 @@
+# Journal — ton journal du quotidien, une page par jour.
+# Pour qui : toute personne qui écrit sur sa journée, ses idées ou son humeur.
+# Les entrées s'ajoutent à la page du jour (action `journal`) et restent sur ta machine :
+# le dossier est « secret », donc seul un modèle local peut le lire.
+# Le nom du dossier « Journal » est imposé : c'est celui que l'action `journal` utilise.
+[preset]
+name = "Journal"
+summary = "Une page par jour pour ton journal. Il reste sur ton ordinateur, jamais dans le cloud."
+audience = "Tout le monde"
+order = 7
+
+[[vaults]]
+id = "main"
+[vaults.folders."Journal"]
+color = "#a78bfa"
+default_type = "note"
+sensitivity = "secret"
+desc = "Une page par jour (reste en local)"
+[vaults.folders."Bilans"]
+color = "#2dd4bf"
+default_type = "synthese"
+sensitivity = "secret"
+desc = "Bilans de la semaine ou du mois (reste en local)"
+
+[[routing.rules]]
+pattern = '(journal|diary|carnet|daily|ma.journ[eé]e|ressenti)'
+action = "route"
+vault = "main"
+folder = "Journal"
+write_action = "journal"
+
+[[routing.rules]]
+pattern = '(bilan|r[eé]trospective|weekly.review|revue.de.la.semaine)'
+action = "route"
+vault = "main"
+folder = "Bilans"
