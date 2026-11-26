@@ -33,6 +33,7 @@ impl Engine {
         if self.queue.is_paused(&PauseScope::Global)? {
             return Err(VkError::Paused("pause globale".into()));
         }
+        self.thermal_gate()?;
         if self.source_paused(job)? {
             return Err(VkError::Paused("source en pause".into()));
         }
@@ -74,6 +75,7 @@ impl Engine {
             sensitivity: sens,
             job_id: Some(job.id.clone()),
             model: None,
+            local: self.local_hints_for(pid),
         };
         let provider = self.provider(pid)?;
         let est = provider.estimate(&req);

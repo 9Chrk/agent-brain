@@ -15,6 +15,7 @@ fn req(s: Sensitivity) -> LlmRequest {
         sensitivity: s,
         job_id: None,
         model: None,
+        local: Default::default(),
     }
 }
 

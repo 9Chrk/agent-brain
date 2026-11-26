@@ -7,6 +7,8 @@ import type { HistoryEntry } from "./generated/HistoryEntry";
 import type { Job } from "./generated/Job";
 import type { Status } from "./generated/Status";
 import type { Stage } from "./generated/Stage";
+import type { ThermalMode } from "./generated/ThermalMode";
+import type { ThermalStatus } from "./generated/ThermalStatus";
 
 const now = () => new Date().toISOString();
 
@@ -60,10 +62,20 @@ export function mockBackend(): Backend {
     llm: { policy: "local_first", routing: { classify: "ollama", distill: "anthropic" }, local_fallback: true, monthly_budget: 5 },
     routing: { rules: [{ pattern: "facture", on: "name", action: "route", vault: "main", folder: "21-Administratif" }] },
     redact: { extra_patterns: [], entropy: true },
-    app: { ascii_background: true, updates: false, language: "fr", default_pipeline: "ingest-default", preview_prompts: true },
+    app: { ascii_background: true, updates: false, language: "fr", default_pipeline: "ingest-default", preview_prompts: true, thermal_mode: "balanced" },
   };
   const emit = (e: Event) => listeners.forEach((l) => l(e));
   const disabled = new Set<string>();
+  let thermalMode: ThermalMode = "balanced";
+  const thermal = (): ThermalStatus => ({
+    mode: thermalMode,
+    regime: "full",
+    throttle: { max_concurrent_jobs: 1, local_llm_paused: false, local: { num_thread: null, num_ctx: null }, cooldown_ms: 0 },
+    sample: { thermal: "nominal", cpu_load: 12, power: "ac", battery_percent: null, logical_cores: 8 },
+    cpu_load_smoothed: 12,
+    reason: "conditions normales (simulé)",
+    fan_speed_readable: false,
+  });
   const status = (): Status => ({
     counts: { applied: 1, needs_review: 1, running: 1, skipped: 1 },
     pending_jobs: 1,
@@ -165,6 +177,14 @@ export function mockBackend(): Backend {
       ollama: { base_url: "http://127.0.0.1:11434", reachable: true, models: ["qwen3:4b", "qwen2.5:7b"], error: null },
       agents: [{ name: "claude", adapter: "claude-code", path: "/usr/local/bin/claude" }],
     }),
+    thermalStatus: async () => thermal(),
+    setThermalMode: async (mode) => {
+      thermalMode = mode;
+      profile = { ...profile, app: { ...profile.app, thermal_mode: mode } };
+      const status = thermal();
+      emit({ type: "system_changed", status });
+      return status;
+    },
     toggleProvider: async (id, enabled) => {
       if (!profile.providers.some((x) => x.id === id)) throw new Error(`fournisseur inconnu : ${id}`);
       if (enabled) disabled.delete(id);

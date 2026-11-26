@@ -13,6 +13,7 @@ pub mod detect;
 pub mod distill;
 pub mod provider;
 pub use detect::{DetectedAgent, LlmDetection, OllamaProbe};
+pub mod system;
 pub use distill::{DistillLink, DistillOutput};
 
 /// Identifiant de job (hex, 16 caractères).
@@ -434,6 +435,9 @@ pub struct LlmRequest {
     /// Modèle imposé par une route (D2) ; sinon `model_fast` / `model_smart` du fournisseur.
     #[serde(default)]
     pub model: Option<String>,
+    /// Bridage thermique pour un fournisseur local (Ollama) ; ignoré ailleurs.
+    #[serde(default)]
+    pub local: system::LocalHints,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -524,6 +528,9 @@ pub enum Event {
     Log {
         level: String,
         message: String,
+    },
+    SystemChanged {
+        status: system::ThermalStatus,
     },
 }
 

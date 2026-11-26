@@ -57,6 +57,12 @@ enum Cmd {
     },
     /// Watchers + worker en continu (service launchd / systemd).
     Daemon,
+    /// Régulation thermique : état courant (JSON) ou changement de profil (`--mode`).
+    Thermal {
+        /// `performance`, `balanced`, `quiet` ou `auto` (persisté dans le profil).
+        #[arg(long)]
+        mode: Option<String>,
+    },
     /// Lister les jobs.
     Queue {
         #[arg(long)]
@@ -357,6 +363,7 @@ fn main() -> Result<()> {
         Cmd::Daemon => {
             let rx = e.subscribe();
             let _h = e.spawn_daemon()?;
+            let _thermal = e.spawn_thermal(Box::new(vk_system::OsProbe::new()));
             println!("vault-keeper : watchers actifs (Ctrl+C pour arrêter)");
             for ev in rx {
                 match ev {
@@ -366,6 +373,24 @@ fn main() -> Result<()> {
                     _ => {}
                 }
             }
+        }
+        Cmd::Thermal { mode } => {
+            let status = match mode {
+                Some(m) => {
+                    let mode = serde_json::from_value(serde_json::Value::String(m.clone()))
+                        .with_context(|| format!("mode inconnu {m} (performance, balanced, quiet, auto)"))?;
+                    e.set_thermal_mode(mode)?
+                }
+                None => {
+                    // Un processus court n'a pas d'historique : deux mesures espacées (la charge CPU en exige deux).
+                    e.set_system_probe(Box::new(vk_system::OsProbe::new()));
+                    e.thermal_tick()?;
+                    std::thread::sleep(std::time::Duration::from_millis(300));
+                    e.thermal_tick()?;
+                    e.thermal_status()
+                }
+            };
+            println!("{}", serde_json::to_string_pretty(&status)?);
         }
         Cmd::Queue { state, limit } => {
             let st = state.as_deref().map(|s| JobState::parse(s).with_context(|| format!("état inconnu {s}"))).transpose()?;

@@ -219,6 +219,7 @@ impl Engine {
         if self.queue.is_paused(&PauseScope::Global)? {
             return Err(VkError::Paused("pause globale".into()));
         }
+        self.thermal_gate()?;
         let profile = self.profile();
         let vault_id = job.vault.clone().unwrap_or_default();
         let vcfg = profile.vault(&vault_id).ok_or_else(|| VkError::Config("coffre inconnu".into()))?.clone();
@@ -295,6 +296,7 @@ impl Engine {
             sensitivity: sens,
             job_id: Some(id.clone()),
             model: model.clone(),
+            local: self.local_hints_for(&provider_id),
         };
         let provider = self.provider(&provider_id)?;
         let est = self.cost_of(provider.as_ref(), &req);
@@ -378,6 +380,7 @@ impl Engine {
         }
         let mut rreq = req.clone();
         rreq.model = rv.model.clone();
+        rreq.local = self.local_hints_for(&rv.provider);
         let mode = match rv.mode {
             vk_config::ReviewMode::Review => {
                 rreq.system.push_str("\n\nTu relis le brouillon ci-dessous et renvoies une version corrigée au même schéma.");
@@ -496,6 +499,7 @@ impl Engine {
             sensitivity: class.sensitivity,
             job_id: None,
             model: rp.as_ref().and_then(|r| r.model.clone()),
+            local: Default::default(),
         };
         let (provider_name, est) = match rp.as_ref() {
             Some(p) => match self.provider(&p.provider) {

@@ -402,6 +402,9 @@ pub struct AppCfg {
     /// Afficher le prompt exact avant envoi (mode revue).
     #[serde(default = "d_true")]
     pub preview_prompts: bool,
+    /// Profil de régulation thermique (Lot E1, `docs/architecture/thermal.md`).
+    #[serde(default)]
+    pub thermal_mode: vk_types::system::ThermalMode,
 }
 
 fn d_lang() -> String {
@@ -410,7 +413,14 @@ fn d_lang() -> String {
 
 impl Default for AppCfg {
     fn default() -> Self {
-        Self { ascii_background: true, updates: false, language: d_lang(), default_pipeline: d_pipeline(), preview_prompts: true }
+        Self {
+            ascii_background: true,
+            updates: false,
+            language: d_lang(),
+            default_pipeline: d_pipeline(),
+            preview_prompts: true,
+            thermal_mode: Default::default(),
+        }
     }
 }
 

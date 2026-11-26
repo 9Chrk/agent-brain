@@ -136,11 +136,19 @@ impl HttpProvider {
                 )
             }
             Flavor::Ollama => {
+                let mut options = json!({"temperature": 0, "num_predict": req.max_output_tokens});
+                // Bridage thermique (Lot E1) : seulement si le moteur en demande un.
+                if let Some(n) = req.local.num_thread {
+                    options["num_thread"] = json!(n);
+                }
+                if let Some(n) = req.local.num_ctx {
+                    options["num_ctx"] = json!(n);
+                }
                 let body = json!({
                     "model": model,
                     "stream": false,
                     "format": schema,
-                    "options": {"temperature": 0, "num_predict": req.max_output_tokens},
+                    "options": options,
                     "messages": [{"role": "system", "content": req.system}, {"role": "user", "content": req.prompt}]
                 });
                 let r = self.http.post_json(&self.cfg.id, &format!("{}/api/chat", self.base), &[], &body, self.timeout())?;
