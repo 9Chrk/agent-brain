@@ -951,6 +951,41 @@ model_fast = "m"
 }
 
 #[test]
+fn journal_action_falls_back_to_create_when_destination_is_less_sensitive() {
+    // Document privé, journal sous l'inbox (public) : on n'écrit pas dans le journal.
+    let env = env("auto", &watcher_extra("jrnl", "write_action = \"journal\"\nsensitivity = \"private\""));
+    let mut p = env.e.profile();
+    p.vaults[0].sensitivity = Sensitivity::Public; // coffre public : l'inbox l'est aussi
+    env.e.set_profile(p).unwrap();
+    let cloud = Mock::new("cloud", ProviderKind::Api, distill_reply("01-Cours"));
+    env.e.set_provider_override("cloud", cloud.clone());
+    let j = submit_as(&env, "jour.md", "Note du jour privée.", "jrnl");
+    env.e.run_until_idle(10).unwrap();
+    assert_eq!(art::<ActionKind>(&env, &j.id, "action"), Some(ActionKind::Create));
+    assert!(!all_files(&env.vault).iter().any(|f| f.contains("Journal/")), "{:?}", all_files(&env.vault));
+}
+
+#[test]
+fn enrich_catalog_only_offers_notes_at_least_as_sensitive_as_the_document() {
+    let env = env("auto", &watcher_extra("enr", "write_action = \"enrich\"\nsensitivity = \"private\""));
+    std::fs::create_dir_all(env.vault.join("02-Perso")).unwrap();
+    std::fs::write(env.vault.join("02-Perso/Note-privee.md"), "---\ntitle: Note-privee\n---\n# p\n").unwrap();
+    let mut p = env.e.profile();
+    p.vaults[0].sensitivity = Sensitivity::Public;
+    p.vaults[0].folders.insert("02-Perso".into(), vk_config::FolderCfg { sensitivity: Some(Sensitivity::Private), ..Default::default() });
+    env.e.set_profile(p).unwrap();
+    let cloud = Mock::new("cloud", ProviderKind::Api, serde_json::json!({}));
+    env.e.set_provider_override("cloud", cloud.clone());
+    let _ = submit_as(&env, "e.md", "Contenu privé à ajouter.", "enr");
+    env.e.run_until_idle(10).unwrap();
+    let seen = cloud.seen.lock().unwrap();
+    assert!(!seen.is_empty(), "le LLM aurait dû être appelé");
+    let sys = &seen[0].system;
+    assert!(sys.contains("02-Perso/Note-privee"), "{sys}");
+    assert!(!sys.contains("Groupes"), "note publique offerte à un document privé : {sys}");
+}
+
+#[test]
 fn stored_route_plan_is_rechecked_at_distill() {
     // Job routé vers l'API, puis politique `local_only` AVANT Distill : l'API n'est pas appelée.
     let env = env("auto", &route_short("court", "cloud", "create", ""));

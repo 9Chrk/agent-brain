@@ -77,12 +77,22 @@ fn scrub_output(o: &mut ActionOutput, r: &vk_ingest::redact::Redactor) {
 }
 
 impl Engine {
-    /// Notes proposables au LLM (exclut les dossiers `secret` si le fournisseur n'est pas local).
-    fn catalog_for(&self, vault_id: &str, local: bool) -> VkResult<Vec<String>> {
+    /// Notes proposables au LLM : exclut les dossiers `secret` si le fournisseur n'est pas local,
+    /// et tout dossier moins sensible que le document (`min_sens`) : enrichir / fusionner une
+    /// note publique avec un contenu privé reviendrait à écrire hors de la sensibilité imposée.
+    fn catalog_for(&self, vault_id: &str, local: bool, min_sens: Sensitivity) -> VkResult<Vec<String>> {
         let profile = self.profile();
         let vcfg = profile.vault(vault_id).ok_or_else(|| VkError::Config("coffre inconnu".into()))?.clone();
         let vault = self.open_vault(vault_id)?;
-        Ok(vault.iter_notes().into_iter().filter(|n| local || vcfg.sensitivity_of(n) != Sensitivity::Secret).take(300).collect())
+        Ok(vault
+            .iter_notes()
+            .into_iter()
+            .filter(|n| {
+                let s = vcfg.sensitivity_of(n);
+                (local || s != Sensitivity::Secret) && s >= min_sens
+            })
+            .take(300)
+            .collect())
     }
 
     /// Action écrite : watcher > règle > route > `create`. Une action qui cible des
@@ -104,10 +114,29 @@ impl Engine {
             _ => None,
         };
         let action = from_watcher.or(from_rule).or(rp.and_then(|r| r.action)).unwrap_or_default();
+        let folder = match d {
+            RouteDecision::Route { folder, .. } => Some(folder.as_str()),
+            _ => None,
+        };
+        let sens = self.sensitivity(job, folder);
+        // Journal / tâches : destination fixe ; si elle est moins sensible que le document,
+        // on ne l'y écrit pas (repli sur create dans le dossier routé).
+        if matches!(action, ActionKind::Journal | ActionKind::Tasks) {
+            if let Some(vault_id) = job.vault.as_deref() {
+                let vcfg = profile.vault(vault_id).ok_or_else(|| VkError::Config("coffre inconnu".into()))?;
+                let (journal, tasks) = self.action_locations(&self.open_vault(vault_id)?);
+                let dest = if action == ActionKind::Journal { journal } else { tasks };
+                if sens > vcfg.sensitivity_of(&dest) {
+                    self.hub
+                        .log("warn", format!("action {action} : « {dest} » moins sensible que le document ({sens:?}), repli sur create"));
+                    return Ok(ActionKind::Create);
+                }
+            }
+        }
         if action.needs_catalog() {
             let local = rp.and_then(|r| profile.provider(&r.provider)).map(|p| p.kind == ProviderKind::Local).unwrap_or(false);
             let empty = match job.vault.as_deref() {
-                Some(v) => self.catalog_for(v, local).map(|c| c.is_empty()).unwrap_or(true),
+                Some(v) => self.catalog_for(v, local, sens).map(|c| c.is_empty()).unwrap_or(true),
                 None => true,
             };
             if empty {
@@ -254,7 +283,7 @@ impl Engine {
             None => vcfg.allowed_folders().into_iter().filter(|f| local || vcfg.sensitivity_of(f) != Sensitivity::Secret).collect(),
         };
         let (_, text): (String, String) = self.queue.get_json(&id, "redacted")?.unwrap_or_default();
-        let catalog = self.catalog_for(&vault_id, local)?;
+        let catalog = self.catalog_for(&vault_id, local, sens)?;
         let prompt_name = if action == ActionKind::Create { pipe.prompt.clone() } else { format!("actions/{}", action.as_str()) };
         let system = crate::prompts::render(self, &prompt_name, &folders, &vcfg.inbox_dir, &profile.app.language, &catalog)?;
         let body: String = text.chars().take(pipe.max_input_chars).collect();
@@ -443,7 +472,7 @@ impl Engine {
         };
         let mut action = from_rule.or(rp.as_ref().and_then(|r| r.action)).unwrap_or_default();
         let local = rp.as_ref().and_then(|r| profile.provider(&r.provider)).map(|p| p.kind == ProviderKind::Local).unwrap_or(false);
-        if action.needs_catalog() && self.catalog_for(&vid, local).map(|c| c.is_empty()).unwrap_or(true) {
+        if action.needs_catalog() && self.catalog_for(&vid, local, class.sensitivity).map(|c| c.is_empty()).unwrap_or(true) {
             notes.push(format!("catalogue vide : l'action {action} retombe sur create"));
             action = ActionKind::Create;
         }
