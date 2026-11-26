@@ -70,16 +70,18 @@ gen_inbox "$HOME/Inbox-Obsidian"
 
 # Python : LLM injoignable (pas d'Ollama sur 127.0.0.1:11434) ⇒ conversion + archive + mise en file.
 t0=$(now)
-(cd "$HOME/.agents" && "$PY" -m kb ingest >/dev/null 2>&1) || true
+(cd "$HOME/.agents" && "$PY" -m kb ingest >"$B/py-ingest.log" 2>&1) || true
+py_ingested=$(find "$HOME/Obsidian" -name "*.md" | wc -l | tr -d " ")
 t1=$(now)
 py_ingest=$(secs "$t0" "$t1")
 
 # vk : même config importée, IA coupée (règles + inbox, sans LLM) pour comparer à périmètre égal.
-"$VK" import-kb-config "$HOME/.agents/kb/config.json" >/dev/null
+"$VK" import-kb-config "$HOME/.agents/kb/config.json" --force >/dev/null
 "$VK" profile export "$B/p.toml" >/dev/null 2>&1 || true
 if [ -f "$B/p.toml" ]; then
-  sed -i.bak -E 's/^policy = ".*"/policy = "off"/' "$B/p.toml"
-  "$VK" profile import "$B/p.toml" >/dev/null
+  # [llm] policy = off ; coffres en never_llm (règles + inbox, appliqué sans revue).
+  awk '/^\[/{sec=$0} /^policy = /{ if (sec=="[llm]") $0="policy = \"off\""; else if (sec=="[[vaults]]") $0="policy = \"never_llm\"" } {print}' "$B/p.toml" >"$B/p2.toml" && mv "$B/p2.toml" "$B/p.toml"
+  "$VK" profile import "$B/p.toml" --force >/dev/null
 fi
 mkdir -p "$B/inbox2" && gen_inbox "$B/inbox2"
 t0=$(now)
@@ -101,6 +103,7 @@ t1=$(now)
 vk_lint=$(secs "$t0" "$t1")
 
 ratio() { awk -v a="$1" -v b="$2" 'BEGIN { if (b > 0) printf "×%.1f", a / b; else print "—" }'; }
+[ -n "${BENCH_DEBUG:-}" ] && { echo '--- journal kb ingest'; tail -n 20 "$B/py-ingest.log"; }
 cat <<EOF
 
 | Banc | Python \`kb\` | Rust \`vk\` | Gain |
@@ -108,6 +111,6 @@ cat <<EOF
 | Ingestion de $N fichiers (sans LLM) | ${py_ingest} s | ${vk_ingest} s | $(ratio "$py_ingest" "$vk_ingest") |
 | Lint d'un coffre de $M notes | ${py_lint} s | ${vk_lint} s | $(ratio "$py_lint" "$vk_lint") |
 
-États des jobs vk : ${vk_done:-n/a}
+Notes produites par kb (archives + notes, sans LLM) : ${py_ingested} ; états des jobs vk : ${vk_done:-n/a}
 Machine : $(uname -sm), $(getconf _NPROCESSORS_ONLN 2>/dev/null || echo ?) cœurs ; $("$PY" --version 2>&1) ; vk $("$VK" --version | awk '{print $2}')
 EOF

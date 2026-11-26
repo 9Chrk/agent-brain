@@ -47,7 +47,8 @@ impl LintReport {
 }
 
 fn wikilinks(text: &str) -> Vec<String> {
-    let re = Regex::new(r"\[\[([^\]|#^]+)(?:[#^][^\]|]*)?(?:\|[^\]]*)?\]\]").expect("regex");
+    static RE: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    let re = RE.get_or_init(|| Regex::new(r"\[\[([^\]|#^]+)(?:[#^][^\]|]*)?(?:\|[^\]]*)?\]\]").expect("regex"));
     re.captures_iter(text).map(|c| c[1].trim().to_string()).collect()
 }
 
@@ -179,6 +180,21 @@ pub fn lint_with(vault: &Vault, profile: &Profile) -> VkResult<LintReport> {
 
 /// Propose des liens : si le texte d'une note mentionne (mot entier, ≥ 4
 /// caractères) le titre d'une autre note sans la lier, ajout d'un lien.
+/// Vrai si `needle` apparaît dans `hay` comme mot entier (bornes = début/fin ou caractère
+/// non alphanumérique ni `_`, comme `\\w` Unicode). Remplace une regex compilée par titre et
+/// par note (O(notes²) compilations : 30 s pour 200 dépôts au banc F4).
+fn mentions(hay: &str, needle: &str) -> bool {
+    if needle.is_empty() {
+        return false;
+    }
+    let word = |c: char| c.is_alphanumeric() || c == '_';
+    hay.match_indices(needle).any(|(i, m)| {
+        let before = hay[..i].chars().next_back().is_none_or(|c| !word(c));
+        let after = hay[i + m.len()..].chars().next().is_none_or(|c| !word(c));
+        before && after
+    })
+}
+
 pub fn autolink_plan(vault: &Vault, only: Option<&[String]>, max_links: usize) -> VkResult<Option<WritePlan>> {
     let notes = vault.iter_notes();
     let titles: Vec<(String, String)> =
@@ -210,8 +226,7 @@ pub fn autolink_plan(vault: &Vault, only: Option<&[String]>, max_links: usize) -
             if existing.contains(&norm(target)) || existing.contains(&norm(title)) {
                 continue;
             }
-            let pat = format!(r"(?u)(^|[^\w]){}([^\w]|$)", regex::escape(&norm(title)));
-            if Regex::new(&pat).map(|re| re.is_match(&body_n)).unwrap_or(false) {
+            if mentions(&body_n, &norm(title)) {
                 ops.push(WriteOp::AddLink { from: n.clone(), to: target.clone(), label: title.clone() });
                 added += 1;
             }
@@ -364,6 +379,20 @@ mod tests {
         let r = lint_with(&v, &p).unwrap();
         let m = r.missing_fields.iter().find(|(n, _)| n == "01-Cours/Anneaux").unwrap();
         assert_eq!(m.1, vec!["summary".to_string()]);
+    }
+
+    #[test]
+    fn mentions_whole_words_only() {
+        assert!(mentions("voir la note graphe ici", "graphe"));
+        assert!(mentions("graphe", "graphe"));
+        assert!(mentions("(graphe).", "graphe"));
+        assert!(!mentions("paragraphe", "graphe"));
+        assert!(!mentions("graphes", "graphe"));
+        assert!(!mentions("graphe_x", "graphe"));
+        assert!(mentions("éléphant rose", "éléphant"));
+        assert!(!mentions("xéléphant", "éléphant"));
+        assert!(mentions("a graphes graphe", "graphe"), "occurrence suivante");
+        assert!(!mentions("abc", ""));
     }
 
     #[test]
