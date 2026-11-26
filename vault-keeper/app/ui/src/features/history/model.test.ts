@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { mockBackend } from "../../ipc/mock";
-import { canOpen, filesSummary, fmtDate, KIND_LABEL } from "./history";
+import { canOpen, filesSummary, fmtDate, KIND_LABEL } from "./model";
 
 describe("history", () => {
   it("résumé des fichiers", () => {

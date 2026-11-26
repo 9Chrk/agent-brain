@@ -3,7 +3,7 @@ import type { HistoryDiff, HistoryEntry } from "../../ipc/api";
 import { useVk } from "../../store";
 import { Empty, Panel } from "../../components/ui";
 import { diffLines } from "../review/diff";
-import { canOpen, filesSummary, fmtDate, KIND_LABEL } from "./history";
+import { canOpen, filesSummary, fmtDate, KIND_LABEL } from "./model";
 
 /** Historique : ce que chaque job terminé a réellement écrit, avec diff et ouverture dans Obsidian. */
 export function History() {
