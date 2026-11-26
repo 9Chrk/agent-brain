@@ -320,6 +320,57 @@ pub struct OpPreview {
     pub after: String,
 }
 
+/// Nature d'une écriture appliquée (déduite du journal d'annulation).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub enum FileChangeKind {
+    Created,
+    Modified,
+    Moved,
+}
+
+/// Un fichier touché par un job appliqué.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct HistoryFile {
+    /// Chemin relatif au coffre, séparateur `/`.
+    pub path: String,
+    pub kind: FileChangeKind,
+    /// Écriture annulée depuis (undo).
+    pub reverted: bool,
+}
+
+/// Une ligne de l'écran Historique : ce qu'un job a réellement écrit.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct HistoryEntry {
+    pub job_id: JobId,
+    pub source_name: String,
+    pub state: JobState,
+    /// Date de dernière mise à jour du job (ISO 8601).
+    pub updated_at: String,
+    pub vault_id: Option<VaultId>,
+    /// Nom du dossier du coffre (celui qu'Obsidian affiche).
+    pub vault_name: Option<String>,
+    pub last_error: Option<String>,
+    pub files: Vec<HistoryFile>,
+}
+
+/// Différence d'un fichier écrit par un job : avant (journal) / maintenant (coffre).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct HistoryDiff {
+    pub path: String,
+    pub kind: FileChangeKind,
+    /// Contenu avant l'écriture (`None` = le fichier n'existait pas).
+    pub before: Option<String>,
+    /// Contenu actuel dans le coffre (`None` = fichier absent / supprimé).
+    pub after: Option<String>,
+    /// Le fichier a changé depuis l'écriture de l'app (édition dans Obsidian, undo…).
+    pub changed_since: bool,
+}
+
 // ------------------------------------------------------------------ LLM
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

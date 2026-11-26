@@ -6,6 +6,7 @@
 //! `vk-queue` (base interne).
 
 pub mod budget;
+pub mod history;
 pub mod pipeline;
 pub mod prompts;
 

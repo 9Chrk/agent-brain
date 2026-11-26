@@ -3,6 +3,9 @@
 // Hors Tauri (navigateur, tests), un backend simulé est utilisé.
 
 import type { Event } from "./generated/Event";
+import type { FileChangeKind } from "./generated/FileChangeKind";
+import type { HistoryDiff } from "./generated/HistoryDiff";
+import type { HistoryEntry } from "./generated/HistoryEntry";
 import type { Job } from "./generated/Job";
 import type { JobState } from "./generated/JobState";
 import type { OpPreview } from "./generated/OpPreview";
@@ -14,7 +17,7 @@ import type { WritePlan } from "./generated/WritePlan";
 import type { PauseScope } from "./generated/PauseScope";
 import { mockBackend } from "./mock";
 
-export type { Event, Job, JobState, OpPreview, EgressRecord, Status, Usage, WritePlan, PauseScope };
+export type { Event, FileChangeKind, HistoryDiff, HistoryEntry, Job, JobState, OpPreview, EgressRecord, Status, Usage, WritePlan, PauseScope };
 
 /** Rapport qualité (miroir de `vk_garden::LintReport`). */
 export interface LintReport {
@@ -124,6 +127,10 @@ export interface Backend {
   retry(job: string): Promise<void>;
   cancel(job: string): Promise<void>;
   purge(job: string): Promise<PurgeReport>;
+  history(limit?: number): Promise<HistoryEntry[]>;
+  historyDiff(job: string, path: string): Promise<HistoryDiff>;
+  /** Ouvre la note dans Obsidian (le shell Rust valide le chemin et le schéma). */
+  openInObsidian(job: string, path: string): Promise<void>;
   setPriority(job: string, priority: number): Promise<void>;
   undoJob(job: string): Promise<[number, string[]]>;
   undoHours(hours: number): Promise<[number, string[]]>;
@@ -163,6 +170,9 @@ function tauriBackend(invoke: Invoke, listen: (cb: (e: Event) => void) => Promis
     retry: (job) => invoke("retry", { job }),
     cancel: (job) => invoke("cancel", { job }),
     purge: (job) => invoke("purge", { job }),
+    history: (limit) => invoke("history", { limit: limit ?? 50 }),
+    historyDiff: (job, path) => invoke("history_diff", { job, path }),
+    openInObsidian: (job, path) => invoke("open_in_obsidian", { job, path }),
     setPriority: (job, priority) => invoke("set_priority", { job, priority }),
     undoJob: (job) => invoke("undo_job", { job }),
     undoHours: (hours) => invoke("undo_hours", { hours }),

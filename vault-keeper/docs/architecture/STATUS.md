@@ -43,3 +43,4 @@ Légende : ✅ fait et testé · 🟡 fait, à valider en conditions réelles ·
 | 14 | Migration `kb` | ✅ | `vk import-kb-config` ; hooks `kb` peuvent appeler `vk text` |
 | 15 | M0–M7 | ✅ (code) / ⏳ (M6 distribution signée) | |
 | 15 | « Purger » un job (annule écritures + supprime archive brute) | ✅ | `Engine::purge`, `vk purge`, commande IPC `purge`, bouton file |
+| 15 | Écran « Historique » (fichiers écrits par job, diff, ouvrir dans Obsidian) | ✅ (code) / 🟡 | `Engine::history*`, IPC `history`/`history_diff`/`open_in_obsidian` ; build app et clic réel dans Obsidian à vérifier à la main |

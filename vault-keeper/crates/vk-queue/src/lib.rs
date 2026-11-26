@@ -441,6 +441,27 @@ impl Queue {
         self.undo_query("SELECT id,vault,entry FROM undo WHERE job_id=?1 AND reverted=0 ORDER BY id DESC", job)
     }
 
+    /// Toutes les entrées d'un job (annulées incluses), ordre d'écriture : (id, coffre, json, annulée).
+    pub fn undo_all_for_job(&self, job: &str) -> VkResult<Vec<(i64, String, String, bool)>> {
+        let c = self.c();
+        let mut st = c.prepare("SELECT id,vault,entry,reverted FROM undo WHERE job_id=?1 ORDER BY id ASC").map_err(e)?;
+        let rows = st.query_map([job], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get::<_, i64>(3)? != 0))).map_err(e)?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(e)
+    }
+
+    /// Jobs dont l'état est dans `states`, plus récents d'abord.
+    pub fn list_states(&self, states: &[JobState], limit: usize) -> VkResult<Vec<Job>> {
+        let c = self.c();
+        if states.is_empty() {
+            return Ok(vec![]);
+        }
+        let marks = (1..=states.len()).map(|i| format!("?{i}")).collect::<Vec<_>>().join(",");
+        let sql = format!("SELECT * FROM jobs WHERE state IN ({marks}) ORDER BY updated_at DESC LIMIT {}", limit.min(10_000));
+        let mut st = c.prepare(&sql).map_err(e)?;
+        let rows = st.query_map(rusqlite::params_from_iter(states.iter().map(|s| s.as_str())), row_to_job).map_err(e)?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(e)
+    }
+
     /// Entrées non annulées appliquées depuis un horodatage ISO.
     pub fn undo_since(&self, since_iso: &str) -> VkResult<Vec<(i64, String, String)>> {
         self.undo_query("SELECT id,vault,entry FROM undo WHERE applied_at>=?1 AND reverted=0 ORDER BY id DESC", since_iso)

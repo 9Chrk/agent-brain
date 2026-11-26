@@ -9,5 +9,6 @@
 - Refus de sécurité (jail, sensibilité, egress) : jamais retentés automatiquement.
 - Pipelines : `detect, convert, archive, redact, plan, review, apply` obligatoires.
 - `purge(job)` (« Purger ») : annule les écritures du job (`undo`), supprime l'archive brute (`purge_raw_archive`), laisse les notes modifiées depuis (`PurgeReport.kept`) ; job `Cancelled` + `last_error` « purgé… » ; `retry` le refuse.
+- `history.rs` : `history(limit)` (jobs Applied/Failed/Cancelled + fichiers réellement écrits, lus dans le journal d'annulation ; un job purgé n'a plus de fichiers), `history_diff(job, path)`, `obsidian_url_for(job, path)`. Tout `path` doit figurer dans le journal du job (sinon refus) ; lecture seule, l'ouverture du lien est faite par le shell applicatif.
 
 **Tests** : `cargo test -p vk-engine` — bout en bout avec LLM simulé : revue/annulation, règles, injection de prompt, secrets, sensibilité, pause, budget, reprise après crash, export de conversations, plugins, daemon.

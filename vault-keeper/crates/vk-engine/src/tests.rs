@@ -640,3 +640,27 @@ fn llm_output_with_sloppy_tags_and_type_is_normalized_not_failed() {
     assert!(note.contains("cours") && note.contains("machine-learning"), "{note}");
     assert!(!note.contains("#cours") && !note.contains("machine learning"), "{note}");
 }
+
+#[test]
+fn history_lists_applied_job_with_diff_and_obsidian_url() {
+    let env = env("review", "");
+    let j = applied_job(&env);
+    let h = env.e.history(50).unwrap();
+    let e = h.iter().find(|e| e.job_id == j.id).expect("job dans l'historique");
+    assert_eq!(e.state, JobState::Applied);
+    assert_eq!(e.vault_name.as_deref(), Some("Coffre"));
+    let f = e.files.iter().find(|f| f.path == "01-Cours/Sous-groupes.md").expect("fichier créé");
+    assert_eq!(f.kind, FileChangeKind::Created);
+    assert!(!f.reverted);
+    let d = env.e.history_diff(&j.id, &f.path).unwrap();
+    assert!(d.before.is_none() && d.after.as_deref().is_some_and(|a| a.contains("Sous-groupes")));
+    assert!(!d.changed_since);
+    let url = env.e.obsidian_url_for(&j.id, &f.path).unwrap();
+    assert_eq!(url, "obsidian://open?vault=Coffre&file=01-Cours%2FSous-groupes");
+    // chemins hors journal du job : refusés
+    for bad in ["../x.md", "01-Cours/Groupes.md", "/etc/passwd"] {
+        assert!(env.e.obsidian_url_for(&j.id, bad).is_err(), "{bad}");
+        assert!(env.e.history_diff(&j.id, bad).is_err(), "{bad}");
+    }
+    assert!(env.e.obsidian_url_for("job-inconnu", "01-Cours/Sous-groupes.md").is_err());
+}
