@@ -12,7 +12,10 @@ use crate::{rebase, unique_note_path};
 use std::collections::BTreeSet;
 use vk_config::CaptureCfg;
 use vk_types::{CaptureOutput, CapturedFact, FactKind, FactStatus, Usage, VkResult, WriteOp, WritePlan};
-use vk_vault::{render::slugify, Vault};
+use vk_vault::{
+    render::{is_locked, slugify},
+    Vault,
+};
 
 /// Confiance des plans de capture (extraction déterministe d'une sortie validée).
 pub const CAPTURE_CONFIDENCE: f32 = 0.9;
@@ -37,11 +40,24 @@ struct Builder<'a> {
     vault: &'a Vault,
     ops: Vec<WriteOp>,
     created: BTreeSet<String>,
+    /// Notes existantes verrouillées (`vk_lock` / `kb_lock`) : ajouts sautés à la planification.
+    skipped: BTreeSet<String>,
 }
 
 impl<'a> Builder<'a> {
     fn new(vault: &'a Vault) -> Self {
-        Self { vault, ops: vec![], created: BTreeSet::new() }
+        Self { vault, ops: vec![], created: BTreeSet::new(), skipped: BTreeSet::new() }
+    }
+    /// Cible existante et verrouillée ? (`vk-vault` refuserait tout le plan : on saute l'opération.)
+    fn locked(&mut self, rel: &str) -> bool {
+        if self.created.contains(rel) {
+            return false;
+        }
+        let locked = self.vault.read(rel).ok().flatten().is_some_and(|c| is_locked(&c));
+        if locked {
+            self.skipped.insert(format!("{}:{rel}", self.vault.id));
+        }
+        locked
     }
     fn exists(&self, rel: &str) -> bool {
         let r = Vault::note_rel(rel);
@@ -52,10 +68,16 @@ impl<'a> Builder<'a> {
         self.ops.push(WriteOp::CreateNote { path: Vault::note_rel(path), frontmatter, body });
     }
     fn section(&mut self, path: &str, heading: String, body: String) {
-        self.ops.push(WriteOp::AppendSection { path: Vault::note_rel(path), heading, body });
+        let path = Vault::note_rel(path);
+        if !self.locked(&path) {
+            self.ops.push(WriteOp::AppendSection { path, heading, body });
+        }
     }
     fn bullet(&mut self, path: &str, section: &str, bullet: String) {
-        self.ops.push(WriteOp::AppendBullet { path: Vault::note_rel(path), section: section.into(), bullet });
+        let path = Vault::note_rel(path);
+        if !self.locked(&path) {
+            self.ops.push(WriteOp::AppendBullet { path, section: section.into(), bullet });
+        }
     }
 }
 
@@ -120,6 +142,11 @@ fn find_project_note(vault: &Vault, dir: &str, project: &str) -> Option<String> 
 
 /// Un plan par coffre touché (mémoire d'abord, puis préférences si distinct). Vide si rien à écrire.
 pub fn plans_from_capture(out: &CaptureOutput, ctx: &CaptureCtx<'_>) -> VkResult<Vec<WritePlan>> {
+    plans_from_capture_report(out, ctx).map(|(plans, _)| plans)
+}
+
+/// Comme [`plans_from_capture`], avec la liste des notes verrouillées sautées (`coffre:chemin`).
+pub fn plans_from_capture_report(out: &CaptureOutput, ctx: &CaptureCtx<'_>) -> VkResult<(Vec<WritePlan>, Vec<String>)> {
     out.validate()?;
     let cfg = ctx.cfg;
     let source = format!(
@@ -291,11 +318,13 @@ pub fn plans_from_capture(out: &CaptureOutput, ctx: &CaptureCtx<'_>) -> VkResult
         plans.push(plan);
         Ok(())
     };
+    let mut skipped: Vec<String> = mem.skipped.iter().cloned().collect();
     push(mem)?;
     if let Some(p) = prefs {
+        skipped.extend(p.skipped.iter().cloned());
         push(p)?;
     }
-    Ok(plans)
+    Ok((plans, skipped))
 }
 
 #[cfg(test)]
@@ -400,6 +429,35 @@ mod tests {
         m.apply(&plans[0], "2026-11-21").unwrap();
         assert!(m.read("01-Projets/Mon Projet.md").unwrap().unwrap().contains("**Pas de réseau**"));
         assert!(!m.exists("01-Projets/mon-projet.md"));
+    }
+
+    #[test]
+    fn locked_notes_are_skipped_not_fatal() {
+        let d = tempfile::tempdir().unwrap();
+        let idx = "---\nvk_lock: true\n---\n# MEMORY\n\n## Runbooks récents\n\n## Décisions d'architecture\n";
+        let rb = "---\nkb_lock: true\n---\n# Fuite\n";
+        let proj = "---\nvk_lock: true\n---\n# P\n";
+        let m = mk(
+            d.path(),
+            "AgentMemory",
+            &[("00-Index/MEMORY.md", idx), ("03-Debug-Runbooks/Fuite du worker.md", rb), ("01-Projets/Mon Projet.md", proj)],
+        );
+        let p = mk(d.path(), "PersonalVault", &[("03-Ressources/profil-et-preferences.md", "---\nvk_lock: true\n---\n# Profil\n")]);
+        let cfg = CaptureCfg::default();
+        let (plans, skipped) = plans_from_capture_report(&out(), &ctx(&cfg, &m, Some(&p), "mon-projet")).unwrap();
+        assert!(skipped.iter().any(|s| s.ends_with("00-Index/MEMORY.md")), "{skipped:?}");
+        assert!(skipped.iter().any(|s| s.ends_with("03-Ressources/profil-et-preferences.md")), "{skipped:?}");
+        assert!(skipped.iter().any(|s| s.ends_with("01-Projets/Mon Projet.md")), "{skipped:?}");
+        assert!(skipped.iter().any(|s| s.ends_with("03-Debug-Runbooks/Fuite du worker.md")), "{skipped:?}");
+        // Le plan restant s'applique sans refus `Locked` et ne touche aucune note verrouillée.
+        for pl in &plans {
+            let v = if pl.vault == "AgentMemory" { &m } else { &p };
+            v.apply(pl, "2026-11-21").unwrap();
+        }
+        assert_eq!(m.read("00-Index/MEMORY.md").unwrap().unwrap(), idx);
+        assert_eq!(m.read("03-Debug-Runbooks/Fuite du worker.md").unwrap().unwrap(), rb);
+        assert_eq!(m.read("01-Projets/Mon Projet.md").unwrap().unwrap(), proj);
+        assert!(m.exists("02-Architecture/File SQLite.md"), "le reste de la capture est écrit");
     }
 
     #[test]

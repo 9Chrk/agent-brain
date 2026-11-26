@@ -319,7 +319,7 @@ impl Engine {
             _ => None,
         };
         let usage: Vec<Usage> = self.queue.get_json(&id, "usage")?.unwrap_or_default();
-        let plans = vk_plan::capture::plans_from_capture(
+        let (plans, skipped) = vk_plan::capture::plans_from_capture_report(
             &out,
             &vk_plan::capture::CaptureCtx {
                 job_id: &id,
@@ -332,6 +332,9 @@ impl Engine {
                 usage,
             },
         )?;
+        for s in &skipped {
+            self.hub.log("warn", format!("capture : note verrouillée ignorée ({s})"));
+        }
         let mut own = None;
         let mut derived = vec![];
         for p in plans {
