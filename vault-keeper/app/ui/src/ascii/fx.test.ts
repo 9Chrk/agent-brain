@@ -30,8 +30,9 @@ describe("effets ASCII", () => {
     const ripples = [{ x: 500, y: 300, t: 0, kind: "bloom" as const }];
     const f = fx({ ripples });
     // rayon L1 à t=0.5 : 215 → x ≈ 269, y ≈ 143
-    expect(at(500 + 269, 300, 0.5, f).v).toBeGreaterThan(0.5);
-    expect(at(500, 300 + 143, 0.5, f).v).toBeGreaterThan(0.5);
+    expect(at(500 + 269, 300, 0.5, f).v).toBeGreaterThan(0.35);
+    expect(at(500, 300 + 143, 0.5, f).v).toBeGreaterThan(0.35);
+    expect(at(500 + 143, 300, 0.5, f).v).toBeLessThan(0.1);
   });
 
   it("aura autour du rectangle survolé, faible à l'intérieur", () => {
@@ -46,6 +47,21 @@ describe("effets ASCII", () => {
     const f = fx({ sweepAt: 0 });
     expect(at(80, 50, 0.08, f).v).toBeGreaterThan(at(900, 50, 0.08, f).v);
     expect(at(900, 50, 0.65, f).v).toBeGreaterThan(at(80, 50, 0.65, f).v);
+  });
+
+  it("sortie précoce : même résultat qu'un calcul complet, objet réutilisé sans allocation", () => {
+    const f = fx({ ripples: [{ x: 300, y: 300, t: 0, kind: "click" }, { x: 600, y: 200, t: 0.2, kind: "drop" }, { x: 200, y: 400, t: 0.1, kind: "error" }] });
+    const out = { v: 0, e: 0, alien: false };
+    expect(fxAt(900, 580, 3, 2, 0.4, f, out)).toBe(out);
+    // loin de tout anneau : rien (rejeté avant tout exp)
+    expect(fxAt(5, 5, 3, 2, 0.05, f, out).v).toBe(0);
+    // sur l'anneau du clic (R = 0,3 × 520 = 156) : allumé
+    expect(fxAt(300 + 156, 300, 3, 2, 0.3, f, out).v).toBeGreaterThan(0.3);
+  });
+
+  it("effets plus fins : gain global < 1", () => {
+    const trail = [{ x: 500, y: 300, t: 1 }];
+    expect(at(510, 300, 1.05, fx({ trail })).v).toBeLessThan(0.6);
   });
 
   it("tampons bornés et purge", () => {

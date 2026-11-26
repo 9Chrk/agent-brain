@@ -1,14 +1,52 @@
-import type { ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { STATE_LABEL, type Job } from "../ipc/api";
+import { panelKey, usePref } from "./collapse";
 
-export function Panel({ title, actions, children }: { title: string; actions?: ReactNode; children: ReactNode }) {
+export interface PanelProps {
+  title: string;
+  actions?: ReactNode;
+  children: ReactNode;
+  /** Identifiant de mémorisation du repli (défaut : dérivé du titre, compteur retiré). */
+  id?: string;
+  /** Repliable en cliquant l'en-tête (défaut : oui). */
+  collapsible?: boolean;
+  /** État au premier affichage (défaut : déplié). */
+  defaultOpen?: boolean;
+}
+
+/**
+ * Panneau. L'en-tête est un bouton qui replie / déplie le contenu ; l'état est mémorisé par id
+ * (`vk.panel.<id>`). Les actions restent cliquables à part et sont masquées une fois replié.
+ */
+export function Panel({ title, actions, children, id, collapsible = true, defaultOpen = true }: PanelProps) {
+  const bodyId = useId();
+  const [open, setOpen] = usePref<boolean>(panelKey(id, title), defaultOpen);
+  const [opening, setOpening] = useState(false);
+  const isOpen = !collapsible || open;
+  const toggle = () => {
+    setOpening(!open);
+    setOpen(!open);
+  };
   return (
-    <section className="panel">
+    <section className={`panel${isOpen ? "" : " folded"}`}>
       <header className="panel-head">
-        <h2>{title}</h2>
-        {actions && <div className="row">{actions}</div>}
+        {collapsible ? (
+          <h2>
+            <button type="button" className="panel-toggle" aria-expanded={isOpen} aria-controls={bodyId} onClick={toggle}>
+              <span className="chev" aria-hidden="true">
+                ▾
+              </span>
+              {title}
+            </button>
+          </h2>
+        ) : (
+          <h2>{title}</h2>
+        )}
+        {actions && isOpen && <div className="row">{actions}</div>}
       </header>
-      {children}
+      <div id={bodyId} className={`panel-body${opening ? " opening" : ""}`} hidden={!isOpen} onAnimationEnd={() => setOpening(false)}>
+        {children}
+      </div>
     </section>
   );
 }

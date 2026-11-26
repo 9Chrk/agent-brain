@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AsciiBackground } from "./ascii/AsciiBackground";
 import { fxSweep } from "./ascii/bus";
 import { useVk } from "./store";
@@ -9,17 +9,9 @@ import { Splash } from "./components/Splash";
 import { Ticker, Toasts } from "./components/Live";
 import { Logo } from "./brand/Logo";
 import { Onboarding } from "./features/onboarding/Onboarding";
+import { isSidebarToggle, readPref, toggleIn, usePref, visiblePages } from "./components/collapse";
 
 export type { ScreenId, ScreenProps } from "./nav";
-
-function readPref<T>(k: string, d: T): T {
-  try {
-    const v = localStorage.getItem(k);
-    return v === null ? d : (JSON.parse(v) as T);
-  } catch {
-    return d;
-  }
-}
 
 export function App() {
   const { status, scene, b, globalPaused, jobs } = useVk();
@@ -29,6 +21,22 @@ export function App() {
   });
   const [palette, setPalette] = useState(false);
   const [ascii, setAscii] = useState<boolean>(() => readPref("vk.ascii", true));
+  // barre latérale réduite en icônes (⌘B / ⌘\) et sections repliées : mémorisées
+  const [collapsed, setCollapsed] = usePref<boolean>("vk.side.collapsed", false);
+  const [folded, setFolded] = usePref<string[]>("vk.nav.folded", []);
+  const [opening, setOpening] = useState<string | null>(null);
+  const [sideAnim, setSideAnim] = useState(false);
+  const animTimer = useRef<number | undefined>(undefined);
+  const toggleSide = () => {
+    setCollapsed((c) => !c);
+    setSideAnim(true);
+    window.clearTimeout(animTimer.current);
+    animTimer.current = window.setTimeout(() => setSideAnim(false), 260);
+  };
+  const toggleSection = (id: string) => {
+    setOpening(folded.includes(id) ? id : null);
+    setFolded((f) => toggleIn(f, id));
+  };
 
   const go = (s: ScreenId) => {
     if (s !== screen) fxSweep();
@@ -47,7 +55,10 @@ export function App() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const mod = e.metaKey || e.ctrlKey;
-      if (mod && e.key.toLowerCase() === "k") {
+      if (isSidebarToggle(e)) {
+        e.preventDefault();
+        toggleSide();
+      } else if (mod && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setPalette((p) => !p);
       } else if (mod && e.shiftKey && e.key.toLowerCase() === "p") {
@@ -77,12 +88,24 @@ export function App() {
   return (
     <>
       <AsciiBackground state={scene} enabled={ascii} />
-      <div className="shell">
+      <div className={`shell${collapsed ? " side-collapsed" : ""}${sideAnim ? " side-anim" : ""}`}>
         <header className="topbar">
           <div className="brand">
             <Logo size={22} />
             <span className="brand-word">VAULT KEEPER</span>
           </div>
+          <button
+            className="btn btn-ghost side-toggle"
+            onClick={toggleSide}
+            aria-pressed={collapsed}
+            aria-label={collapsed ? "Déplier la barre latérale" : "Réduire la barre latérale"}
+            title={`${collapsed ? "Déplier" : "Réduire"} la barre latérale (⌘B)`}
+          >
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden="true">
+              <rect x="1.5" y="2.5" width="13" height="11" rx="2" />
+              <path d="M6 2.5v11M4 6.5 2.9 8 4 9.5" />
+            </svg>
+          </button>
           <nav className="crumbs" aria-label="Fil d'Ariane">
             {section.label && (
               <>
@@ -106,28 +129,41 @@ export function App() {
         </header>
 
         <nav className="sidebar" aria-label="Écrans">
-          {SECTIONS.map((s, i) => (
-            <div key={s.id} className="nav-section" role="group" aria-label={s.label || "Accueil"}>
-              {s.label && (
-                <div className="nav-head">
-                  <span className="num">{String(i).padStart(2, "0")}</span>
-                  {s.label}
-                </div>
-              )}
-              {s.pages
-                .filter((p) => !p.hidden)
-                .map((p) => (
-                  <button key={p.id} className={`nav ${screen === p.id ? "active" : ""}`} onClick={() => go(p.id)} aria-current={screen === p.id ? "page" : undefined} title={p.key ? `⌘${p.key}` : undefined}>
-                    <span className="glyph" aria-hidden="true">
-                      {p.glyph}
+          {SECTIONS.map((s) => {
+            const isFolded = folded.includes(s.id);
+            const pages = visiblePages(s.pages, isFolded, screen, collapsed);
+            const listId = `nav-${s.id}`;
+            return (
+              <div key={s.id} className="nav-section" role="group" aria-label={s.label || "Accueil"}>
+                {s.label && (
+                  <button className="nav-head" aria-expanded={!isFolded} aria-controls={listId} onClick={() => toggleSection(s.id)} title={isFolded ? "Déplier la section" : "Replier la section"}>
+                    {s.label}
+                    <span className="chev" aria-hidden="true">
+                      ▾
                     </span>
-                    <span>{p.label}</span>
-                    {!!counts[p.id] && <span className="badge">{counts[p.id]}</span>}
                   </button>
-                ))}
-            </div>
-          ))}
-          <div className="sidebar-foot">
+                )}
+                <div id={listId} className={`nav-pages${opening === s.id ? " opening" : ""}`} onAnimationEnd={() => setOpening(null)}>
+                  {pages.map((p) => (
+                    <button
+                      key={p.id}
+                      className={`nav ${screen === p.id ? "active" : ""}`}
+                      onClick={() => go(p.id)}
+                      aria-current={screen === p.id ? "page" : undefined}
+                      title={collapsed ? `${p.label}${p.key ? ` · ⌘${p.key}` : ""}` : p.key ? `⌘${p.key}` : undefined}
+                    >
+                      <span className="glyph" aria-hidden="true">
+                        {p.glyph}
+                      </span>
+                      <span className="label">{p.label}</span>
+                      {!!counts[p.id] && <span className="badge">{counts[p.id]}</span>}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            );
+          })}
+          <div className="sidebar-foot" aria-hidden={collapsed}>
             <div className="usage-card" title="Tokens et coût estimé aujourd'hui">
               <div className="l">
                 <span>Aujourd'hui</span>
@@ -153,7 +189,6 @@ export function App() {
               {page.id !== "home" && (
                 <header className="page-head">
                   <div>
-                    <div className="eyebrow">{section.label ? `${section.label} / ${page.label}` : page.label}</div>
                     <h1>{page.label}</h1>
                     <p>{page.blurb}</p>
                   </div>
