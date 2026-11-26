@@ -334,6 +334,15 @@ fn toggle_provider_off_reroutes_next_selection() {
 }
 
 #[test]
+fn detect_llms_uses_profile_ollama_url_and_stays_loopback() {
+    let env = env("auto", "");
+    // le profil de test déclare ollama sur 127.0.0.1:9 (rien n'écoute)
+    let d = env.e.detect_llms();
+    assert_eq!(d.ollama.base_url, "http://127.0.0.1:9");
+    assert!(!d.ollama.reachable);
+}
+
+#[test]
 fn hard_budget_blocks_then_retry() {
     let env = env("auto", "");
     let mut p = env.e.profile();

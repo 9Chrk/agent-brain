@@ -167,6 +167,11 @@ fn toggle_provider(s: State<'_, AppState>, id: String, enabled: bool) -> R<()> {
 }
 
 #[tauri::command]
+fn detect_llms(s: State<'_, AppState>) -> LlmDetection {
+    s.engine.detect_llms()
+}
+
+#[tauri::command]
 fn get_profile(s: State<'_, AppState>) -> R<String> {
     s.engine.profile().to_toml().map_err(e)
 }
@@ -387,6 +392,7 @@ pub fn run() {
             undo_hours,
             set_pause,
             toggle_provider,
+            detect_llms,
             get_profile,
             save_profile,
             profile_json,
