@@ -108,6 +108,9 @@ pub fn from_kb_json_report(text: &str) -> VkResult<KbImport> {
                 gardened: cfg.get("gardened").and_then(|x| x.as_bool()).unwrap_or(false),
                 folders: BTreeMap::new(),
                 graph_groups: groups(cfg.get("graph_groups"), name, &mut warns),
+                llm_policy: None,
+                llm_routing: BTreeMap::new(),
+                note_types: BTreeMap::new(),
             };
             match cfg.get("folders").and_then(|x| x.as_object()) {
                 Some(folders) => {

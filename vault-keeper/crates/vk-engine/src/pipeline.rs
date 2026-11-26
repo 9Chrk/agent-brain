@@ -340,7 +340,7 @@ impl Engine {
                 if self.source_paused(job)? {
                     return Err(VkError::Paused("source en pause".into()));
                 }
-                let profile = self.profile();
+                let profile = self.profile_for(job);
                 let (title, text): (String, String) = self.queue.get_json(&id, "redacted")?.unwrap_or_default();
                 let vault = job.vault.clone().unwrap_or_default();
                 let forced = match &job.source.origin {
