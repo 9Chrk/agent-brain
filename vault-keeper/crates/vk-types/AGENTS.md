@@ -12,3 +12,5 @@
 **Étendre** : ajouter un champ → `just gen-bindings` (types TS régénérés). Ajouter une étape → `Stage::ALL` + `vk-engine/src/pipeline.rs`.
 
 **Tests** : `cargo test -p vk-types`
+
+**Actions (D4)** : `actions.rs` — `ActionKind` (`create, enrich, split, merge, tag_link, journal, tasks`), sorties strictes (`deny_unknown_fields`), `ActionCtx` (dossiers autorisés + catalogue des notes offert au LLM), `ActionOutput::{parse, json_schema, validate, normalize}`, `extract_checkbox_tasks`. Toute cible doit être dans le catalogue, tout dossier autorisé, tout chemin `is_safe_relative`. Ajouter une action : `docs/extending/add-action.md`.
