@@ -193,6 +193,11 @@ fn garden(s: State<'_, AppState>, vault: String) -> R<usize> {
 }
 
 #[tauri::command]
+fn search_notes(s: State<'_, AppState>, query: String, vault: Option<String>, limit: Option<usize>) -> R<Vec<vk_queue::SearchHit>> {
+    s.engine.search(&query, vault.as_deref(), limit.unwrap_or(10).clamp(1, 100)).map_err(e)
+}
+
+#[tauri::command]
 fn route_test(s: State<'_, AppState>, name: String, content: String) -> R<vk_route::RouteDecision> {
     s.engine.route_test(&name, &content, None).map_err(e)
 }
@@ -355,6 +360,7 @@ pub fn run() {
             audit,
             lint,
             garden,
+            search_notes,
             route_test,
             questionnaire,
             finish_onboarding
