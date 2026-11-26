@@ -98,7 +98,10 @@ mod tests {
     #[test]
     fn probe_parses_models() {
         let body = r#"{"models":[{"name":"qwen3:4b"},{"name":"llama3.2:3b"}]}"#;
-        let reply = format!("HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len());
+        let reply = format!(
+            "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+            body.len()
+        );
         let (url, hits) = serve(reply);
         let p = probe_ollama(&url, Duration::from_secs(2));
         assert!(p.reachable, "{:?}", p.error);
@@ -108,7 +111,8 @@ mod tests {
 
     #[test]
     fn probe_does_not_follow_redirects() {
-        let (url, _) = serve("HTTP/1.1 302 Found\r\nlocation: http://example.com/\r\ncontent-length: 0\r\nconnection: close\r\n\r\n".into());
+        let (url, _) =
+            serve("HTTP/1.1 302 Found\r\nlocation: http://example.com/\r\ncontent-length: 0\r\nconnection: close\r\n\r\n".into());
         let p = probe_ollama(&url, Duration::from_secs(2));
         assert!(!p.reachable);
     }
