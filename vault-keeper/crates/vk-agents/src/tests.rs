@@ -270,3 +270,15 @@ fn git_local_helpers_still_refuse_network_subcommands() {
     assert!(matches!(git::local_for_tests(d.path(), &["push", "origin"]), Err(vk_types::VkError::Egress(_))));
     assert!(matches!(git::local_for_tests(d.path(), &["fetch"]), Err(vk_types::VkError::Egress(_))));
 }
+
+#[test]
+fn git_urls_redact_credentials() {
+    use crate::git::redact_urls;
+    assert_eq!(
+        redact_urls("fatal: unable to access 'https://user:tok3n@github.com/o/r.git/': 403"),
+        "fatal: unable to access 'https://***@github.com/o/r.git/': 403"
+    );
+    assert_eq!(redact_urls("ssh://git@host/x et //a@b"), "ssh://***@host/x et //***@b");
+    assert_eq!(redact_urls("https://github.com/o/r@v1 //"), "https://github.com/o/r@v1 //");
+    assert_eq!(redact_urls("rien à masquer"), "rien à masquer");
+}

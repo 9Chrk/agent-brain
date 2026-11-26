@@ -162,18 +162,40 @@ pub fn sync_remote(root: &Path) -> VkResult<SyncReport> {
                 did_pull = false;
             } else {
                 let _ = git_net(root, &["rebase", "--abort"]);
-                return Err(VkError::Other(format!(
-                    "git pull --rebase (conflit ?) — push annulé : {}",
-                    pulled.stderr.chars().take(200).collect::<String>()
-                )));
+                return Err(VkError::Other(format!("git pull --rebase (conflit ?) — push annulé : {}", short_err(&pulled.stderr))));
             }
         }
     }
     let pushed = git_net(root, &["push", "-q", "origin", &branch])?;
     if pushed.status != Some(0) {
-        return Err(VkError::Other(format!("git push : {}", pushed.stderr.chars().take(200).collect::<String>())));
+        return Err(VkError::Other(format!("git push : {}", short_err(&pushed.stderr))));
     }
     Ok(SyncReport { branch, pulled: did_pull, pushed: true, skipped_no_origin: false })
+}
+
+/// Masque les identifiants d'une URL (`https://user:token@hôte` → `https://***@hôte`).
+pub(crate) fn redact_urls(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(i) = rest.find("//") {
+        out.push_str(&rest[..i + 2]);
+        rest = &rest[i + 2..];
+        let end = rest.find(|c: char| c == '@' || c == '/' || c.is_whitespace()).unwrap_or(rest.len());
+        if rest[end..].starts_with('@') && end > 0 {
+            out.push_str("***");
+        } else {
+            out.push_str(&rest[..end]);
+        }
+        rest = &rest[end..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Début de stderr (200 caractères) pour un message d'erreur, identifiants d'URL masqués
+/// (le message part dans l'audit et les logs).
+fn short_err(stderr: &str) -> String {
+    redact_urls(stderr).chars().take(200).collect()
 }
 
 /// Accès de test au helper local (vérifie le refus des sous-commandes réseau).
