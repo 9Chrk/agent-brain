@@ -5661,6 +5661,7 @@ dependencies = [
  "vk-engine",
  "vk-garden",
  "vk-onboarding",
+ "vk-queue",
  "vk-route",
  "vk-secrets",
  "vk-system",

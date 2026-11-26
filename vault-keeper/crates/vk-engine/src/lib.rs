@@ -11,6 +11,7 @@ pub mod classify;
 pub mod history;
 pub mod pipeline;
 pub mod prompts;
+pub mod search;
 pub mod thermal;
 pub mod tray;
 

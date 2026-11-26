@@ -17,6 +17,7 @@ tauri-build = { version = "2", features = [] }
 vk-types.workspace = true
 vk-config.workspace = true
 vk-engine.workspace = true
+vk-queue.workspace = true
 vk-onboarding.workspace = true
 vk-secrets.workspace = true
 vk-route.workspace = true

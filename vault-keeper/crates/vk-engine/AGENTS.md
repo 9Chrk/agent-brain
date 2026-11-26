@@ -16,4 +16,6 @@
 
 - Tray (Lot E2, `tray.rs`) : `tray_summary()` (lecture seule : jobs `Running`/`Queued` limités à 5 + total, tokens du jour tous fournisseurs, mode/régime, pauses globale / par fournisseur / thermique, dernier résultat Applied/NeedsReview/Failed) et fonctions pures `tray_title`, `stage_label`, `mode_label`, `regime_label`, `format_tokens`. Le shell Tauri ne contient aucune logique.
 
+- **Recherche** (`search.rs`) : `reindex(vault?)` incrémental (sha256, notes supprimées retirées, lecture seule du coffre), `search(query, vault?, limit)` avec indexation paresseuse si vide ; index mis à jour après `Apply` (best effort).
+
 **Tests** : `cargo test -p vk-engine` — bout en bout avec LLM simulé : revue/annulation, règles, injection de prompt, secrets, sensibilité, pause, budget, reprise après crash, export de conversations, plugins, daemon.
