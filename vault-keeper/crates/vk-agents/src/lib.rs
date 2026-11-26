@@ -115,7 +115,20 @@ pub fn run_sandboxed_with(spec: RunSpec<'_>, fixed_env: &[(&str, &str)], cancel:
         cmd.process_group(0);
     }
     let started = Instant::now();
-    let mut child = cmd.spawn().map_err(|e| VkError::Other(format!("{} : {e}", spec.program.display())))?;
+    // ETXTBSY (« Text file busy », code 26 sous Linux) : l'exécutable vient d'être écrit et un
+    // `fork` concurrent d'un autre thread détient encore brièvement son descripteur d'écriture
+    // (jusqu'à son `exec`). Condition transitoire : quelques nouvelles tentatives suffisent.
+    let mut attempt = 0;
+    let mut child = loop {
+        match cmd.spawn() {
+            Ok(c) => break c,
+            Err(e) if e.raw_os_error() == Some(26) && cfg!(target_os = "linux") && attempt < 10 => {
+                attempt += 1;
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            Err(e) => return Err(VkError::Other(format!("{} : {e}", spec.program.display()))),
+        }
+    };
     if let (Some(input), Some(mut stdin)) = (spec.stdin, child.stdin.take()) {
         std::thread::spawn(move || {
             let _ = stdin.write_all(input.as_bytes());
