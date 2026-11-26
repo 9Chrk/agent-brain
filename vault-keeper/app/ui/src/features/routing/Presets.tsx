@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { PresetDiff, PresetInfo } from "../../ipc/api";
 import { useVk } from "../../store";
 import { Empty, Panel } from "../../components/ui";
-import { canAdd, countLabel, keptLabel, previewHeadline, resultHeadline, ruleLine } from "./presets";
+import { canAdd, countLabel, keptLabel, previewHeadline, resultHeadline, ruleLine } from "./presetsModel";
 
 /**
  * Règles préfaites par usage : on voit ce qu'un preset ajoute, puis on confirme.
@@ -43,7 +43,7 @@ export function Presets({ dirty, onApplied }: { dirty: boolean; onApplied: () =>
   };
 
   return (
-    <Panel title="Règles préfaites" actions={<span className="hint">{dirty ? "Enregistre tes changements avant d'en ajouter" : "ajout sans rien écraser"}</span>}>
+    <Panel title="Règles préfaites" tour="presets" actions={<span className="hint">{dirty ? "Enregistre tes changements avant d'en ajouter" : "ajout sans rien écraser"}</span>}>
       {list === null ? (
         <div className="skeleton" style={{ height: 120 }} />
       ) : list.length === 0 ? (

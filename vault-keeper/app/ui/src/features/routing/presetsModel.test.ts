@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PresetDiff, PresetInfo } from "../../ipc/api";
-import { canAdd, countLabel, isEmptyDiff, keptLabel, previewHeadline, resultHeadline, ruleLine } from "./presets";
+import { canAdd, countLabel, isEmptyDiff, keptLabel, previewHeadline, resultHeadline, ruleLine } from "./presetsModel";
 
 const diff = (p: Partial<PresetDiff> = {}): PresetDiff => ({ id: "dev", name: "Mémoire de dev", added_folders: [], kept_folders: [], added_rules: [], skipped_rules: 0, ...p });
 const info = (p: Partial<PresetInfo> = {}): PresetInfo => ({ id: "dev", name: "Mémoire de dev", summary: "s", audience: "a", folders: 5, rules: 1, applied: false, ...p });
