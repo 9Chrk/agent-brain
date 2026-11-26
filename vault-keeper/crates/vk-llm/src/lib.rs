@@ -22,7 +22,7 @@ pub use pricing::Pricing;
 /// 1. `llm.policy = off` → aucun.
 /// 2. Fournisseur routé (`llm.routing.<tâche>`) s'il accepte la sensibilité et n'est pas en pause.
 /// 3. Sinon (pause / sensibilité) : repli local si `local_fallback`, puis ordre de la politique.
-/// 3 bis. Un fournisseur `enabled = false` est ignoré ; routé, il se comporte comme en pause.
+///    Un fournisseur `enabled = false` est ignoré ; routé, il se comporte comme en pause.
 ///    À type égal, tri par `priority` (croissante) puis ordre de déclaration.
 /// 4. `secret` ⇒ uniquement `local` ; `local_only` ⇒ uniquement `local`.
 pub fn select(profile: &Profile, task: LlmTask, sensitivity: Sensitivity, paused: &BTreeSet<String>) -> VkResult<String> {
