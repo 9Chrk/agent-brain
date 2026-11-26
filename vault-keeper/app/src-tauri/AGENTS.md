@@ -4,4 +4,8 @@
 
 **Sécurité** : CSP stricte (`tauri.conf.json` : `connect-src ipc: http://ipc.localhost`, aucun domaine distant), `freezePrototype`, capabilities minimales (`capabilities/default.json` : pas de http/shell/fs/updater). `set_secret` est en écriture seule.
 
+**Commandes de file** : `retry`, `cancel`, `purge` (→ `PurgeReport`), `undo_job`, `undo_hours`.
+
+**Historique** : `history(limit)`, `history_diff(job, path)` (lecture seule) et `open_in_obsidian(job, path)`. Cette dernière obtient l'URL via `Engine::obsidian_url_for` (chemin validé contre le journal d'annulation du job), vérifie qu'elle commence par `obsidian://open?` puis l'ouvre avec `tauri-plugin-opener` **appelé uniquement depuis Rust** (`app.opener().open_url`). Le plugin est enregistré mais aucune permission `opener:*` n'est donnée à la fenêtre (`check-boundaries.sh` l'interdit) : le front ne peut rien ouvrir lui-même. Aucun réseau (schéma d'application local) ; pas de `process::Command` dans le code du projet.
+
 **Ajouter une commande** : fonction `#[tauri::command]` → `generate_handler!` → `app/ui/src/ipc/api.ts` (+ `mock.ts`). Voir `docs/extending/add-screen.md`.

@@ -3,6 +3,7 @@
 
 import type { Backend, ProfileJson, Question, RouteDecision } from "./api";
 import type { Event } from "./generated/Event";
+import type { HistoryEntry } from "./generated/HistoryEntry";
 import type { Job } from "./generated/Job";
 import type { Status } from "./generated/Status";
 import type { Stage } from "./generated/Stage";
@@ -129,7 +130,23 @@ export function mockBackend(): Backend {
     sendToInbox: async (id) => b.approve(id),
     retry: async () => {},
     cancel: async () => {},
+    purge: async (id) => {
+      const j = jobs.find((x) => x.id === id);
+      const reverted = j?.state === "applied" ? 1 : 0;
+      if (j) {
+        j.state = "cancelled";
+        j.last_error = "purgé";
+        emit({ type: "job_updated", job: j });
+      }
+      return { reverted, kept: [], archive_removed: true, archive_note: null };
+    },
     setPriority: async () => {},
+    history: async () => MOCK_HISTORY,
+    historyDiff: async (_job, path) =>
+      path.startsWith("01-Cours/Algèbre")
+        ? { path, kind: "created", before: null, after: "# Algèbre — chapitre 3\n\n## Définitions\n- Un sous-groupe…", changed_since: false }
+        : { path, kind: "modified", before: "# Groupes\n", after: "# Groupes\n\nVoir [[Algèbre — chapitre 3]].\n", changed_since: false },
+    openInObsidian: async () => {},
     undoJob: async () => [1, []],
     undoHours: async () => [3, []],
     toggleProvider: async (id, enabled) => {
@@ -167,3 +184,29 @@ export function mockBackend(): Backend {
   };
   return b;
 }
+
+const MOCK_HISTORY: HistoryEntry[] = [
+  {
+    job_id: "h1",
+    source_name: "algebre-ch3.pdf",
+    state: "applied",
+    updated_at: "2026-11-25T18:02:00Z",
+    vault_name: "Coffre",
+    vault_id: "main",
+    last_error: null,
+    files: [
+      { path: "01-Cours/Algèbre — chapitre 3.md", kind: "created", reverted: false },
+      { path: "01-Cours/Groupes.md", kind: "modified", reverted: false },
+    ],
+  },
+  {
+    job_id: "h2",
+    source_name: "facture-edf.pdf",
+    state: "applied",
+    updated_at: "2026-11-24T09:15:00Z",
+    vault_name: "Coffre",
+    vault_id: "main",
+    last_error: null,
+    files: [{ path: "04-Admin/Facture EDF.md", kind: "created", reverted: true }],
+  },
+];

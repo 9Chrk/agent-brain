@@ -13,8 +13,9 @@ use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 use tauri_plugin_notification::NotificationExt;
+use tauri_plugin_opener::OpenerExt;
 use vk_config::{AppPaths, Profile};
-use vk_engine::{Engine, Status};
+use vk_engine::{Engine, PurgeReport, Status};
 use vk_onboarding::{Answer, Questionnaire};
 use vk_types::*;
 
@@ -107,6 +108,37 @@ fn retry(s: State<'_, AppState>, job: String) -> R<()> {
 #[tauri::command]
 fn cancel(s: State<'_, AppState>, job: String) -> R<()> {
     s.engine.cancel(&job).map_err(e)
+}
+
+#[tauri::command]
+async fn purge(s: State<'_, AppState>, job: String) -> R<PurgeReport> {
+    // Hors du fil principal : la purge attend le verrou d'écriture du pipeline.
+    let eng = s.engine.clone();
+    tauri::async_runtime::spawn_blocking(move || eng.purge(&job)).await.map_err(e)?.map_err(e)
+}
+
+#[tauri::command]
+async fn history(s: State<'_, AppState>, limit: Option<usize>) -> R<Vec<HistoryEntry>> {
+    let eng = s.engine.clone();
+    tauri::async_runtime::spawn_blocking(move || eng.history(limit.unwrap_or(50).clamp(1, 500))).await.map_err(e)?.map_err(e)
+}
+
+#[tauri::command]
+async fn history_diff(s: State<'_, AppState>, job: String, path: String) -> R<HistoryDiff> {
+    let eng = s.engine.clone();
+    tauri::async_runtime::spawn_blocking(move || eng.history_diff(&job, &path)).await.map_err(e)?.map_err(e)
+}
+
+/// Ouvre une note écrite par `job` dans Obsidian. Le chemin est validé contre le journal du job
+/// (par le moteur) et l'URL doit être un `obsidian://open?` ; l'ouverture est faite côté Rust
+/// uniquement (aucune permission `opener:*` n'est donnée à la fenêtre).
+#[tauri::command]
+fn open_in_obsidian(app: AppHandle, s: State<'_, AppState>, job: String, path: String) -> R<()> {
+    let url = s.engine.obsidian_url_for(&job, &path).map_err(e)?;
+    if !url.starts_with("obsidian://open?") {
+        return Err("URL Obsidian invalide".into());
+    }
+    app.opener().open_url(url, None::<&str>).map_err(e)
 }
 
 #[tauri::command]
@@ -278,6 +310,7 @@ pub fn run() {
     let shortcut: Shortcut = "CmdOrCtrl+Shift+P".parse().expect("raccourci");
     tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_opener::init())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(move |app, sc, ev| {
@@ -345,6 +378,10 @@ pub fn run() {
             send_to_inbox,
             retry,
             cancel,
+            purge,
+            history,
+            history_diff,
+            open_in_obsidian,
             set_priority,
             undo_job,
             undo_hours,

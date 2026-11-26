@@ -148,3 +148,43 @@ fn iter_notes_lists_md() {
     v.apply(&plan(vec![create("01-Cours/A", "x"), create("02-Projets/B", "y")]), "2026-01-01").unwrap();
     assert_eq!(v.iter_notes(), vec!["01-Cours/A", "02-Projets/B"]);
 }
+
+#[test]
+fn purge_raw_archive_deletes_only_matching_archive_file() {
+    let (_d, v) = setup();
+    let bytes = b"contenu brut";
+    let sha = sha256_hex(bytes);
+    let rel = v.archive_raw(bytes, "doc.txt", ("2026", "11")).unwrap();
+    // Mauvaise empreinte : refus, fichier conservé.
+    assert!(matches!(v.purge_raw_archive(&rel, &sha256_hex(b"autre")), Err(VkError::Conflict(_))));
+    assert!(v.exists(&rel));
+    // Bonne empreinte : supprimé ; deuxième appel = Ok(false).
+    assert!(v.purge_raw_archive(&rel, &sha).unwrap());
+    assert!(!v.exists(&rel));
+    assert!(!v.purge_raw_archive(&rel, &sha).unwrap());
+}
+
+#[test]
+fn purge_raw_archive_refuses_outside_archive_dir() {
+    let (_d, v) = setup();
+    v.apply(&plan(vec![create("01-Cours/N", "x")]), "2026-01-01").unwrap();
+    let content = v.read("01-Cours/N.md").unwrap().unwrap();
+    let sha = sha256_hex(content.as_bytes());
+    assert!(matches!(v.purge_raw_archive("01-Cours/N.md", &sha), Err(VkError::Jail(_))));
+    assert!(matches!(v.purge_raw_archive("99-Archives/../01-Cours/N.md", &sha), Err(VkError::Jail(_))));
+    assert!(matches!(v.purge_raw_archive("/etc/passwd", &sha), Err(VkError::Jail(_))));
+    assert!(v.exists("01-Cours/N.md"));
+}
+
+#[cfg(unix)]
+#[test]
+fn purge_raw_archive_never_follows_symlinks() {
+    let (d, v) = setup();
+    let outside = d.path().join("outside.txt");
+    fs::write(&outside, b"precieux").unwrap();
+    let dir = v.jail("99-Archives/2026/11/x").unwrap().parent().unwrap().to_path_buf();
+    fs::create_dir_all(&dir).unwrap();
+    std::os::unix::fs::symlink(&outside, dir.join("x")).unwrap();
+    assert!(v.purge_raw_archive("99-Archives/2026/11/x", &sha256_hex(b"precieux")).is_err());
+    assert!(outside.exists());
+}

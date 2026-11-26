@@ -502,3 +502,187 @@ fn watcher_daemon_ingests_new_files() {
     }
     drop(h);
 }
+
+// ------------------------------------------------------------ purge
+
+/// Fournisseur qui bloque jusqu'à l'annulation (appel LLM « en vol »).
+struct Slow {
+    started: std::sync::atomic::AtomicBool,
+}
+
+impl Provider for Slow {
+    fn id(&self) -> &str {
+        "cloud"
+    }
+    fn kind(&self) -> ProviderKind {
+        ProviderKind::Api
+    }
+    fn caps(&self) -> Caps {
+        Caps { json_schema: true, max_context: 100_000, local: false, measured_usage: true }
+    }
+    fn model_for(&self, _: &LlmRequest) -> String {
+        "mock".into()
+    }
+    fn call_json(&self, _: &LlmRequest, _: &serde_json::Value, cancel: &CancelToken) -> VkResult<(serde_json::Value, Usage)> {
+        self.started.store(true, std::sync::atomic::Ordering::SeqCst);
+        for _ in 0..400 {
+            if cancel.is_cancelled() {
+                return Err(VkError::Cancelled);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        Err(VkError::Other("jamais annulé".into()))
+    }
+}
+
+fn applied_job(env: &Env) -> Job {
+    let cloud = Mock::new("cloud", ProviderKind::Api, distill_reply("01-Cours"));
+    env.e.set_provider_override("cloud", cloud);
+    let j = drop_file(env, "notes-td.md", "# TD 3\nLes sous-groupes stables par la loi.");
+    env.e.run_until_idle(10).unwrap();
+    let j = env.e.approve(&j.id, None).unwrap();
+    assert_eq!(j.state, JobState::Applied, "{:?}", j.last_error);
+    j
+}
+
+#[test]
+fn purge_applied_job_reverts_writes_archive_and_artifacts() {
+    let env = env("review", "");
+    let before = all_files(&env.vault);
+    let groupes = std::fs::read_to_string(env.vault.join("01-Cours/Groupes.md")).unwrap();
+    let j = applied_job(&env);
+    assert!(all_files(&env.vault).iter().any(|f| f.starts_with("99-Archives/")));
+    let r = env.e.purge(&j.id).unwrap();
+    assert!(r.reverted >= 1 && r.kept.is_empty() && r.archive_removed, "{r:?}");
+    assert_eq!(std::fs::read_to_string(env.vault.join("01-Cours/Groupes.md")).unwrap(), groupes);
+    assert!(!env.vault.join("01-Cours/Sous-groupes.md").exists());
+    assert!(!all_files(&env.vault).iter().any(|f| f.starts_with("99-Archives/") && f.ends_with("notes-td.md")));
+    assert!(all_files(&env.vault).len() <= before.len());
+    for k in ["raw", "doc", "plan", "prompt", "archive"] {
+        assert!(env.e.queue.get_artifact(&j.id, k).unwrap().is_none(), "{k}");
+    }
+    assert!(env.e.queue.undo_for_job(&j.id).unwrap().is_empty());
+    let j = job(&env, &j.id);
+    assert_eq!(j.state, JobState::Cancelled);
+    assert_eq!(j.last_error.as_deref(), Some("purgé"));
+    assert_eq!(env.e.queue.purge_count(&j.id).unwrap(), 1);
+    assert!(env.e.retry(&j.id).is_err());
+}
+
+#[test]
+fn purge_keeps_notes_edited_by_the_user() {
+    let env = env("review", "");
+    let j = applied_job(&env);
+    let note = env.vault.join("01-Cours/Sous-groupes.md");
+    let mut t = std::fs::read_to_string(&note).unwrap();
+    t.push_str("\nMa remarque perso.\n");
+    std::fs::write(&note, &t).unwrap();
+    let r = env.e.purge(&j.id).unwrap();
+    assert_eq!(r.kept, vec!["01-Cours/Sous-groupes.md".to_string()]);
+    assert_eq!(std::fs::read_to_string(&note).unwrap(), t);
+    assert!(r.archive_removed);
+    assert!(job(&env, &j.id).last_error.unwrap().contains("conservée"));
+}
+
+#[test]
+fn purge_queued_job() {
+    let env = env("review", "");
+    let j = drop_file(&env, "a.md", "# A\ncontenu");
+    let r = env.e.purge(&j.id).unwrap();
+    assert_eq!(r.reverted, 0);
+    assert!(!r.archive_removed);
+    assert_eq!(job(&env, &j.id).state, JobState::Cancelled);
+    assert!(env.e.queue.get_artifact(&j.id, "raw").unwrap().is_none());
+    // plus jamais exécuté
+    assert_eq!(env.e.run_until_idle(5).unwrap(), 0);
+    // le même fichier peut être redéposé
+    let again = env.e.submit_file(&env.inbox.join("a.md"), SourceKind::Drop, None).unwrap();
+    assert!(again.1);
+}
+
+#[test]
+fn purge_aborts_in_flight_llm_call_and_nothing_is_written_after() {
+    let env = env("auto", "");
+    let before = all_files(&env.vault);
+    let slow = Arc::new(Slow { started: Default::default() });
+    env.e.set_provider_override("cloud", slow.clone());
+    let j = drop_file(&env, "long.md", "# Long\nUn document qui part au LLM.");
+    let e2 = env.e.clone();
+    let t = std::thread::spawn(move || e2.run_until_idle(5));
+    let t0 = std::time::Instant::now();
+    while !slow.started.load(std::sync::atomic::Ordering::SeqCst) {
+        assert!(t0.elapsed().as_secs() < 10, "appel jamais démarré");
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let t1 = std::time::Instant::now();
+    env.e.purge(&j.id).unwrap();
+    t.join().unwrap().unwrap();
+    assert!(t1.elapsed().as_secs() < 3, "l'appel en vol n'a pas été coupé");
+    let j = job(&env, &j.id);
+    assert_eq!(j.state, JobState::Cancelled);
+    assert_eq!(j.last_error.as_deref(), Some("purgé"));
+    assert_eq!(all_files(&env.vault), before);
+    assert!(env.e.queue.get_artifact(&j.id, "raw").unwrap().is_none());
+    assert!(env.e.queue.undo_for_job(&j.id).unwrap().is_empty());
+}
+
+#[test]
+fn cancel_aborts_in_flight_call_and_state_is_not_overwritten() {
+    let env = env("auto", "");
+    let slow = Arc::new(Slow { started: Default::default() });
+    env.e.set_provider_override("cloud", slow.clone());
+    let j = drop_file(&env, "long2.md", "# Long\nAutre document.");
+    let e2 = env.e.clone();
+    let t = std::thread::spawn(move || e2.run_until_idle(5));
+    while !slow.started.load(std::sync::atomic::Ordering::SeqCst) {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    env.e.cancel(&j.id).unwrap();
+    t.join().unwrap().unwrap();
+    assert_eq!(job(&env, &j.id).state, JobState::Cancelled);
+}
+
+#[test]
+fn llm_output_with_sloppy_tags_and_type_is_normalized_not_failed() {
+    let env = env("review", "");
+    let mut reply = distill_reply("01-Cours");
+    reply["tags"] = serde_json::json!(["#cours", "machine learning"]);
+    reply["note_type"] = serde_json::json!("???");
+    let cloud = Mock::new("cloud", ProviderKind::Api, reply);
+    env.e.set_provider_override("cloud", cloud.clone());
+    let j = drop_file(&env, "notes-ml.md", "# ML\nApprentissage supervisé.");
+    env.e.run_until_idle(10).unwrap();
+    let j = job(&env, &j.id);
+    assert_eq!(j.state, JobState::NeedsReview, "{:?}", j.last_error);
+    assert_eq!(cloud.calls(), 1, "pas de nouvel essai nécessaire");
+    let j = env.e.approve(&j.id, None).unwrap();
+    assert_eq!(j.state, JobState::Applied, "{:?}", j.last_error);
+    let note = std::fs::read_to_string(env.vault.join("01-Cours/Sous-groupes.md")).unwrap();
+    assert!(note.contains("type: fiche"), "{note}");
+    assert!(note.contains("cours") && note.contains("machine-learning"), "{note}");
+    assert!(!note.contains("#cours") && !note.contains("machine learning"), "{note}");
+}
+
+#[test]
+fn history_lists_applied_job_with_diff_and_obsidian_url() {
+    let env = env("review", "");
+    let j = applied_job(&env);
+    let h = env.e.history(50).unwrap();
+    let e = h.iter().find(|e| e.job_id == j.id).expect("job dans l'historique");
+    assert_eq!(e.state, JobState::Applied);
+    assert_eq!(e.vault_name.as_deref(), Some("Coffre"));
+    let f = e.files.iter().find(|f| f.path == "01-Cours/Sous-groupes.md").expect("fichier créé");
+    assert_eq!(f.kind, FileChangeKind::Created);
+    assert!(!f.reverted);
+    let d = env.e.history_diff(&j.id, &f.path).unwrap();
+    assert!(d.before.is_none() && d.after.as_deref().is_some_and(|a| a.contains("Sous-groupes")));
+    assert!(!d.changed_since);
+    let url = env.e.obsidian_url_for(&j.id, &f.path).unwrap();
+    assert_eq!(url, "obsidian://open?vault=Coffre&file=01-Cours%2FSous-groupes");
+    // chemins hors journal du job : refusés
+    for bad in ["../x.md", "01-Cours/Groupes.md", "/etc/passwd"] {
+        assert!(env.e.obsidian_url_for(&j.id, bad).is_err(), "{bad}");
+        assert!(env.e.history_diff(&j.id, bad).is_err(), "{bad}");
+    }
+    assert!(env.e.obsidian_url_for("job-inconnu", "01-Cours/Sous-groupes.md").is_err());
+}

@@ -73,6 +73,8 @@ enum Cmd {
     Retry { job: String },
     /// Annuler un job (en attente) ou défaire ses écritures (`--undo`).
     Cancel { job: String },
+    /// Purger un job : annule ses écritures dans le coffre et supprime son archive brute.
+    Purge { job: String },
     /// Défaire : un job, ou les N dernières heures.
     Undo {
         job: Option<String>,
@@ -395,6 +397,20 @@ fn main() -> Result<()> {
         },
         Cmd::Retry { job } => e.retry(&job)?,
         Cmd::Cancel { job } => e.cancel(&job)?,
+        Cmd::Purge { job } => {
+            let r = e.purge(&job)?;
+            println!(
+                "purgé : {} écriture(s) annulée(s), archive {}",
+                r.reverted,
+                if r.archive_removed { "supprimée" } else { "conservée" }
+            );
+            if let Some(n) = &r.archive_note {
+                println!("note archive : {n}");
+            }
+            for k in &r.kept {
+                println!("conservée (modifiée depuis) : {k}");
+            }
+        }
         Cmd::Undo { job, hours } => {
             let (n, conflicts) = match (job, hours) {
                 (Some(j), _) => e.undo_job(&j)?,
