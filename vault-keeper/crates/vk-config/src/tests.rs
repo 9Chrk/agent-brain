@@ -186,3 +186,17 @@ fn capture_defaults_and_validation() {
     let t: Profile = toml::from_str("version = 1\n").unwrap();
     assert_eq!(t.capture, CaptureCfg::default());
 }
+
+#[test]
+fn git_backup_et_push_par_defaut_desactives() {
+    let p = Profile::parse(SAMPLE).unwrap();
+    assert!(!p.vaults[0].git_backup && !p.vaults[0].git_push);
+}
+
+#[test]
+fn git_push_exige_git_backup() {
+    let ok = SAMPLE.replace("path = \"~/Obsidian/Main\"", "path = \"~/Obsidian/Main\"\ngit_backup = true\ngit_push = true");
+    assert!(Profile::parse(&ok).is_ok());
+    let bad = SAMPLE.replace("path = \"~/Obsidian/Main\"", "path = \"~/Obsidian/Main\"\ngit_push = true");
+    assert!(Profile::parse(&bad).is_err());
+}

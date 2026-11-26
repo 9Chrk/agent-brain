@@ -18,4 +18,6 @@
 
 - **Recherche** (`search.rs`) : `reindex(vault?)` incrémental (sha256, notes supprimées retirées, lecture seule du coffre), `search(query, vault?, limit)` avec indexation paresseuse si vide ; index mis à jour après `Apply` (best effort).
 
+**Sauvegarde** : `Engine::backup(vault, push)` (`backup.rs`) : coffres `git_backup`, push seulement si `git_push`, tracé dans l'audit réseau.
+
 **Tests** : `cargo test -p vk-engine` — bout en bout avec LLM simulé : revue/annulation, règles, injection de prompt, secrets, sensibilité, pause, budget, reprise après crash, export de conversations, plugins, daemon.

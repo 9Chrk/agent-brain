@@ -4,4 +4,6 @@
 
 `VK_HOME` (dossier unique), `VK_SECRETS=memory`, `VK_PRESETS`. Appelé avec `VK_CHILD=1` (depuis un agent lancé par l'app), `vk add/text` ne fait rien (anti-boucle).
 
+**Hooks d'agents** : `vk guard` (PreToolUse, n'ouvre ni profil ni base ; parité avec `hooks/guard.py` dans `guard_tests.rs`), `vk backup [--vault] [--no-push]`.
+
 **Tests** : `cargo test -p vk-cli` — scénario complet + test **zéro réseau** (proxy espion).

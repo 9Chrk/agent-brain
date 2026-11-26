@@ -6,7 +6,8 @@
 //!   blanche, timeout, arbre de processus tué à l'annulation. L'agent ne
 //!   reçoit **jamais** le chemin du coffre : il rend du JSON, `vk-vault` écrit.
 //! * [`tools`] : outils locaux optionnels (OCR `tesseract`, transcription `whisper`).
-//! * [`git`] : snapshot `git` local d'un coffre (jamais de push).
+//! * [`git`] : snapshot / sauvegarde `git` locaux d'un coffre (sans réseau) et, seule exception
+//!   opt-in, `git::sync_remote` vers le dépôt de l'utilisateur (ADR 0007).
 //!
 //! Limite assumée et affichée dans l'UI : l'app ne filtre pas le réseau
 //! *de l'agent* (c'est l'agent choisi par l'utilisateur).
@@ -88,6 +89,12 @@ fn kill_tree(child: &mut std::process::Child) {
 
 /// Lance un sous-process dans le bac à sable et attend sa fin (ou timeout / annulation).
 pub fn run_sandboxed(spec: RunSpec<'_>, cancel: &CancelToken) -> VkResult<RunOutput> {
+    run_sandboxed_with(spec, &[], cancel)
+}
+
+/// Comme [`run_sandboxed`], avec des variables d'environnement à valeur **fixe** en plus
+/// de la liste blanche (ex. `GIT_TERMINAL_PROMPT=0`).
+pub fn run_sandboxed_with(spec: RunSpec<'_>, fixed_env: &[(&str, &str)], cancel: &CancelToken) -> VkResult<RunOutput> {
     let owned_tmp = if spec.cwd.is_none() { Some(temp_dir()?) } else { None };
     let cwd = spec.cwd.map(Path::to_path_buf).or_else(|| owned_tmp.clone()).unwrap_or_else(std::env::temp_dir);
     let mut cmd = Command::new(spec.program);
@@ -96,6 +103,9 @@ pub fn run_sandboxed(spec: RunSpec<'_>, cancel: &CancelToken) -> VkResult<RunOut
         if let Ok(v) = std::env::var(k) {
             cmd.env(k, v);
         }
+    }
+    for (k, v) in fixed_env {
+        cmd.env(k, v);
     }
     // Empêche les hooks d'un agent de ré-entrer dans Vault Keeper (boucle).
     cmd.env("VK_CHILD", "1");

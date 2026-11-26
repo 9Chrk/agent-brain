@@ -22,6 +22,8 @@ pub fn from_kb_json(text: &str) -> VkResult<(Profile, Vec<String>)> {
                 policy: ReviewPolicy::Review,
                 auto_threshold: 0.8,
                 git_snapshot: false,
+                git_backup: false,
+                git_push: false,
                 folders: BTreeMap::new(),
             };
             match cfg.get("folders").and_then(|x| x.as_object()) {

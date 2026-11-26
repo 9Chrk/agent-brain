@@ -138,6 +138,13 @@ pub struct VaultCfg {
     /// Snapshot `git` local avant chaque lot appliqué (jamais de push).
     #[serde(default)]
     pub git_snapshot: bool,
+    /// Sauvegarde `git` locale périodique (`vk backup`) : `add -A` + commit. Ne crée jamais de dépôt.
+    #[serde(default)]
+    pub git_backup: bool,
+    /// Après la sauvegarde, `pull --rebase` + `push` vers `origin` (opt-in : seul accès réseau
+    /// hors `vk-llm`, vers le dépôt git de l'utilisateur). Exige `git_backup`.
+    #[serde(default)]
+    pub git_push: bool,
     /// Dossiers de premier niveau autorisés. Vide ⇒ tout va dans l'inbox.
     #[serde(default)]
     pub folders: BTreeMap<String, FolderCfg>,
@@ -499,6 +506,9 @@ impl Profile {
             }
             if !(0.0..=1.0).contains(&v.auto_threshold) {
                 e.push(format!("{}: auto_threshold hors [0,1]", v.id));
+            }
+            if v.git_push && !v.git_backup {
+                e.push(format!("{}: git_push exige git_backup = true", v.id));
             }
             for name in v.folders.keys().chain([&v.inbox_dir, &v.archive_dir]) {
                 if !vk_types::distill::is_safe_relative(name) || name.contains('/') {

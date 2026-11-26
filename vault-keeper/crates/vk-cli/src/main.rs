@@ -13,6 +13,7 @@ use vk_onboarding::{Answer, Answers, Questionnaire};
 use vk_types::*;
 
 mod search;
+mod guard;
 
 #[derive(Parser)]
 #[command(name = "vk", version, about = "Vault Keeper — ingestion sûre vers des coffres Obsidian")]
@@ -57,6 +58,9 @@ enum Cmd {
         #[arg(long, default_value_t = 1000)]
         max: usize,
     },
+    /// Garde-fou PreToolUse de Claude Code : JSON du hook sur stdin, code 2 = bloquer.
+    /// Chemin rapide : n'ouvre ni profil ni base.
+    Guard,
     /// Watchers + worker en continu (service launchd / systemd).
     Daemon,
     /// Régulation thermique : état courant (JSON) ou changement de profil (`--mode`).
@@ -104,6 +108,14 @@ enum Cmd {
     Lint { vault: Option<String> },
     /// Jardinage : liens automatiques + couleurs du graphe.
     Garden { vault: Option<String> },
+    /// Sauvegarde git des coffres `git_backup = true` (push vers origin si `git_push = true`).
+    Backup {
+        #[arg(long)]
+        vault: Option<String>,
+        /// Commit local seulement, même pour les coffres `git_push = true`.
+        #[arg(long)]
+        no_push: bool,
+    },
     /// Journal des sorties réseau.
     Audit {
         #[arg(long, default_value_t = 50)]
@@ -327,6 +339,9 @@ fn print_job(j: &Job) {
 fn main() -> Result<()> {
     let cli = Cli::parse();
     let json = cli.json;
+    if matches!(cli.cmd, Cmd::Guard) {
+        std::process::exit(guard::run());
+    }
     if std::env::var("VK_CHILD").is_ok() && matches!(cli.cmd, Cmd::Text { .. } | Cmd::Add { .. }) {
         // Appel depuis un agent lancé par Vault Keeper lui-même : pas de boucle.
         return Ok(());
@@ -377,6 +392,7 @@ fn main() -> Result<()> {
             let n = e.run_until_idle(max)?;
             println!("{n} job(s) traité(s)");
         }
+        Cmd::Guard => unreachable!("traité avant l'ouverture du moteur"),
         Cmd::Daemon => {
             let rx = e.subscribe();
             let _h = e.spawn_daemon()?;
@@ -520,6 +536,31 @@ fn main() -> Result<()> {
         Cmd::Garden { vault } => {
             let v = vault_or_default(&e, vault)?;
             println!("{} fichier(s) mis à jour (annulable : vk undo --hours 1)", e.garden(&v)?);
+        }
+        Cmd::Backup { vault, no_push } => {
+            let r = e.backup(vault.as_deref(), !no_push)?;
+            out(json, &r, || {
+                if r.is_empty() {
+                    println!("aucun coffre avec git_backup = true");
+                }
+                for b in &r {
+                    let state = if let Some(err) = &b.error {
+                        format!("✗ {err}")
+                    } else if b.skipped_no_repo {
+                        "ignoré (pas de dépôt git)".into()
+                    } else if b.committed {
+                        format!("{} fichier(s) commité(s)", b.files)
+                    } else {
+                        "rien à sauvegarder".into()
+                    };
+                    let push = match b.pushed {
+                        Some(true) => " · poussé",
+                        Some(false) => " · pas de remote origin",
+                        None => "",
+                    };
+                    println!("{:<16} {state}{push}", b.vault);
+                }
+            });
         }
         Cmd::Audit { limit } => {
             let r = e.queue.list_egress(limit)?;

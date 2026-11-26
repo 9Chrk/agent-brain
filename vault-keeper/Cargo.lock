@@ -5702,6 +5702,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "clap",
+ "regex",
  "rpassword",
  "serde",
  "serde_json",

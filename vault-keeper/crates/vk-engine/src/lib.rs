@@ -6,6 +6,7 @@
 //! `vk-queue` (base interne).
 
 pub mod actions;
+pub mod backup;
 pub mod budget;
 pub mod capture;
 pub mod classify;
