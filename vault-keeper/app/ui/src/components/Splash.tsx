@@ -1,88 +1,129 @@
 import { useEffect, useRef, useState } from "react";
-import { diamondFrame } from "../brand/diamond";
+import { carveFrame } from "../brand/carve";
 import { useVk } from "../store";
+import { advanceCarve, bootSteps, SLOW_MS, SPLASH_GUARD_MS, stamp } from "./splashSequence";
+import "./splash.css";
 
 const COLS = 46, ROWS = 17;
+const EXIT_MS = 560;
+
+const reducedMotion = () => typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /**
- * Écran de chargement (B5) : le diamant se forme en ASCII pendant que le démarrage RÉEL avance
- * (cœur joint → profil lu → file chargée → fournisseurs). Disparaît dès que tout est prêt
- * (durée minimale courte pour que l'animation se lise ; quasi nulle en mouvement réduit).
+ * Écran de démarrage : le diamant est TAILLÉ en ASCII (gangue brute → plans de coupe →
+ * facettes → trou de serrure) au rythme du démarrage RÉEL, dont les étapes s'inscrivent dans
+ * un journal mono horodaté. Aucune barre factice, aucune attente artificielle : la taille ne
+ * devance jamais le démarrage et se termine en ≤ 0,45 s une fois tout prêt. Sortie : le diamant
+ * plonge vers l'avant pendant que le fond devient un verre dépoli qui s'éclaircit sur l'app.
+ * Mouvement réduit : image statique, disparition immédiate.
  */
 export function Splash() {
   const { b, status, ready } = useVk();
-  const pre = useRef<HTMLPreElement>(null);
-  const [gone, setGone] = useState(false);
+  const rockRef = useRef<HTMLPreElement>(null);
+  const gemRef = useRef<HTMLPreElement>(null);
+  const [reduced] = useState(reducedMotion);
   const [out, setOut] = useState(false);
-  const [minDone, setMinDone] = useState(false);
-  const reduced = typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const [gone, setGone] = useState(false);
+  const [slow, setSlow] = useState(false);
+  const t0 = useRef(performance.now());
+  const marks = useRef(new Map<string, number>());
 
-  const steps = [
-    { label: "connexion au cœur", done: !!b },
-    { label: "lecture du profil", done: !!status, info: status ? `${status.vaults.length} coffre(s)` : "" },
-    { label: "file d'attente", done: ready, info: ready ? `${status?.pending_jobs ?? 0} en attente` : "" },
-    { label: "fournisseurs", done: ready && !!status, info: status ? `${status.providers.filter((p) => p.enabled).length} actif(s)` : "" },
-  ];
+  const steps = bootSteps({
+    core: !!b,
+    vaults: status ? status.vaults.length : null,
+    ready,
+    pendingJobs: status?.pending_jobs ?? 0,
+    providers: status ? status.providers.filter((p) => p.enabled).length : 0,
+  });
+  for (const s of steps) if (s.done && !marks.current.has(s.key)) marks.current.set(s.key, performance.now() - t0.current);
   const doneCount = steps.filter((s) => s.done).length;
-  const all = doneCount === steps.length;
+  const allDone = doneCount === steps.length;
+  const cur = steps.findIndex((s) => !s.done);
+
+  // l'état de démarrage lu par la boucle d'animation (hors React : aucun re-rendu par image)
+  const boot = useRef({ ratio: 0, all: false });
+  boot.current = { ratio: doneCount / steps.length, all: allDone };
 
   useEffect(() => {
-    const id = setTimeout(() => setMinDone(true), reduced ? 150 : 1500);
-    // garde-fou : ne jamais bloquer l'app derrière le splash
-    const guard = setTimeout(() => setOut(true), 8000);
+    const guard = setTimeout(() => setOut(true), SPLASH_GUARD_MS); // ne jamais bloquer l'app
+    const lag = setTimeout(() => setSlow(true), SLOW_MS);
     return () => {
-      clearTimeout(id);
       clearTimeout(guard);
+      clearTimeout(lag);
     };
-  }, [reduced]);
+  }, []);
+
+  // mouvement réduit : image finale d'emblée, sortie dès que tout est prêt
+  useEffect(() => {
+    if (!reduced) return;
+    const f = carveFrame(COLS, ROWS, 1, 0);
+    if (gemRef.current) gemRef.current.textContent = f.gem.join("\n");
+    if (allDone) setOut(true);
+  }, [reduced, allDone]);
 
   useEffect(() => {
-    if (all && minDone) setOut(true);
-  }, [all, minDone]);
-
-  useEffect(() => {
-    if (!out) return;
-    const id = setTimeout(() => setGone(true), reduced ? 0 : 450);
-    return () => clearTimeout(id);
-  }, [out, reduced]);
-
-  // animation hors React : on écrit directement le texte (pas de re-rendu par image)
-  const target = useRef(0);
-  target.current = doneCount / steps.length;
-  useEffect(() => {
-    if (gone) return;
-    let raf = 0, p = 0;
-    const t0 = performance.now();
+    if (reduced || gone) return;
+    let raf = 0, p = 0, last = performance.now(), ended = false;
     const tick = (now: number) => {
-      const t = (now - t0) / 1000;
-      // la forme progresse avec le temps, plafonnée par le démarrage réel
-      p = reduced ? 1 : Math.min(Math.max(target.current, 0.35) , p + 0.018, 1);
-      if (pre.current) pre.current.textContent = diamondFrame(COLS, ROWS, p, t).join("\n");
+      p = advanceCarve(p, (now - last) / 1000, boot.current.ratio, boot.current.all);
+      last = now;
+      const f = carveFrame(COLS, ROWS, p, (now - t0.current) / 1000);
+      if (rockRef.current) rockRef.current.textContent = f.rock.join("\n");
+      if (gemRef.current) gemRef.current.textContent = f.gem.join("\n");
+      if (p >= 1 && boot.current.all && !ended) {
+        ended = true;
+        setOut(true);
+      }
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [gone, reduced]);
+  }, [reduced, gone]);
+
+  useEffect(() => {
+    if (!out) return;
+    const id = setTimeout(() => setGone(true), reduced ? 0 : EXIT_MS);
+    return () => clearTimeout(id);
+  }, [out, reduced]);
 
   if (gone) return null;
+  const readyAt = allDone ? Math.max(...steps.map((s) => marks.current.get(s.key) ?? 0)) : null;
   return (
-    <div className={`splash ${out ? "out" : ""}`} role="progressbar" aria-label="Démarrage de Vault Keeper" aria-valuemin={0} aria-valuemax={steps.length} aria-valuenow={doneCount}>
-      <div className="splash-inner">
-        <pre ref={pre} className="splash-art" aria-hidden="true" />
-        <div className="splash-name">Vault Keeper</div>
-        <div className="meter splash-bar">
-          <span style={{ transform: `scaleX(${doneCount / steps.length})` }} />
+    <div
+      className={`splash${out ? " out" : ""}${reduced ? " still" : ""}`}
+      role="progressbar"
+      aria-label="Démarrage de Vault Keeper"
+      aria-valuemin={0}
+      aria-valuemax={steps.length}
+      aria-valuenow={doneCount}
+      aria-valuetext={allDone ? "Prêt" : steps[cur]?.label}
+    >
+      <div className="splash-stage">
+        <div className="splash-gem" aria-hidden="true">
+          <pre ref={rockRef} className="splash-rock" />
+          <pre ref={gemRef} className="splash-art" />
         </div>
-        <ul className="splash-steps">
-          {steps.map((s, i) => (
-            <li key={s.label} className={s.done ? "done" : i === doneCount ? "cur" : ""}>
-              <span>
-                <span className="st">{s.done ? "◆" : i === doneCount ? "◇" : "·"}</span> {s.label}
-              </span>
-              <span>{s.info}</span>
+        <div className="splash-name">Vault Keeper</div>
+        <ol className="splash-log" aria-hidden="true">
+          {steps.map((s, i) =>
+            s.done || i === cur ? (
+              <li key={s.key} className={s.done ? "done" : "cur"}>
+                <span className="ts">{s.done ? stamp(marks.current.get(s.key) ?? 0) : "·······"}</span>
+                <span className="st">{s.done ? "◆" : "◇"}</span>
+                <span className="lb">{s.label}</span>
+                <span className="in">{s.done ? s.info : slow ? "lent…" : <span className="caret" />}</span>
+              </li>
+            ) : null,
+          )}
+          {readyAt !== null && (
+            <li className="ok">
+              <span className="ts">{stamp(readyAt)}</span>
+              <span className="st">◈</span>
+              <span className="lb">prêt</span>
+              <span className="in" />
             </li>
-          ))}
-        </ul>
+          )}
+        </ol>
       </div>
     </div>
   );
