@@ -185,17 +185,19 @@ pub fn detect_vaults(profile: &Profile, dir: &str) -> VaultDetection {
         };
         VaultCandidate { folders: top_folders(p), path: display, name, suggested_id, already }
     };
-    if is_vault(&root) {
-        return VaultDetection::Vault { vault: candidate(&root) };
-    }
     let mut children: Vec<_> = std::fs::read_dir(&root)
         .map(|rd| rd.flatten().take(MAX_ENTRIES).map(|e| e.path()).filter(|p| p.is_dir() && is_vault(p)).collect())
         .unwrap_or_default();
     children.sort();
-    if children.is_empty() {
-        return VaultDetection::None { reason: "aucun dossier `.obsidian/` ici ni un niveau plus bas".into() };
+    // Des coffres un niveau plus bas l'emportent sur un `.obsidian/` du dossier lui-même
+    // (ex. `~/Obsidian` ouvert un jour dans Obsidian) : on n'enregistre pas de coffres imbriqués.
+    if !children.is_empty() {
+        return VaultDetection::Parent { vaults: children.iter().map(|p| candidate(p)).collect() };
     }
-    VaultDetection::Parent { vaults: children.iter().map(|p| candidate(p)).collect() }
+    if is_vault(&root) {
+        return VaultDetection::Vault { vault: candidate(&root) };
+    }
+    VaultDetection::None { reason: "aucun dossier `.obsidian/` ici ni un niveau plus bas".into() }
 }
 
 impl VaultCfg {
@@ -275,6 +277,10 @@ impl Profile {
         }
         if let Some(o) = self.vaults.iter().find(|o| o.root() == v.root()) {
             return Err(VkError::Config(format!("{} est déjà enregistré sous « {} »", v.path, o.id)));
+        }
+        // Coffres imbriqués : une écriture dans l'un toucherait l'autre.
+        if let Some(o) = self.vaults.iter().find(|o| o.root().starts_with(v.root()) || v.root().starts_with(o.root())) {
+            return Err(VkError::Config(format!("{} chevauche le coffre « {} » ({}) : pas de coffres imbriqués", v.path, o.id, o.path)));
         }
         self.vaults.push(v);
         Ok(())
@@ -366,6 +372,29 @@ mod tests {
         assert!(matches!(detect_vaults(&p, &one.to_string_lossy()), VaultDetection::Vault { .. }));
         let none = d.path().join("pas-un-coffre");
         assert!(matches!(detect_vaults(&p, &none.to_string_lossy()), VaultDetection::None { .. }));
+    }
+
+    #[test]
+    fn parent_ouvert_dans_obsidian_reste_un_parent() {
+        // Cas réel : `~/Obsidian` a son propre `.obsidian/` et contient les 3 coffres.
+        let d = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(d.path().join(".obsidian")).unwrap();
+        for v in ["A", "B"] {
+            std::fs::create_dir_all(d.path().join(v).join(".obsidian")).unwrap();
+        }
+        match detect_vaults(&Profile::default(), &d.path().to_string_lossy()) {
+            VaultDetection::Parent { vaults } => assert_eq!(vaults.len(), 2),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn refuse_les_coffres_imbriques() {
+        let mut p = profile(&[("etude", "/c/Obsidian/ULB")]);
+        let err = p.add_vault(VaultCfg::new_existing("tout", "/c/Obsidian", &[])).unwrap_err();
+        assert!(err.to_string().contains("imbriqués"), "{err}");
+        assert!(p.add_vault(VaultCfg::new_existing("sous", "/c/Obsidian/ULB/BA1", &[])).is_err());
+        p.add_vault(VaultCfg::new_existing("voisin", "/c/Obsidian/ULB2", &[])).unwrap();
     }
 
     #[test]

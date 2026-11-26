@@ -53,6 +53,9 @@ describe("graphe des notes (données d'exemple)", () => {
     expect(g.edges.length).toBeLessThanOrEqual(520 + MOCK_CORTEX.bridges.length);
     g.edges.forEach((e) => expect(e.a).toBeLessThan(e.b));
   });
+  it("suit les 3 coffres de l'exemple (perso, dev, étude)", () => {
+    expect(MOCK_CORTEX.domains.map((d) => d.id)).toEqual(["perso", "dev", "etude"]);
+  });
   it("relie chaque satellite à son pôle, met au point le pôle demandé", () => {
     for (const n of g.nodes) if (!n.isHub) expect(n.neighbors.has(n.parentHubIndex!)).toBe(true);
     expect(g.nodes[g.focus].id).toBe("daily");
