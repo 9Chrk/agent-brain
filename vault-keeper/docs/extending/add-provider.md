@@ -23,3 +23,11 @@ Puis `vk secrets set mon-endpoint`. L'hôte entre automatiquement dans la liste 
 - [ ] La clé ne vient que de `vk-secrets` et n'apparaît dans aucun message d'erreur.
 - [ ] `call_json` refuse un contenu `secret` si le fournisseur n'est pas local.
 - [ ] Sortie parsée en JSON uniquement ; aucune exécution.
+
+## Activer, prioriser, détecter (profil v2)
+
+* `enabled = false` : le fournisseur est ignoré par la sélection et le routage. Routé mais désactivé, il se comporte comme un fournisseur en pause : repli **local** si `llm.local_fallback`, sinon erreur de configuration (jamais de bascule silencieuse vers le cloud).
+* `priority = N` (défaut 100) : à type égal (ordre de la politique), le plus petit est essayé d'abord, puis l'ordre de déclaration.
+* Bascule à chaud : `Engine::toggle_provider(id, enabled)` (profil sauvegardé, effet immédiat), commande IPC `toggle_provider`.
+* Détection : `Engine::detect_llms()` / commande `detect_llms` sonde Ollama (`GET /api/tags`, **boucle locale uniquement**, http, sans redirection) et cherche `claude`, `codex`, `gemini`, `qwen` dans le `PATH`. Aucun autre accès réseau.
+* Preset local recommandé pour classer / résumer : `ollama-qwen3`.

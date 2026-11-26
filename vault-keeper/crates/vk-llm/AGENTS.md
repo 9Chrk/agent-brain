@@ -12,6 +12,8 @@
 
 **Sélection** : routage explicite > repli local si le routé est en pause > ordre de la politique ; jamais de bascule silencieuse vers le cloud.
 
+**Fournisseurs (v2)** : `enabled = false` ignoré par `select` (routé + désactivé = comme en pause : repli local ou `Err Config`) ; tri par `priority` puis ordre de déclaration. **Détection** (`detect.rs`) : `probe_ollama` ne contacte que http + 127.0.0.1/localhost/[::1] (refus sans connexion sinon, 0 redirection).
+
 **Étendre** : `docs/extending/add-provider.md`.
 
 **Tests** : `cargo test -p vk-llm` (faux serveurs HTTP locaux : redirection non suivie, hôte non déclaré jamais contacté, annulation).

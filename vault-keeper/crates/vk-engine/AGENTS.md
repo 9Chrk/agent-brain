@@ -1,6 +1,6 @@
 # vk-engine
 
-**Rôle** : orchestrateur. `Engine::open` (profil, base, reprise), `submit_file/bytes/text`, `run_once/run_until_idle`, `process` (étapes dans `pipeline.rs`), pause 3 niveaux (`set_pause`, jetons d'annulation hiérarchiques), budgets (`budget.rs`), prompts (`prompts.rs`), revue (`preview`, `prompt_of`, `approve`, `reject`, `send_to_inbox`), annulation (`undo_job`, `undo_since_hours`), jardinage, daemon (watchers + worker), bus d'événements (`EventHub`).
+**Rôle** : orchestrateur. `Engine::open` (profil, base, reprise), `submit_file/bytes/text`, `run_once/run_until_idle`, `process` (étapes dans `pipeline.rs`), pause 3 niveaux (`set_pause`, jetons d'annulation hiérarchiques), budgets (`budget.rs`), prompts (`prompts.rs`), revue (`preview`, `prompt_of`, `approve`, `reject`, `send_to_inbox`), annulation (`undo_job`, `undo_since_hours`), jardinage, daemon (watchers + worker), bus d'événements (`EventHub`). Fournisseurs : `toggle_provider(id, enabled)` (profil sauvegardé, effet immédiat), `detect_llms()` (Ollama loopback + agents CLI du PATH).
 
 **Invariants**
 - Ne fait ni réseau ni écriture directe (délègue).
