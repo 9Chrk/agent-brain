@@ -1,0 +1,18 @@
+/* Logo ASCII (brand/Logo.tsx). Le reflet n'anime que `transform`. */
+.logo-ascii { display: inline-block; flex: none; overflow: visible; color: var(--accent); }
+.logo-ascii .logo-glyphs { font: 600 10px var(--font-mono); text-anchor: middle; fill: currentColor; }
+.logo-ascii.logo-hand .logo-glyphs { font-weight: 700; font-size: 11px; }
+.logo-mono { color: inherit; }
+.logo-glint {
+  transform-box: fill-box;
+  transform: translateX(-130%);
+  animation: logo-glint 7s var(--ease-out, ease-out) 1.2s infinite;
+  mix-blend-mode: screen;
+}
+@keyframes logo-glint {
+  0% { transform: translateX(-130%); }
+  22%, 100% { transform: translateX(280%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .logo-glint { animation: none; display: none; }
+}

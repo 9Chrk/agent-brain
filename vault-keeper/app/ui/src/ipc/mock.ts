@@ -2,6 +2,7 @@
 // Aucune donnée réelle, aucun réseau.
 
 import type { Backend, ProfileJson, Question, RouteDecision } from "./api";
+import { MOCK_QUESTIONNAIRE } from "./mock-questionnaire";
 import type { Event } from "./generated/Event";
 import type { HistoryEntry } from "./generated/HistoryEntry";
 import type { Job } from "./generated/Job";
@@ -89,22 +90,7 @@ export function mockBackend(): Backend {
     allowed_hosts: [["anthropic", "https://api.anthropic.com:443"], ["ollama", "http://127.0.0.1:11434"]],
     profile_errors: [],
   });
-  const questions: Question[] = [
-    { id: "vault_path", question: "Où se trouve ton coffre Obsidian ?", kind: "path", options: [], next: {}, default: "~/Obsidian/Main" },
-    {
-      id: "llm_mode",
-      question: "Quel moteur d'IA veux-tu utiliser ?",
-      kind: "single",
-      options: [
-        { id: "local", label: "100 % local (Ollama…) — rien ne sort" },
-        { id: "api", label: "Clé API" },
-        { id: "none", label: "Pas d'IA" },
-      ],
-      next: {},
-      default: "local",
-    },
-    { id: "custom_needs", question: "Un besoin que ces options ne couvrent pas ?", kind: "text", options: [], next: {} },
-  ];
+  const questions: Question[] = MOCK_QUESTIONNAIRE;
   const b: Backend = {
     status: async () => status(),
     listJobs: async (state) => jobs.filter((j) => !state || j.state === state),

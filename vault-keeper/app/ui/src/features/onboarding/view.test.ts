@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Question } from "../../ipc/api";
-import { estimateTotal, initialDraft, isEmpty, optionGlyph, progressRatio, remainingCount, shortLabel, shortOption, summaryLines, toggleOption } from "./view";
+import { estimateTotal, initialDraft, isEmpty, optionGlyph, progressRatio, remainingCount, shortLabel, shortOption, splitQuestion, summaryLines, toggleOption } from "./view";
+import { MOCK_QUESTIONNAIRE } from "../../ipc/mock-questionnaire";
 
 const q = (id: string, kind: Question["kind"], extra: Partial<Question> = {}): Question => ({ id, question: `${id} ?`, kind, options: [], next: {}, ...extra });
 
@@ -79,5 +80,35 @@ describe("summaryLines", () => {
       { id: "usage", key: "Usage", value: "Cours / études, Mémoire technique de dev" },
       { id: "llm_mode", key: "Moteur IA", value: "100 % local" },
     ]);
+  });
+});
+
+describe("splitQuestion : les indications restent un sous-titre", () => {
+  it("parenthèses → notes, titre sans parenthèses", () => {
+    expect(splitQuestion({ question: "Un dossier à surveiller ? (laisser vide pour aucun)" })).toEqual({
+      title: "Un dossier à surveiller ?",
+      notes: ["Laisser vide pour aucun"],
+    });
+    expect(splitQuestion({ question: "Budget mensuel maximum pour les IA cloud (USD, 0 = pas de limite) ?" })).toEqual({
+      title: "Budget mensuel maximum pour les IA cloud ?",
+      notes: ["USD, 0 = pas de limite"],
+    });
+  });
+
+  it("`help` s'ajoute aux notes, sans point final", () => {
+    const t = splitQuestion({ question: "Un besoin ? (texte libre, facultatif)", help: "Génère CUSTOM_NEEDS.md." });
+    expect(t.notes).toEqual(["Texte libre, facultatif", "Génère CUSTOM_NEEDS.md"]);
+  });
+
+  it("toutes les vraies questions : titre court, aucune parenthèse, aides conservées", () => {
+    for (const q of MOCK_QUESTIONNAIRE) {
+      const t = splitQuestion(q);
+      expect(t.title).not.toMatch(/[()]/);
+      expect(t.title.length).toBeLessThanOrEqual(60);
+      if (q.help) expect(t.notes.join(" ")).toContain(q.help.replace(/\.$/, "").slice(1));
+      if (/\(/.test(q.question)) expect(t.notes.length).toBeGreaterThan(0);
+    }
+    const kinds = new Set(MOCK_QUESTIONNAIRE.filter((q) => splitQuestion(q).notes.length).map((q) => q.kind));
+    for (const k of ["single", "text", "path", "number"]) expect(kinds).toContain(k);
   });
 });
