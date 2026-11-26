@@ -53,7 +53,7 @@ textarea.code { width: 100%; font-family: var(--font-mono); font-size: 12px; }
 .job { padding: 8px 0; border-bottom: 1px solid var(--border); cursor: default; }
 .job-line { display: flex; justify-content: space-between; gap: var(--space-2); }
 .job-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.job-err { color: var(--danger); font-size: 12px; }
+.job-err { color: var(--danger); font-size: 12px; white-space: normal; overflow-wrap: anywhere; }
 .log li { font-size: 12px; color: var(--fg-muted); padding: 2px 0; }
 .log-error { color: var(--danger) !important; } .log-warn { color: var(--warn) !important; } .log-ok { color: var(--ok) !important; }
 .list li { padding: 6px 8px; border-radius: 6px; cursor: pointer; }
