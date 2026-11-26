@@ -951,6 +951,22 @@ model_fast = "m"
 }
 
 #[test]
+fn classifier_floor_includes_sensitivity_of_rule_folder() {
+    // « facture » → dossier secret par règle : le classeur LLM configuré sur l'API
+    // ne doit jamais être appelé (le plancher inclut la sensibilité du dossier de la règle).
+    let env = env("auto", "\n[llm.classifier]\nmode = \"llm\"\nprovider = \"cloud\"\n");
+    let cloud = Mock::new("cloud", ProviderKind::Api, distill_reply("01-Cours"));
+    let local = Mock::new("local", ProviderKind::Local, distill_reply("04-Admin"));
+    env.e.set_provider_override("cloud", cloud.clone());
+    env.e.set_provider_override("local", local.clone());
+    let j = drop_file(&env, "facture-edf.txt", "Montant 42 euros.");
+    env.e.run_until_idle(10).unwrap();
+    assert_eq!(cloud.calls(), 0, "classeur API jamais appelé pour un dossier secret");
+    let c: vk_types::classify::Classification = art(&env, &j.id, "classification").unwrap();
+    assert_eq!(c.sensitivity, Sensitivity::Secret);
+}
+
+#[test]
 fn cloud_reviewer_never_sees_secret_folders_or_notes() {
     // Rédacteur local + relecteur cloud : le prompt est partagé, donc il ne doit contenir
     // ni dossier secret ni note secrète (la requête part vers un fournisseur non local).

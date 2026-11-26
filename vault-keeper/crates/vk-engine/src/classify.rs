@@ -6,6 +6,23 @@ use crate::Engine;
 use vk_types::classify::{Classification, ClassifyOutput};
 use vk_types::*;
 
+/// Sensibilité du dossier (et du coffre cible) qu'une règle de routage choisirait : appelle
+/// le `Router::decide` pur comme l'étape Route (`llm_allowed` sans effet sur les règles).
+pub(crate) fn rule_floor(profile: &vk_config::Profile, name: &str, text: &str, vault: &str, forced: Option<&str>) -> Sensitivity {
+    let Ok(router) = vk_route::Router::new(profile) else { return Sensitivity::Public };
+    let d =
+        router.decide(profile, &vk_route::RouteInput { file_name: name, text_head: text, vault, forced_folder: forced, llm_allowed: true });
+    match d {
+        vk_route::RouteDecision::Route { vault: v, folder, .. } => {
+            profile.vault(&v).map(|vc| vc.sensitivity_of(&folder)).unwrap_or(Sensitivity::Public)
+        }
+        vk_route::RouteDecision::Inbox { vault: v, .. }
+        | vk_route::RouteDecision::NeedsLlm { vault: v }
+        | vk_route::RouteDecision::ArchiveOnly { vault: v } => profile.vault(&v).map(|vc| vc.sensitivity).unwrap_or(Sensitivity::Public),
+        vk_route::RouteDecision::Skip { .. } => Sensitivity::Public,
+    }
+}
+
 impl Engine {
     /// Sensibilité de repli pour le classeur : max(coffre, watcher, dossier imposé).
     pub(crate) fn classify_stage(&self, job: &Job) -> VkResult<()> {
@@ -25,8 +42,11 @@ impl Engine {
             SourceKind::Watcher { id } => profile.watcher(id).and_then(|w| w.folder.clone()),
             _ => None,
         };
-        let floor = self.sensitivity(job, forced.as_deref());
         let name = format!("{} {}", job.source.name, title);
+        // Plancher : max(coffre, watcher, dossier imposé) et sensibilité du dossier / coffre
+        // qu'une règle déterministe choisirait (Classify s'exécute avant Route).
+        let vault = job.vault.clone().unwrap_or_default();
+        let floor = self.sensitivity(job, forced.as_deref()).max(rule_floor(&profile, &name, &text, &vault, forced.as_deref()));
         let mut class = vk_route::classify::heuristic(&name, &text, floor);
         if let Some(pid) = vk_llm::route::select_classifier(&profile, class.sensitivity, &self.paused_providers()?) {
             match self.classify_with_llm(job, &pid, &text, class.sensitivity) {
