@@ -949,3 +949,29 @@ model_fast = "m"
     assert!(p.validate().is_empty(), "{:?}", p.validate());
     assert_eq!(p.llm.routes.len(), 4);
 }
+
+#[test]
+fn cloud_reviewer_never_sees_secret_folders_or_notes() {
+    // Rédacteur local + relecteur cloud : le prompt est partagé, donc il ne doit contenir
+    // ni dossier secret ni note secrète (la requête part vers un fournisseur non local).
+    let extra = format!(
+        "{}{}",
+        watcher_extra("prive", "sensitivity = \"private\""),
+        route_short("duo", "local", "create", "review = { provider = \"cloud\", mode = \"review\" }")
+    );
+    let env = env("auto", &extra);
+    std::fs::create_dir_all(env.vault.join("04-Admin")).unwrap();
+    std::fs::write(env.vault.join("04-Admin/Impots-secrets.md"), "---\ntitle: Impots-secrets\n---\n# x\n").unwrap();
+    let cloud = Mock::new("cloud", ProviderKind::Api, distill_reply("01-Cours"));
+    let local = Mock::new("local", ProviderKind::Local, distill_reply("01-Cours"));
+    env.e.set_provider_override("cloud", cloud.clone());
+    env.e.set_provider_override("local", local.clone());
+    let j = submit_as(&env, "p.md", "texte court privé", "prive");
+    env.e.run_until_idle(10).unwrap();
+    assert_eq!(job(&env, &j.id).state, JobState::Applied, "{:?}", job(&env, &j.id).last_error);
+    assert_eq!((cloud.calls(), local.calls()), (1, 1), "rédacteur local puis relecteur cloud");
+    for m in [&cloud, &local] {
+        let sys = m.seen.lock().unwrap()[0].system.clone();
+        assert!(!sys.contains("04-Admin") && !sys.contains("Impots-secrets"), "fuite dans le prompt de {} : {sys}", m.id);
+    }
+}

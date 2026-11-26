@@ -218,7 +218,11 @@ impl Engine {
                 return Err(VkError::Sensitivity(format!("{provider_id} refusé pour un contenu {sens:?}")));
             }
         }
-        let local = pcfg.as_ref().map(|p| p.kind == ProviderKind::Local).unwrap_or(false);
+        // « local » exige que TOUS les destinataires du prompt soient locaux : le relecteur
+        // reçoit la même requête (dossiers, catalogue) que le rédacteur.
+        let reviewer_local =
+            reviewer.as_ref().map(|rv| profile.provider(&rv.provider).is_some_and(|p| p.kind == ProviderKind::Local)).unwrap_or(true);
+        let local = pcfg.as_ref().map(|p| p.kind == ProviderKind::Local).unwrap_or(false) && reviewer_local;
         // Dossiers proposables : le dossier imposé, sinon les dossiers autorisés —
         // en excluant les dossiers « secret » si le fournisseur n'est pas local.
         let folders: Vec<String> = match &fixed_folder {
