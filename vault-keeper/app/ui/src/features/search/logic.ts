@@ -126,3 +126,11 @@ export function relevance(score: number, best: number): number {
   if (!(best > 0) || !(score > 0)) return 0;
   return Math.max(0, Math.min(1, score / best));
 }
+
+/** Déplacement clavier dans une liste : borné, -1 = retour au champ de saisie. */
+export function stepIndex(cur: number, delta: number, len: number): number {
+  if (len <= 0) return -1;
+  const next = cur + delta;
+  if (next < 0) return -1;
+  return Math.min(next, len - 1);
+}

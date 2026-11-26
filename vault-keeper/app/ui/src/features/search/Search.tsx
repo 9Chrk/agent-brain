@@ -3,7 +3,7 @@ import type { SearchHit } from "../../ipc/api";
 import type { ScreenProps } from "../../nav";
 import { useVk } from "../../store";
 import { EngravingBackground, type Tint } from "./EngravingBackground";
-import { filterHits, highlight, parseSnippet, pushRecent, queryTerms, relevance, splitPath, toggleVault, vaultCounts, vaultOptions, type Segment } from "./logic";
+import { filterHits, highlight, parseSnippet, pushRecent, queryTerms, relevance, splitPath, stepIndex, toggleVault, vaultCounts, vaultOptions, type Segment } from "./logic";
 import "./search.css";
 
 interface Turn {
@@ -60,6 +60,7 @@ export function Search(_: ScreenProps) {
   const [root, setRoot] = useState<HTMLElement | null>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const end = useRef<HTMLDivElement>(null);
+  const thread = useRef<HTMLDivElement>(null);
   const seq = useRef(0);
 
   const profileVaults = useMemo(() => status?.vaults.map(([id]) => id) ?? [], [status]);
@@ -68,8 +69,16 @@ export function Search(_: ScreenProps) {
 
   useEffect(() => save("vk.search.tint", tint), [tint]);
   useEffect(() => save("vk.search.recent", recent), [recent]);
-  useEffect(() => input.current?.focus(), []);
-  useEffect(() => end.current?.scrollIntoView({ block: "end", behavior: "smooth" }), [turns]);
+  const empty = turns.length === 0;
+  // le composeur change de place (centre → bas) au premier tour : le champ est remonté, on lui rend le focus
+  useEffect(() => {
+    input.current?.focus();
+  }, [empty]);
+  // accolades obligatoires : scrollIntoView renvoie une promesse dans les Chromium récents,
+  // et un effet qui renvoie autre chose qu'une fonction fait planter React au démontage
+  useEffect(() => {
+    end.current?.scrollIntoView({ block: "end", behavior: "smooth" });
+  }, [turns]);
 
   // « / » place le curseur dans le champ, où que l'on soit sur l'écran
   useEffect(() => {
@@ -137,16 +146,47 @@ export function Search(_: ScreenProps) {
     }
   };
 
+  /** Résultats du dernier tour, dans l'ordre affiché. */
+  const lastHits = () => Array.from(thread.current?.querySelectorAll<HTMLButtonElement>(".turn:last-of-type .hit-open") ?? []);
+
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       void run(q);
     } else if (e.key === "Escape") {
       setQ("");
+    } else if (e.key === "ArrowDown" && !q) {
+      const first = lastHits()[0];
+      if (first) {
+        e.preventDefault();
+        first.focus();
+      }
+    } else if (e.key === "ArrowUp" && !q && recent[0]) {
+      e.preventDefault();
+      setQ(recent[0]);
     }
   };
 
-  const empty = turns.length === 0;
+  // ↑↓ d'un résultat à l'autre ; Échap (ou ↑ sur le premier) rend la main au champ
+  const onThreadKey = (e: KeyboardEvent<HTMLDivElement>) => {
+    const t = e.target as HTMLElement;
+    if (!t.classList.contains("hit-open")) return;
+    const list = lastHits();
+    const cur = list.indexOf(t as HTMLButtonElement);
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      const next = stepIndex(cur, e.key === "ArrowDown" ? 1 : -1, list.length);
+      if (next < 0) input.current?.focus();
+      else {
+        list[next].focus();
+        list[next].closest(".hit")?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      }
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      input.current?.focus();
+    }
+  };
+
   const typed = q.trim().toLowerCase();
   const suggestions = (typed ? recent.filter((r) => r.toLowerCase().includes(typed) && r.toLowerCase() !== typed) : [...recent, ...EXAMPLES.filter((x) => !recent.includes(x))]).slice(0, 6);
 
@@ -210,9 +250,6 @@ export function Search(_: ScreenProps) {
 
       {empty ? (
         <div className="search-hero">
-          <div className="hero-mark" aria-hidden="true">
-            ⌕
-          </div>
           <h1>Que cherches-tu dans tes coffres ?</h1>
           <p>Plein texte sur toutes tes notes : titres, tags et contenu. Sans réseau, depuis l'index local.</p>
           {composer}
@@ -224,13 +261,13 @@ export function Search(_: ScreenProps) {
             ))}
           </div>
           <div className="hint">
-            <span className="kbd">/</span> pour chercher · <span className="kbd">↵</span> lancer · <span className="kbd">⇧↵</span> nouvelle ligne
+            <span className="kbd">/</span> chercher <span className="kbd">↵</span> lancer <span className="kbd">↑</span> dernière recherche
           </div>
         </div>
       ) : (
         <>
           <h1 className="sr-only">Recherche</h1>
-          <div className="thread" aria-live="polite">
+          <div className="thread" aria-live="polite" ref={thread} onKeyDown={onThreadKey}>
             {turns.map((t) => (
               <TurnView key={t.id} t={t} sel={sel} onOpen={open} onCopy={copyLink} onFilter={(v) => setSel(new Set([v]))} />
             ))}
@@ -247,6 +284,9 @@ export function Search(_: ScreenProps) {
               </div>
             )}
             {composer}
+            <div className="hint dock-hint">
+              <span className="kbd">↓</span> parcourir les résultats <span className="kbd">↵</span> ouvrir <span className="kbd">Échap</span> revenir au champ
+            </div>
           </div>
         </>
       )}
@@ -302,7 +342,9 @@ function TurnView({ t, sel, onOpen, onCopy, onFilter }: { t: Turn; sel: Set<stri
                     <li key={`${h.vault}/${h.path}`} className="hit" style={{ animationDelay: `${Math.min(i, 10) * 35}ms` }}>
                       <div className="hit-head">
                         <h3>
-                          <Marked segs={highlight(h.title || name, terms)} />
+                          <button type="button" className="hit-open" onClick={() => onOpen(h)} title="Ouvrir dans Obsidian (Entrée)">
+                            <Marked segs={highlight(h.title || name, terms)} />
+                          </button>
                         </h3>
                         <span className="rel" title={`Pertinence ${h.score.toFixed(2)}`} aria-hidden="true">
                           <i style={{ transform: `scaleX(${relevance(h.score, best)})` }} />
@@ -318,7 +360,7 @@ function TurnView({ t, sel, onOpen, onCopy, onFilter }: { t: Turn; sel: Set<stri
                         <Marked segs={parseSnippet(h.snippet)} />
                       </p>
                       <div className="hit-actions">
-                        <button type="button" className="btn btn-sm primary-ish" onClick={() => onOpen(h)}>
+                        <button type="button" className="btn btn-sm" onClick={() => onOpen(h)}>
                           ◆ Ouvrir dans Obsidian
                         </button>
                         <button type="button" className="btn btn-sm" onClick={() => onCopy(h)}>

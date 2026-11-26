@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SearchHit } from "../../ipc/api";
-import { filterHits, fold, highlight, parseSnippet, pushRecent, queryTerms, relevance, splitPath, toggleVault, vaultCounts, vaultOptions } from "./logic";
+import { filterHits, fold, highlight, parseSnippet, pushRecent, queryTerms, relevance, splitPath, stepIndex, toggleVault, vaultCounts, vaultOptions } from "./logic";
 import { downsample, glyphFor, inkOf, mix, parseHex, quantize, RAMP, toGlyphRows } from "./glyphs";
 import { buildScene, HORIZON, parallax, twinkle } from "./scene";
 import { mockSearch } from "../../ipc/mockSearch";
@@ -128,5 +128,17 @@ describe("recherche simulée", () => {
     expect(r[0].snippet).toContain(">>> distingué <<<");
     expect(mockSearch("groupe", "ulb", 10).every((h) => h.vault === "ulb")).toBe(true);
     expect(mockSearch("x", undefined, 10)).toEqual([]);
+  });
+});
+
+describe("navigation clavier dans les résultats", () => {
+  it("descend, plafonne au dernier et remonte vers le champ", () => {
+    expect(stepIndex(-1, 1, 3)).toBe(0);
+    expect(stepIndex(1, 1, 3)).toBe(2);
+    expect(stepIndex(2, 1, 3)).toBe(2);
+    expect(stepIndex(0, -1, 3)).toBe(-1);
+  });
+  it("reste sur le champ sans résultat", () => {
+    expect(stepIndex(-1, 1, 0)).toBe(-1);
   });
 });
