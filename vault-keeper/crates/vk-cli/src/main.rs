@@ -161,6 +161,15 @@ enum Cmd {
         #[arg(long)]
         vault: Option<String>,
     },
+    /// Synchro one-shot d'un dossier suivi : met en file tous les fichiers éligibles
+    /// (globs du watcher, hors cachés / `.icloud`) ; les fichiers inchangés sont dédupliqués.
+    Sync {
+        /// Identifiant du watcher (`[[watchers]]` du profil).
+        watcher: String,
+        /// Traite aussitôt les jobs mis en file (sinon `vk run` / `vk daemon`).
+        #[arg(long)]
+        run: bool,
+    },
     /// Diagnostic : profil, coffres, trousseau, fournisseurs, outils.
     Doctor,
 }
@@ -652,6 +661,19 @@ fn main() -> Result<()> {
         },
         Cmd::Search { query, vault, limit } => search::cmd_search(&e, json, &query, vault, limit)?,
         Cmd::Reindex { vault } => search::cmd_reindex(&e, json, vault)?,
+        Cmd::Sync { watcher, run } => {
+            let r = e.sync_watcher(&watcher)?;
+            let done = if run { Some(e.run_until_idle(usize::MAX)?) } else { None };
+            out(json, &serde_json::json!({ "report": r, "processed": done }), || {
+                println!(
+                    "{} fichier(s) éligible(s) : {} mis en file, {} inchangé(s), {} en échec",
+                    r.scanned, r.enqueued, r.unchanged, r.failed
+                );
+                if let Some(n) = done {
+                    println!("{n} job(s) traité(s)");
+                }
+            });
+        }
         Cmd::Doctor => doctor(&e)?,
     }
     Ok(())
