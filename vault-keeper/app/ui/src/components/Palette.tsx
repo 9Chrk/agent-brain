@@ -1,22 +1,31 @@
 import { useMemo, useState } from "react";
-import { SCREENS, type ScreenId } from "../App";
+import { PAGES, SECTIONS, type ScreenId } from "../nav";
 import { useVk } from "../store";
 
-/** Palette de commandes ⌘/Ctrl+K : tout est faisable au clavier. */
+interface Item {
+  label: string;
+  glyph: string;
+  group: string;
+  where?: string;
+  run: () => unknown;
+}
+
+/** Recherche ⌘/Ctrl+K : écrans (groupés par section) et actions. Tout est faisable au clavier. */
 export function Palette({ onClose, go }: { onClose: () => void; go: (s: ScreenId) => void }) {
   const { b, globalPaused, refresh, toast, status } = useVk();
   const [q, setQ] = useState("");
   const [sel, setSel] = useState(0);
   const items = useMemo(() => {
-    const base: { label: string; run: () => unknown }[] = [
-      ...SCREENS.map((s) => ({ label: `Aller à : ${s.label}`, run: () => go(s.id) })),
-      { label: globalPaused ? "Reprendre tout" : "Mettre tout en pause", run: () => b?.setPause({ scope: "global" }, !globalPaused) },
-      { label: "Annuler les écritures de la dernière heure", run: async () => toast(`${(await b!.undoHours(1))[0]} écriture(s) annulée(s)`, "ok") },
-      { label: "Rafraîchir", run: refresh },
-      ...(status?.vaults ?? []).map(([id]) => ({ label: `Jardiner le coffre ${id}`, run: async () => toast(`${await b!.garden(id)} fichier(s) mis à jour`, "ok") })),
+    const sectionOf = (id: string) => SECTIONS.find((s) => s.pages.some((p) => p.id === id))?.label ?? "";
+    const base: Item[] = [
+      ...PAGES.map((p) => ({ label: p.label, glyph: p.glyph, group: "Aller à", where: [sectionOf(p.id), p.key ? `⌘${p.key}` : ""].filter(Boolean).join(" · "), run: () => go(p.id) })),
+      { label: globalPaused ? "Reprendre tout" : "Mettre tout en pause", glyph: "❚❚", group: "Actions", where: "⌘⇧P", run: () => b?.setPause({ scope: "global" }, !globalPaused) },
+      { label: "Annuler les écritures de la dernière heure", glyph: "↺", group: "Actions", where: "Historique", run: async () => toast(`${(await b!.undoHours(1))[0]} écriture(s) annulée(s)`, "ok") },
+      { label: "Rafraîchir", glyph: "⟳", group: "Actions", run: refresh },
+      ...(status?.vaults ?? []).map(([id]) => ({ label: `Jardiner le coffre ${id}`, glyph: "▣", group: "Coffres", run: async () => toast(`${await b!.garden(id)} fichier(s) mis à jour`, "ok") })),
     ];
     const n = q.trim().toLowerCase();
-    return n ? base.filter((i) => i.label.toLowerCase().includes(n)) : base;
+    return n ? base.filter((i) => `${i.label} ${i.where ?? ""}`.toLowerCase().includes(n)) : base;
   }, [q, b, globalPaused, go, refresh, toast, status]);
 
   const run = (i: number) => {
@@ -24,30 +33,55 @@ export function Palette({ onClose, go }: { onClose: () => void; go: (s: ScreenId
     onClose();
   };
 
+  let lastGroup = "";
   return (
     <div className="palette-backdrop" onClick={onClose}>
       <div className="palette" role="dialog" aria-label="Palette de commandes" onClick={(e) => e.stopPropagation()}>
-        <input
-          autoFocus
-          placeholder="Tape une commande…"
-          value={q}
-          onChange={(e) => {
-            setQ(e.target.value);
-            setSel(0);
-          }}
-          onKeyDown={(e) => {
-            if (e.key === "ArrowDown") setSel((s) => Math.min(s + 1, items.length - 1));
-            else if (e.key === "ArrowUp") setSel((s) => Math.max(s - 1, 0));
-            else if (e.key === "Enter") run(sel);
-          }}
-        />
+        <div className="palette-input">
+          <span className="glyph" aria-hidden="true">
+            ›
+          </span>
+          <input
+            autoFocus
+            placeholder="Aller à un écran, lancer une action…"
+            value={q}
+            aria-activedescendant={`pal-${sel}`}
+            onChange={(e) => {
+              setQ(e.target.value);
+              setSel(0);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "ArrowDown") {
+                e.preventDefault();
+                setSel((s) => Math.min(s + 1, items.length - 1));
+              } else if (e.key === "ArrowUp") {
+                e.preventDefault();
+                setSel((s) => Math.max(s - 1, 0));
+              } else if (e.key === "Enter") run(sel);
+            }}
+          />
+          <span className="kbd">esc</span>
+        </div>
         <ul role="listbox">
-          {items.map((it, i) => (
-            <li key={it.label} role="option" aria-selected={i === sel} className={i === sel ? "sel" : ""} onMouseEnter={() => setSel(i)} onClick={() => run(i)}>
-              {it.label}
-            </li>
-          ))}
-          {items.length === 0 && <li className="muted">Aucune commande</li>}
+          {items.map((it, i) => {
+            const head = it.group !== lastGroup ? it.group : null;
+            lastGroup = it.group;
+            return [
+              head && (
+                <li key={`g-${head}`} className="group" role="presentation">
+                  {head}
+                </li>
+              ),
+              <li key={it.label} id={`pal-${i}`} role="option" aria-selected={i === sel} className={`item ${i === sel ? "sel" : ""}`} onMouseEnter={() => setSel(i)} onClick={() => run(i)}>
+                <span className="glyph" aria-hidden="true">
+                  {it.glyph}
+                </span>
+                {it.label}
+                {it.where && <span className="where">{it.where}</span>}
+              </li>,
+            ];
+          })}
+          {items.length === 0 && <li className="item muted">Aucun résultat</li>}
         </ul>
       </div>
     </div>

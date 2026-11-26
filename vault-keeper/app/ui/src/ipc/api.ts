@@ -21,7 +21,7 @@ import type { ThermalMode } from "./generated/ThermalMode";
 import type { ThermalStatus } from "./generated/ThermalStatus";
 import { mockBackend } from "./mock";
 
-export type { Event, FileChangeKind, HistoryDiff, HistoryEntry, Job, JobState, OpPreview, EgressRecord, Status, Usage, WritePlan, PauseScope, LlmDetection, ThermalMode, ThermalStatus };
+export type { Event, FileChangeKind, HistoryDiff, HistoryEntry, Job, JobState, OpPreview, EgressRecord, Status, Usage, WritePlan, PauseScope, LlmDetection, ThermalMode, ThermalStatus, RouteExplanation };
 
 /** Rapport qualité (miroir de `vk_garden::LintReport`). */
 export interface LintReport {
@@ -94,12 +94,21 @@ export interface RoutingRule {
   folder?: string;
   note_type?: string;
 }
+/** Route LLM par contenu (miroir de `vk_config::LlmRoute`, lot D2). Champ absent = indifférent. */
+export interface LlmRouteJson {
+  name: string;
+  when: { kind?: string | string[]; lang?: string | string[]; sensitivity?: string | string[]; length?: string | string[]; has_code?: boolean; has_math?: boolean };
+  provider: string;
+  model?: string;
+  action?: string;
+  review?: { provider: string; model?: string; mode: "review" | "vote" };
+}
 export interface ProfileJson {
   version: number;
   vaults: VaultCfg[];
   watchers: WatcherCfg[];
   providers: ProviderCfg[];
-  llm: { policy: "local_only" | "local_first" | "cloud_first" | "off"; routing: Record<string, string>; local_fallback: boolean; monthly_budget?: number };
+  llm: { policy: "local_only" | "local_first" | "cloud_first" | "off"; routing: Record<string, string>; local_fallback: boolean; monthly_budget?: number; routes?: LlmRouteJson[] };
   routing: { rules: RoutingRule[] };
   redact: { extra_patterns: string[]; entropy: boolean };
   app: { ascii_background: boolean; updates: boolean; language: string; default_pipeline: string; preview_prompts: boolean; thermal_mode: ThermalMode };

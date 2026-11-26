@@ -1,7 +1,14 @@
 import { useEffect, useRef } from "react";
 import type { SceneState } from "./engine";
+import { onFx } from "./bus";
 
-/** Fond ASCII animé, rendu hors du thread UI. S'arrête si la fenêtre est masquée. */
+/** Éléments dont le survol fait réagir les glyphes (aura autour du contour). */
+const REACTIVE = "button, .btn, .nav, .chip, [data-glyph]";
+
+/**
+ * Fond ASCII animé, rendu hors du thread UI. S'arrête si la fenêtre est masquée.
+ * Le thread UI ne fait que relayer pointeur / clics / survols (au plus 1 message par image).
+ */
 export function AsciiBackground({ state, enabled }: { state: Partial<SceneState>; enabled: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   const worker = useRef<Worker | null>(null);
@@ -14,7 +21,14 @@ export function AsciiBackground({ state, enabled }: { state: Partial<SceneState>
     host.appendChild(el);
     const w = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
     worker.current = w;
-    const css = getComputedStyle(document.documentElement);
+    const colors = () => {
+      const c = getComputedStyle(document.documentElement);
+      return {
+        color: c.getPropertyValue("--glyph").trim() || "#8884",
+        hot: c.getPropertyValue("--glyph-hot").trim() || "#a8f8",
+        hot2: c.getPropertyValue("--accent-2").trim() || "#fff",
+      };
+    };
     const off = el.transferControlToOffscreen();
     w.postMessage(
       {
@@ -23,9 +37,8 @@ export function AsciiBackground({ state, enabled }: { state: Partial<SceneState>
         width: window.innerWidth,
         height: window.innerHeight,
         dpr: Math.min(window.devicePixelRatio || 1, 2),
-        color: css.getPropertyValue("--glyph").trim() || "#8884",
-        hot: css.getPropertyValue("--glyph-hot").trim() || "#a8f8",
-        font: css.getPropertyValue("--font-mono").trim() || "monospace",
+        ...colors(),
+        font: getComputedStyle(document.documentElement).getPropertyValue("--font-mono").trim() || "monospace",
       },
       [off],
     );
@@ -34,10 +47,7 @@ export function AsciiBackground({ state, enabled }: { state: Partial<SceneState>
     let onBattery = false;
     const vis = () => w.postMessage({ type: "visibility", visible: !document.hidden, reducedMotion: reduced.matches, onBattery });
     const resize = () => w.postMessage({ type: "resize", width: window.innerWidth, height: window.innerHeight, dpr: Math.min(window.devicePixelRatio || 1, 2) });
-    const theme = () => {
-      const c = getComputedStyle(document.documentElement);
-      w.postMessage({ type: "theme", color: c.getPropertyValue("--glyph").trim(), hot: c.getPropertyValue("--glyph-hot").trim() });
-    };
+    const theme = () => w.postMessage({ type: "theme", ...colors() });
     // Mode économie sur batterie (API disponible selon la plateforme).
     const nav = navigator as Navigator & { getBattery?: () => Promise<{ charging: boolean; addEventListener: (e: string, f: () => void) => void }> };
     nav.getBattery?.().then((b) => {
@@ -48,16 +58,60 @@ export function AsciiBackground({ state, enabled }: { state: Partial<SceneState>
       b.addEventListener("chargingchange", upd);
       upd();
     });
+
+    // pointeur → sillage (regroupé : au plus un message par image)
+    let px = -1, py = -1, queued = false;
+    const move = (e: PointerEvent) => {
+      px = e.clientX;
+      py = e.clientY;
+      if (queued) return;
+      queued = true;
+      requestAnimationFrame(() => {
+        queued = false;
+        w.postMessage({ type: "pointer", x: px, y: py });
+      });
+    };
+    const down = (e: PointerEvent) => w.postMessage({ type: "ripple", x: e.clientX, y: e.clientY, kind: "click" });
+    let focused: Element | null = null;
+    const over = (e: PointerEvent) => {
+      const t = (e.target as Element | null)?.closest?.(REACTIVE) ?? null;
+      if (t === focused) return;
+      focused = t;
+      if (!t) return w.postMessage({ type: "focus", rect: null });
+      const r = t.getBoundingClientRect();
+      w.postMessage({ type: "focus", rect: { x0: r.left, y0: r.top, x1: r.right, y1: r.bottom } });
+    };
+    const leave = () => {
+      focused = null;
+      w.postMessage({ type: "focus", rect: null });
+    };
+    const scroll = () => focused && leave();
+    const unFx = onFx((f) => (f.kind === "sweep" ? w.postMessage({ type: "sweep" }) : w.postMessage({ type: "ripple", x: f.x, y: f.y, kind: f.kind })));
+
+    window.addEventListener("pointermove", move, { passive: true });
+    window.addEventListener("pointerdown", down, { passive: true });
+    document.addEventListener("pointerover", over, { passive: true });
+    document.documentElement.addEventListener("pointerleave", leave);
+    window.addEventListener("scroll", scroll, { capture: true, passive: true });
     document.addEventListener("visibilitychange", vis);
     window.addEventListener("resize", resize);
     reduced.addEventListener("change", vis);
     dark.addEventListener("change", theme);
+    const themeObs = new MutationObserver(theme);
+    themeObs.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
     vis();
     return () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerdown", down);
+      document.removeEventListener("pointerover", over);
+      document.documentElement.removeEventListener("pointerleave", leave);
+      window.removeEventListener("scroll", scroll, { capture: true });
       document.removeEventListener("visibilitychange", vis);
       window.removeEventListener("resize", resize);
       reduced.removeEventListener("change", vis);
       dark.removeEventListener("change", theme);
+      themeObs.disconnect();
+      unFx();
       w.terminate();
       worker.current = null;
       el.remove();
@@ -69,5 +123,10 @@ export function AsciiBackground({ state, enabled }: { state: Partial<SceneState>
   }, [state]);
 
   if (!enabled) return null;
-  return <div ref={ref} className="ascii-bg" aria-hidden="true" />;
+  return (
+    <>
+      <div ref={ref} className="ascii-bg" aria-hidden="true" />
+      <div className="vignette" aria-hidden="true" />
+    </>
+  );
 }

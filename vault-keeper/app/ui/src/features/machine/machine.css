@@ -1,0 +1,52 @@
+/* Écran Machine : variables CSS uniquement ; animations transform/opacity. */
+.mc-label { font: 600 10.5px var(--font-mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--fg-muted); }
+.mc-live { font: 10.5px var(--font-mono); letter-spacing: 0.1em; color: var(--accent); animation: mc-pulse 3s ease-in-out infinite; }
+
+.mc-tone-ok { color: var(--ok); }
+.mc-tone-warn { color: var(--warn); }
+.mc-tone-danger { color: var(--danger); }
+.mc-tone-accent { color: var(--accent); }
+.mc-tone-muted { color: var(--fg-muted); }
+
+.mc-hero { display: grid; grid-template-columns: minmax(220px, 300px) 1fr; gap: var(--space-6); align-items: center; }
+@media (max-width: 720px) { .mc-hero { grid-template-columns: 1fr; } }
+
+.mc-gauge { position: relative; margin: 0; }
+.mc-gauge svg { display: block; width: 100%; height: auto; overflow: visible; }
+.mc-tick { stroke: var(--border-strong); stroke-width: 1; }
+.mc-tick.major { stroke: var(--fg-muted); stroke-width: 1.5; }
+.mc-track { fill: none; stroke: var(--bg-sunken); stroke-width: 10; stroke-linecap: butt; }
+.mc-fill { fill: none; stroke: currentColor; stroke-width: 10; stroke-linecap: butt; transition: stroke-dashoffset var(--motion-slow) var(--ease-out), color var(--motion); }
+.mc-readout { position: absolute; left: 0; right: 0; bottom: 0; align-items: center; text-align: center; }
+.mc-readout .v { font-size: 44px; }
+.mc-readout .v small { font-size: 0.4em; margin-left: 2px; color: var(--fg-muted); }
+
+.mc-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4) var(--space-6); }
+.mc-tiles .stat { padding-left: var(--space-3); border-left: 1px solid var(--border); }
+.mc-tiles .stat .v { font-size: 22px; }
+
+.mc-history { margin-top: var(--space-6); }
+.mc-history-head { justify-content: space-between; margin-bottom: var(--space-2); }
+.mc-dots { display: flex; width: 100%; height: 48px; gap: 2px; }
+.mc-dots i { flex: 1 1 0; width: auto; min-width: 2px; }
+.mc-dots i.mc-pad { opacity: 0.35; animation: none; }
+.mc-dots i.mc-hot { background-image: radial-gradient(circle, var(--warn) 1.2px, transparent 1.4px); }
+
+.mc-modes { flex-wrap: wrap; }
+.mc-modes button:disabled { cursor: default; }
+.mc-explain { list-style: none; margin: var(--space-3) 0 0; padding: 0; display: grid; gap: var(--space-2); font-size: 12px; color: var(--fg-muted); }
+.mc-explain li { display: grid; grid-template-columns: 96px 1fr; gap: var(--space-3); align-items: baseline; opacity: 0.7; transition: opacity var(--motion); }
+.mc-explain li.on { opacity: 1; color: var(--fg); }
+.mc-explain li.on .mc-label { color: var(--accent); }
+.mc-reason { display: grid; grid-template-columns: 96px 1fr; gap: var(--space-3); align-items: baseline; margin: var(--space-4) 0 var(--space-2); padding-top: var(--space-3); border-top: 1px dashed var(--border); font-size: 13px; }
+
+.mc-slots { max-width: 240px; }
+.mc-slots i { height: 12px; }
+.mc-note { max-width: 72ch; }
+
+@keyframes mc-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .mc-live { animation: none; }
+  .mc-fill, .mc-explain li { transition: none; }
+}

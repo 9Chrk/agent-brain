@@ -37,6 +37,14 @@ export function Pre({ text, className }: { text: string; className?: string }) {
   return <pre className={className ?? "pre"}>{text}</pre>;
 }
 
+/** État vide : un glyphe, une phrase qui dit quoi faire (jamais juste « rien ici »). */
 export function Empty({ children }: { children: ReactNode }) {
-  return <p className="empty">{children}</p>;
+  return (
+    <div className="empty-state">
+      <span className="empty-glyph" aria-hidden="true">
+        ◇
+      </span>
+      <span>{children}</span>
+    </div>
+  );
 }

@@ -52,11 +52,11 @@ export function Review() {
     return { ...plan, ops };
   };
 
-  if (pending.length === 0) return <Panel title="Revue">{<Empty>Rien à revoir. Les plans en attente apparaîtront ici.</Empty>}</Panel>;
+  if (pending.length === 0) return <Panel title="En attente">{<Empty>Rien à revoir. Les plans en attente apparaîtront ici.</Empty>}</Panel>;
 
   return (
     <div className="review">
-      <Panel title={`Revue (${pending.length})`}>
+      <Panel title={`En attente (${pending.length})`}>
         <ul className="list">
           {pending.map((j) => (
             <li key={j.id} className={j.id === current ? "sel" : ""} onClick={() => setSel(j.id)}>

@@ -32,7 +32,7 @@ export function Queue() {
   };
   return (
     <Panel
-      title="File"
+      title="Jobs"
       actions={
         <span className="muted">
           {status?.pending_jobs ?? 0} job(s) en attente ≈ {fmtTokens(status?.pending_tokens ?? 0)} tokens

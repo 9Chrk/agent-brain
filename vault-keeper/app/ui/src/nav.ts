@@ -1,0 +1,99 @@
+// Architecture de navigation (lot B1) : une fonction = un seul endroit.
+// Ajouter un écran : une entrée ici + le composant dans features/ (docs/extending/add-screen.md).
+import type { ComponentType } from "react";
+import { Dashboard } from "./features/dashboard/Dashboard";
+import { Watchers } from "./features/watch/Watchers";
+import { Queue } from "./features/queue/Queue";
+import { Review } from "./features/review/Review";
+import { History } from "./features/history/History";
+import { Llm } from "./features/llm/Llm";
+import { Routing } from "./features/routing/Routing";
+import { Vaults } from "./features/vaults/Vaults";
+import { Machine } from "./features/machine/Machine";
+import { Audit } from "./features/audit/Audit";
+import { Settings } from "./features/settings/Settings";
+import { Onboarding } from "./features/onboarding/Onboarding";
+
+export interface ScreenProps {
+  go: (s: ScreenId) => void;
+  ascii: boolean;
+  setAscii: (v: boolean) => void;
+}
+
+export interface Page {
+  id: string;
+  label: string;
+  /** Glyphe mono (pas de police d'icônes à charger). */
+  glyph: string;
+  /** Une phrase : à quoi sert l'écran (affichée sous le titre). */
+  blurb: string;
+  C: ComponentType<ScreenProps>;
+  /** ⌘ + touche */
+  key?: string;
+  /** Absent du menu (atteint depuis un autre écran ou la palette). */
+  hidden?: boolean;
+}
+
+export interface Section {
+  id: string;
+  label: string;
+  pages: Page[];
+}
+
+export const SECTIONS: Section[] = [
+  {
+    id: "start",
+    label: "",
+    pages: [{ id: "home", label: "Accueil", glyph: "◆", key: "0", blurb: "Dépose des fichiers, suis l'activité en direct.", C: Dashboard }],
+  },
+  {
+    id: "ingest",
+    label: "Ingérer",
+    pages: [
+      { id: "watch", label: "Dossiers suivis", glyph: "◎", key: "1", blurb: "Les dossiers surveillés et ce qu'ils envoient vers tes coffres.", C: Watchers },
+      { id: "queue", label: "File d'attente", glyph: "≡", key: "2", blurb: "Tout ce qui est en cours : priorité, pause, annulation, purge.", C: Queue },
+    ],
+  },
+  {
+    id: "results",
+    label: "Résultats",
+    pages: [
+      { id: "review", label: "À réviser", glyph: "◇", key: "3", blurb: "Les écritures qui attendent ton accord avant d'arriver dans le coffre.", C: Review },
+      { id: "history", label: "Historique", glyph: "↺", key: "4", blurb: "Ce qui a été écrit, fichier par fichier — et comment l'annuler.", C: History },
+    ],
+  },
+  {
+    id: "intel",
+    label: "Intelligence",
+    pages: [
+      { id: "models", label: "Modèles", glyph: "∴", key: "5", blurb: "Tes LLM : interrupteurs, consommation, ajout guidé.", C: Llm },
+      { id: "routing", label: "Aiguillage", glyph: "⇄", key: "6", blurb: "Où va chaque fichier, et quel modèle le traite.", C: Routing },
+    ],
+  },
+  {
+    id: "vaults",
+    label: "Coffres",
+    pages: [{ id: "vaults", label: "Coffres", glyph: "▣", key: "7", blurb: "Tes coffres Obsidian : qualité, jardinage du graphe.", C: Vaults }],
+  },
+  {
+    id: "system",
+    label: "Système",
+    pages: [
+      { id: "machine", label: "Machine", glyph: "▤", key: "8", blurb: "Température, charge, batterie : comment l'app se bride.", C: Machine },
+      { id: "audit", label: "Sécurité", glyph: "⊘", blurb: "Réseau autorisé, garanties et journal d'audit.", C: Audit },
+      { id: "settings", label: "Réglages", glyph: "≋", key: "9", blurb: "Apparence, configuration guidée, profil avancé.", C: Settings },
+      { id: "onboarding", label: "Configuration guidée", glyph: "✦", blurb: "Quelques questions pour préparer ton profil.", C: Onboarding, hidden: true },
+    ],
+  },
+];
+
+export const PAGES: Page[] = SECTIONS.flatMap((s) => s.pages);
+export type ScreenId = string;
+
+export function findPage(id: string): { page: Page; section: Section } {
+  for (const section of SECTIONS) {
+    const page = section.pages.find((p) => p.id === id);
+    if (page) return { page, section };
+  }
+  return { page: SECTIONS[0].pages[0], section: SECTIONS[0] };
+}

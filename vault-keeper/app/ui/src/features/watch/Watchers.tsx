@@ -27,7 +27,7 @@ export function Watchers() {
 
   return (
     <Panel
-      title="Dossiers suivis"
+      title="Surveillés"
       actions={
         <>
           <button

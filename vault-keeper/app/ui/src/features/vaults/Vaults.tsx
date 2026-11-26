@@ -19,7 +19,7 @@ export function Vaults() {
   };
 
   return (
-    <div className="stack">
+    <div className="stack stagger">
       {p.vaults.map((v, vi) => (
         <Panel
           key={v.id}

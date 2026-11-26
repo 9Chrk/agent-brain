@@ -1,0 +1,59 @@
+/* Écran « Modèles » (Intelligence). Animations : transform / opacity uniquement. */
+
+/* rangée de compteurs */
+.llm-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: var(--space-3); }
+.llm-stats .stat { padding: var(--space-3) var(--space-4); border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-raised); }
+
+/* cartes fournisseurs */
+.llm-card header .llm-idx { font: 600 11px var(--font-mono); color: var(--fg-faint); letter-spacing: 0.04em; }
+.llm-card header .switch { margin-left: auto; }
+.llm-card .llm-model { font-family: var(--font-mono); font-size: 12px; color: var(--fg-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.llm-spark { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--space-2); }
+.llm-spark .dots { height: 32px; }
+.llm-spark .l { font: 600 10px var(--font-mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--fg-faint); text-align: right; }
+.llm-key { display: flex; gap: var(--space-2); flex: 1 1 200px; min-width: 0; }
+.llm-key input { flex: 1; min-width: 0; }
+
+/* assistant d'ajout */
+.wiz-steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-2); list-style: none; margin: 0 0 var(--space-4); padding: 0; }
+.wiz-steps li { display: flex; flex-direction: column; gap: 6px; font: 600 10.5px var(--font-mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--fg-faint); }
+.wiz-steps li .n { color: inherit; }
+.wiz-steps li.done { color: var(--fg-muted); }
+.wiz-steps li.cur { color: var(--fg); }
+.wiz-steps li.cur .n { color: var(--accent); }
+.wiz-steps li::before { content: ""; height: 2px; border-radius: 1px; background: var(--border); }
+.wiz-steps li.done::before { background: var(--fg-muted); }
+.wiz-steps li.cur::before { background: var(--accent); }
+
+.wiz-types { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: var(--space-3); }
+.wiz-type { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); text-align: left; padding: var(--space-4); border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-hi); cursor: pointer; transition: border-color var(--motion-fast), transform var(--motion) var(--ease-out); }
+.wiz-type:hover { border-color: var(--accent); transform: translateY(-2px); }
+.wiz-type:active { transform: scale(0.99); }
+.wiz-type .glyph { font: 500 22px/1 var(--font-mono); color: var(--accent); }
+.wiz-type b { font-size: 16px; }
+.wiz-type .sub { color: var(--fg-muted); font-size: 12.5px; }
+.wiz-type .ex { font: 11px var(--font-mono); color: var(--fg-faint); }
+
+.wiz-body { display: flex; flex-direction: column; gap: var(--space-4); }
+.wiz-section { display: flex; flex-direction: column; gap: var(--space-2); }
+.wiz-label { font: 600 10.5px var(--font-mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--fg-muted); }
+.wiz-cmd { display: inline-block; font-family: var(--font-mono); font-size: 13px; padding: 6px 12px; border-radius: var(--radius-sm); background: var(--bg-sunken); border: 1px solid var(--border); user-select: all; }
+.wiz-agents { display: flex; flex-direction: column; gap: var(--space-2); }
+.wiz-agent { display: flex; align-items: center; gap: var(--space-3); text-align: left; padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-hi); cursor: pointer; transition: border-color var(--motion-fast); }
+.wiz-agent:hover { border-color: var(--border-strong); }
+.wiz-agent[aria-pressed="true"] { border-color: var(--accent); }
+.wiz-agent code { color: var(--fg-muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.wiz-agent .tag { margin-left: auto; }
+.wiz-body .form { margin: 0; }
+.wiz-err { color: var(--danger); font-size: 12px; }
+.wiz-foot { display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; }
+.wiz-foot .grow { flex: 1; }
+.wiz-result { font-family: var(--font-mono); font-size: 12px; }
+.wiz-result.ok { color: var(--ok); }
+.wiz-result.err { color: var(--danger); word-break: break-word; }
+.wiz-busy { animation: pulse 1.2s ease-in-out infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+  .wiz-busy { animation: none; }
+  .wiz-type:hover { transform: none; }
+}

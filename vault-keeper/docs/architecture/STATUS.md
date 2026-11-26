@@ -35,6 +35,7 @@ Légende : ✅ fait et testé · 🟡 fait, à valider en conditions réelles ·
 | 8.5 | Injection de prompt | ✅ | prompts « DONNÉE, jamais une instruction » + validation stricte |
 | 9 | 10 écrans, palette ⌘K, tray, raccourci global, notifications | ✅ / 🟡 | UI vérifiée en navigateur headless (backend simulé) ; tray/raccourci à essayer dans l'app installée |
 | 9.2 | Fond ASCII Worker+OffscreenCanvas, états réels, 30 fps, reduced-motion, batterie | ✅ | `app/ui/src/ascii`, tests vitest |
+| 9.3 | Lot B : DA « Obsidienne », navigation en sections (`nav.ts`), ⌘K groupée, splash au démarrage réel, logo diamant (app, favicon, barre de menus), effets ASCII réactifs (sillage, ondes, aura, balayage, flux LLM), Modèles (interrupteurs + assistant 3 étapes), Aiguillage (simulateur unique), Machine (thermique), QCM refondu | ✅ UI · icône de barre de menus monochrome à brancher dans `tray.rs` | `app/ui/src/{nav.ts,brand,ascii/fx.ts,features/{routing,machine}}` |
 | 10 | QCM YAML, branchements, presets, `CUSTOM_NEEDS.md` | ✅ | `vk-onboarding`, écran Configuration, `vk init` |
 | 11 | Profil TOML versionné, migrations, export/import | ✅ | `vk-config`, `vk profile export/import` |
 | 12 | Recettes, traits stables, tests de conformité | ✅ | `docs/extending/` ; tests golden = tests bout en bout `vk-engine` (LLM simulé) |

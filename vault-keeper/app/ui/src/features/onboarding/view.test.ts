@@ -1,0 +1,83 @@
+import { describe, expect, it } from "vitest";
+import type { Question } from "../../ipc/api";
+import { estimateTotal, initialDraft, isEmpty, optionGlyph, progressRatio, remainingCount, shortLabel, shortOption, summaryLines, toggleOption } from "./view";
+
+const q = (id: string, kind: Question["kind"], extra: Partial<Question> = {}): Question => ({ id, question: `${id} ?`, kind, options: [], next: {}, ...extra });
+
+const QS: Question[] = [
+  q("vault_path", "path", { default: "~/Obsidian" }),
+  q("usage", "multi", { options: [{ id: "cours", label: "Cours / études" }, { id: "dev", label: "Mémoire technique de dev" }] }),
+  q("llm_mode", "single", {
+    options: [
+      { id: "local", label: "100 % local (Ollama…) — rien ne sort" },
+      { id: "api", label: "Clé API (Anthropic, OpenAI…)" },
+    ],
+    default: "local",
+  }),
+  q("api_provider", "single", { only_if: "llm_mode=api", options: [{ id: "openai", label: "OpenAI" }] }),
+  q("custom_needs", "text"),
+];
+
+describe("optionGlyph", () => {
+  it("mappe par id puis par mots-clés (accents ignorés)", () => {
+    expect(optionGlyph("cours", "Cours / études")).toBe("∑");
+    expect(optionGlyph("x", "Étudiant")).toBe("∑");
+    expect(optionGlyph("dev")).toBe("</>");
+    expect(optionGlyph("recherche")).toBe("◎");
+    expect(optionGlyph("perso")).toBe("◇");
+    expect(optionGlyph("pro")).toBe("▣");
+    expect(optionGlyph("lecture")).toBe("≡");
+    expect(optionGlyph("journal")).toBe("✎");
+    expect(optionGlyph("recettes")).toBe("◌");
+    expect(optionGlyph("local")).toBe("⌂");
+    expect(optionGlyph("api", "Clé API")).toBe("⇅");
+    expect(optionGlyph("none")).toBe("∅");
+    expect(optionGlyph("zzz", "Quelque chose")).toBe("◆");
+  });
+});
+
+describe("libellés", () => {
+  it("raccourcit question et option", () => {
+    expect(shortLabel(QS[2])).toBe("Moteur IA");
+    expect(shortLabel({ id: "x", question: "Une question très très longue pour rien ?" })).toMatch(/…$/);
+    expect(shortOption("100 % local (Ollama…) — rien ne sort")).toBe("100 % local");
+    expect(shortOption("PARA (Projets…)")).toBe("PARA");
+  });
+});
+
+describe("brouillon", () => {
+  it("défauts et bascule", () => {
+    expect(initialDraft(QS[2])).toEqual(["local"]);
+    expect(initialDraft(QS[0])).toBe("~/Obsidian");
+    expect(initialDraft(QS[1], ["dev"])).toEqual(["dev"]);
+    expect(toggleOption(QS[1], ["cours"], "dev")).toEqual(["cours", "dev"]);
+    expect(toggleOption(QS[1], ["cours", "dev"], "cours")).toEqual(["dev"]);
+    expect(toggleOption(QS[2], ["local"], "api")).toEqual(["api"]);
+    expect(isEmpty(" ")).toBe(true);
+    expect(isEmpty([])).toBe(true);
+    expect(isEmpty(["a"])).toBe(false);
+  });
+});
+
+describe("progression", () => {
+  it("suit le branchement (défaut local → pas de fournisseur)", () => {
+    expect(remainingCount(QS, QS[0], {})).toBe(4);
+    expect(remainingCount(QS, QS[0], { llm_mode: ["api"] })).toBe(5);
+    expect(estimateTotal(QS, 2, QS[2], {})).toBe(4);
+    expect(estimateTotal(QS, 0, null, {})).toBe(1);
+    expect(progressRatio(2, 4)).toBe(0.5);
+    expect(progressRatio(9, 4)).toBe(1);
+    expect(progressRatio(1, 0)).toBe(0);
+  });
+});
+
+describe("summaryLines", () => {
+  it("liste les réponses non vides dans l'ordre, avec les libellés", () => {
+    const lines = summaryLines(QS, { vault_path: "~/V", usage: ["cours", "dev"], llm_mode: ["local"], custom_needs: "" }, ["vault_path", "usage", "llm_mode", "custom_needs", "usage"]);
+    expect(lines).toEqual([
+      { id: "vault_path", key: "Coffre", value: "~/V" },
+      { id: "usage", key: "Usage", value: "Cours / études, Mémoire technique de dev" },
+      { id: "llm_mode", key: "Moteur IA", value: "100 % local" },
+    ]);
+  });
+});

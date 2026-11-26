@@ -1,233 +1,190 @@
-import { useEffect, useState } from "react";
-import { fmtCost, fmtTokens, type ProfileJson, type ProviderCfg, type Usage } from "../../ipc/api";
+import { useEffect, useState, type CSSProperties } from "react";
+import { fmtCost, fmtTokens, type ProfileJson, type Usage } from "../../ipc/api";
+import type { ProviderStatus } from "../../ipc/generated/ProviderStatus";
 import { useVk } from "../../store";
 import { Panel } from "../../components/ui";
+import { KIND_LABEL, sortByPriority, summarize, toHeights, tokenBuckets } from "./model";
+import { KeyInput } from "./KeyInput";
+import { AddWizard } from "./AddWizard";
+import "./llm.css";
 
-const KIND_LABEL = { api: "API", local: "Local", agent: "Agent CLI" } as const;
-
-/** Écran LLM : cartes fournisseurs (statut, tokens live, coût, budget, pause, test), ajout guidé. */
+/** Écran « Modèles » : compteurs du jour, fournisseurs par ordre de priorité, assistant d'ajout en 3 étapes. */
 export function Llm() {
-  const { b, status, toast, refresh } = useVk();
+  const { b, status } = useVk();
   const [usage, setUsage] = useState<Usage[]>([]);
   const [profile, setProfile] = useState<ProfileJson | null>(null);
-  const [adding, setAdding] = useState<ProviderCfg["kind"] | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
-    b?.recentUsage(200).then(setUsage);
-    b?.profileJson().then(setProfile);
+    if (!b) return;
+    b.recentUsage(200).then(setUsage).catch(() => {});
+    b.profileJson().then(setProfile).catch(() => {});
+    setNow(Date.now());
   }, [b, status]);
 
-  const spark = (id: string) => {
-    // tokens par minute sur les 30 dernières minutes
-    const buckets = new Array(30).fill(0);
-    const now = Date.now();
-    for (const u of usage.filter((x) => x.provider === id)) {
-      const age = Math.floor((now - new Date(u.at.replace(/([+-]\d{2})(\d{2})$/, "$1:$2")).getTime()) / 60000);
-      if (age >= 0 && age < 30) buckets[29 - age] += u.input_tokens + u.output_tokens;
-    }
-    const max = Math.max(...buckets, 1);
-    return buckets.map((v) => "▁▂▃▄▅▆▇█"[Math.min(7, Math.floor((v / max) * 7.99))]).join("");
-  };
+  const providers = sortByPriority(status?.providers ?? []);
+  const sum = summarize(providers);
 
   return (
-    <div className="stack">
+    <div className="stack stagger">
+      <div className="llm-stats" role="group" aria-label="Aujourd'hui">
+        <div className="stat">
+          <span className="l">Actifs</span>
+          <span className="v">
+            {sum.active}
+            <span className="muted" style={{ fontSize: 16 }}>
+              {" "}
+              / {sum.total}
+            </span>
+          </span>
+          <span className="d">fournisseurs prêts</span>
+        </div>
+        <div className="stat">
+          <span className="l">Tokens</span>
+          <span className="v">{fmtTokens(sum.tokens)}</span>
+          <span className="d">aujourd'hui</span>
+        </div>
+        <div className="stat">
+          <span className="l">Coût</span>
+          <span className="v">{fmtCost(sum.cost)}</span>
+          <span className="d">aujourd'hui (estimé)</span>
+        </div>
+        <div className="stat">
+          <span className="l">Appels</span>
+          <span className="v">{sum.calls}</span>
+          <span className="d">aujourd'hui</span>
+        </div>
+      </div>
+
+      {adding && profile && <AddWizard profile={profile} onClose={() => setAdding(false)} />}
+
       <Panel
         title="Fournisseurs"
         actions={
-          <>
-            <button className="btn btn-sm" onClick={() => setAdding("local")}>
-              + Local
+          !adding && (
+            <button className="btn btn-sm btn-accent" onClick={() => setAdding(true)} disabled={!profile}>
+              + Ajouter un modèle
             </button>
-            <button className="btn btn-sm" onClick={() => setAdding("api")}>
-              + API
-            </button>
-            <button className="btn btn-sm" onClick={() => setAdding("agent")}>
-              + Agent CLI
-            </button>
-          </>
+          )
         }
       >
-        <div className="cards">
-          {status?.providers.map((p) => {
-            const cfg = profile?.providers.find((x) => x.id === p.id);
-            return (
-              <article key={p.id} className={`card ${p.paused ? "paused" : ""}`}>
-                <header>
-                  <b>{p.id}</b> <span className="tag">{KIND_LABEL[p.kind]}</span> {!p.has_key && <span className="tag tag-failed">clé manquante</span>}
-                </header>
-                <div className="muted">{p.model || "modèle non renseigné"}</div>
-                <div className="spark" aria-label="tokens par minute (30 min)">
-                  {spark(p.id)}
-                </div>
-                <dl className="kv">
-                  <dt>Aujourd'hui</dt>
-                  <dd>
-                    {fmtTokens(p.tokens_today)} tok · {fmtCost(p.cost_today)} · {p.calls_today} appel(s)
-                  </dd>
-                  <dt>Ce mois</dt>
-                  <dd>
-                    {fmtTokens(p.tokens_month)} tok · {fmtCost(p.cost_month)}
-                  </dd>
-                  {cfg?.budget && (
-                    <>
-                      <dt>Budget</dt>
-                      <dd>
-                        {cfg.budget.daily_tokens ? `${fmtTokens(cfg.budget.daily_tokens)} tok/j ` : ""}
-                        {cfg.budget.monthly_cost ? `${fmtCost(cfg.budget.monthly_cost)}/mois ` : ""}({cfg.budget.mode})
-                      </dd>
-                    </>
-                  )}
-                </dl>
-                {p.kind === "agent" && <p className="hint">L'app ne filtre pas le réseau de l'agent : c'est l'agent que tu as choisi qui contacte son fournisseur.</p>}
-                <footer className="row">
-                  <button className="btn btn-sm" onClick={() => b!.setPause({ scope: "provider", id: p.id }, !p.paused)}>
-                    {p.paused ? "▶ Reprendre" : "⏸ Pause"}
-                  </button>
-                  <button
-                    className="btn btn-sm"
-                    onClick={() =>
-                      b!
-                        .testProvider(p.id)
-                        .then((u) => toast(`${p.id} répond en ${u.latency_ms} ms`, "ok"))
-                        .catch((e) => toast(`${p.id} : ${e}`, "error"))
-                    }
-                  >
-                    Tester
-                  </button>
-                  {p.kind === "api" && <KeyInput provider={p.id} />}
-                </footer>
-              </article>
-            );
-          })}
-        </div>
+        {providers.length === 0 ? (
+          <div className="empty-state">
+            <pre aria-hidden="true">{"⣿⣀⣿\n⠿⠀⠿"}</pre>
+            <b>Aucun modèle configuré</b>
+            <span>Ajoute un modèle local, une API ou un agent CLI : l'assistant détecte ce qui est déjà installé.</span>
+            {!adding && (
+              <button className="btn btn-primary" onClick={() => setAdding(true)} disabled={!profile}>
+                Ajouter un modèle
+              </button>
+            )}
+          </div>
+        ) : (
+          <div className="cards">
+            {providers.map((p, i) => (
+              <ProviderCard key={p.id} p={p} rank={i + 1} usage={usage} now={now} profile={profile} />
+            ))}
+          </div>
+        )}
+        <p className="hint" style={{ marginTop: 12 }}>
+          Ordre = priorité (plus petit d'abord, à type égal). Un fournisseur désactivé est ignoré par la sélection et le routage.
+        </p>
       </Panel>
-      {adding && profile && (
-        <AddProvider
-          kind={adding}
-          onCancel={() => setAdding(null)}
-          onSave={async (pc) => {
-            try {
-              await b!.saveProfileJson({ ...profile, providers: [...profile.providers, pc] });
-              toast(`Fournisseur ${pc.id} ajouté`, "ok");
-              setAdding(null);
-              refresh();
-            } catch (e) {
-              toast(String(e), "error");
-            }
-          }}
-        />
-      )}
     </div>
   );
 }
 
-/** Champ ÉCRITURE SEULE : la clé part au trousseau et ne revient jamais à l'interface. */
-function KeyInput({ provider }: { provider: string }) {
+function ProviderCard({ p, rank, usage, now, profile }: { p: ProviderStatus; rank: number; usage: Usage[]; now: number; profile: ProfileJson | null }) {
   const { b, toast, refresh } = useVk();
-  const [v, setV] = useState("");
-  return (
-    <form
-      className="row"
-      onSubmit={(e) => {
-        e.preventDefault();
-        b!
-          .setSecret(provider, v)
-          .then(() => {
-            setV("");
-            toast("Clé enregistrée dans le trousseau de l'OS", "ok");
-            refresh();
-          })
-          .catch((err) => toast(String(err), "error"));
-      }}
-    >
-      <input type="password" autoComplete="off" spellCheck={false} placeholder="clé API" value={v} onChange={(e) => setV(e.target.value)} aria-label={`Clé API ${provider}`} />
-      <button className="btn btn-sm" disabled={!v}>
-        Enregistrer
-      </button>
-    </form>
-  );
-}
+  const cfg = profile?.providers.find((x) => x.id === p.id);
+  const buckets = tokenBuckets(usage, p.id, now);
+  const heights = toHeights(buckets);
+  const lastHalfHour = buckets.reduce((s, x) => s + x, 0);
 
-function AddProvider({ kind, onSave, onCancel }: { kind: ProviderCfg["kind"]; onSave: (p: ProviderCfg) => void; onCancel: () => void }) {
-  const [p, setP] = useState<ProviderCfg>({
-    id: kind === "local" ? "ollama" : kind === "api" ? "anthropic" : "claude-cli",
-    kind,
-    flavor: kind === "local" ? "ollama" : kind === "api" ? "anthropic" : undefined,
-    base_url: kind === "local" ? "http://127.0.0.1:11434" : undefined,
-    command: kind === "agent" ? "claude" : undefined,
-    adapter: kind === "agent" ? "claude-code" : undefined,
-    timeout_s: 120,
-  });
-  const set = (k: keyof ProviderCfg, v: string) => setP({ ...p, [k]: v || undefined });
+  const toggle = () =>
+    b
+      ?.toggleProvider(p.id, !p.enabled)
+      .then(() => {
+        toast(`${p.id} ${p.enabled ? "désactivé" : "activé"}`, "ok");
+        return refresh();
+      })
+      .catch((e) => toast(String(e), "error"));
+
+  const pause = () =>
+    b
+      ?.setPause({ scope: "provider", id: p.id }, !p.paused)
+      .then(() => refresh())
+      .catch((e) => toast(String(e), "error"));
+
+  const test = () =>
+    b
+      ?.testProvider(p.id)
+      .then((u) => toast(`${p.id} répond en ${u.latency_ms} ms`, "ok"))
+      .catch((e) => toast(`${p.id} : ${e}`, "error"));
+
   return (
-    <Panel title={`Ajouter un fournisseur ${KIND_LABEL[kind]}`}>
-      <form
-        className="form"
-        onSubmit={(e) => {
-          e.preventDefault();
-          onSave(p);
-        }}
-      >
-        <label>
-          Identifiant <input value={p.id} onChange={(e) => setP({ ...p, id: e.target.value })} required pattern="[A-Za-z0-9_-]+" />
-        </label>
-        {kind !== "agent" && (
-          <label>
-            Type d'API
-            <select value={p.flavor} onChange={(e) => set("flavor", e.target.value)}>
-              {kind === "local" ? (
-                <>
-                  <option value="ollama">Ollama</option>
-                  <option value="openai">OpenAI-compatible (LM Studio, llama.cpp)</option>
-                </>
-              ) : (
-                <>
-                  <option value="anthropic">Anthropic</option>
-                  <option value="openai">OpenAI</option>
-                  <option value="mistral">Mistral</option>
-                  <option value="groq">Groq</option>
-                  <option value="openrouter">OpenRouter</option>
-                </>
-              )}
-            </select>
-          </label>
-        )}
-        {kind !== "agent" && (
-          <label>
-            URL de base {kind === "api" && <span className="muted">(vide = URL officielle ; HTTPS obligatoire)</span>}
-            <input value={p.base_url ?? ""} onChange={(e) => set("base_url", e.target.value)} placeholder={kind === "local" ? "http://127.0.0.1:11434" : "https://…"} />
-          </label>
-        )}
-        {kind === "agent" && (
+    <article className={`card llm-card${p.enabled ? "" : " off"}${p.paused ? " paused" : ""}`}>
+      <header>
+        <span className="llm-idx" title={`priorité ${p.priority}`}>
+          #{rank}
+        </span>
+        <b>{p.id}</b>
+        <span className="tag">{KIND_LABEL[p.kind]}</span>
+        {p.kind === "api" && !p.has_key && <span className="tag tag-danger">clé manquante</span>}
+        {p.paused && <span className="tag tag-warn">en pause</span>}
+        <button
+          type="button"
+          className="switch"
+          role="switch"
+          aria-checked={p.enabled}
+          aria-label={`${p.enabled ? "Désactiver" : "Activer"} ${p.id}`}
+          title={p.enabled ? "Activé" : "Désactivé"}
+          onClick={toggle}
+        />
+      </header>
+      <div className="llm-model">{p.model || "modèle non renseigné"}</div>
+      <div className="llm-spark">
+        <span className="dots" role="img" aria-label={`${fmtTokens(lastHalfHour)} tokens sur les 30 dernières minutes`}>
+          {heights.map((h, i) => (
+            <i key={i} className={h === 0 ? "cold" : undefined} style={{ "--h": h } as CSSProperties} />
+          ))}
+        </span>
+        <span className="l">
+          tok/min
+          <br />
+          30 min
+        </span>
+      </div>
+      <dl className="kv">
+        <dt>Aujourd'hui</dt>
+        <dd>
+          {fmtTokens(p.tokens_today)} tok · {fmtCost(p.cost_today)} · {p.calls_today} appel(s)
+        </dd>
+        <dt>Ce mois</dt>
+        <dd>
+          {fmtTokens(p.tokens_month)} tok · {fmtCost(p.cost_month)}
+        </dd>
+        {cfg?.budget && (
           <>
-            <label>
-              Commande <input value={p.command ?? ""} onChange={(e) => set("command", e.target.value)} />
-            </label>
-            <label>
-              Adaptateur
-              <select value={p.adapter} onChange={(e) => set("adapter", e.target.value)}>
-                <option value="claude-code">Claude Code</option>
-                <option value="codex">Codex</option>
-                <option value="gemini">Gemini CLI</option>
-                <option value="generic">Générique (stdin → JSON)</option>
-              </select>
-            </label>
+            <dt>Budget</dt>
+            <dd>
+              {cfg.budget.daily_tokens ? `${fmtTokens(cfg.budget.daily_tokens)} tok/j ` : ""}
+              {cfg.budget.monthly_cost ? `${fmtCost(cfg.budget.monthly_cost)}/mois ` : ""}({cfg.budget.mode === "hard" ? "strict" : "souple"})
+            </dd>
           </>
         )}
-        <label>
-          Modèle rapide <input value={p.model_fast ?? ""} onChange={(e) => set("model_fast", e.target.value)} placeholder="identifiant du modèle" />
-        </label>
-        <label>
-          Modèle fort <input value={p.model_smart ?? ""} onChange={(e) => set("model_smart", e.target.value)} placeholder="(optionnel)" />
-        </label>
-        <div className="row">
-          <button className="btn btn-primary">Ajouter</button>
-          <button type="button" className="btn" onClick={onCancel}>
-            Annuler
-          </button>
-        </div>
-        {kind === "api" && <p className="hint">La clé se saisit ensuite sur la carte du fournisseur ; elle est rangée dans le trousseau de l'OS.</p>}
-      </form>
-    </Panel>
+      </dl>
+      {p.kind === "agent" && <p className="hint">L'app ne filtre pas le réseau de l'agent : c'est l'agent que tu as choisi qui contacte son fournisseur.</p>}
+      <footer className="row">
+        <button className="btn btn-sm" onClick={pause}>
+          {p.paused ? "▶ Reprendre" : "⏸ Pause"}
+        </button>
+        <button className="btn btn-sm" onClick={test} disabled={!p.enabled}>
+          Tester
+        </button>
+        {p.kind === "api" && <KeyInput provider={p.id} />}
+      </footer>
+    </article>
   );
 }

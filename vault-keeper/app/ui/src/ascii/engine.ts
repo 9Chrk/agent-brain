@@ -2,7 +2,7 @@
 // Une grille de caractères pilotée par un champ de bruit, modulée par l'état réel de l'app.
 // Recette pour le modifier : docs/extending/ascii.md
 
-export const RAMP = " .·:-=+*#%@";
+export const RAMP = " ·⠂⠒⠖⠶⠷⠿⡿⣿";
 
 export type Mode = "idle" | "hover" | "ingest" | "llm" | "pause" | "error";
 

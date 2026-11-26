@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, type Backend, type Event, type Job, type Status } from "./ipc/api";
 import type { SceneState } from "./ascii/engine";
+import { fxRipple } from "./ascii/bus";
 
 export interface FeedItem {
   at: number;
@@ -18,6 +19,8 @@ interface Ctx {
   toast: (text: string, level?: FeedItem["level"]) => void;
   setHover: (h: boolean) => void;
   globalPaused: boolean;
+  /** Premier chargement (statut + file) terminé : pilote le splash. */
+  ready: boolean;
 }
 
 const C = createContext<Ctx | null>(null);
@@ -31,6 +34,7 @@ export function VkProvider({ children }: { children: ReactNode }) {
   const [pulseAt, setPulseAt] = useState(-1e9);
   const [tps, setTps] = useState(0);
   const [errorAt, setErrorAt] = useState(0);
+  const [ready, setReady] = useState(false);
   const t0 = useRef(performance.now());
 
   const toast = useCallback((text: string, level: FeedItem["level"] = "info") => {
@@ -42,6 +46,7 @@ export function VkProvider({ children }: { children: ReactNode }) {
     const [s, j] = await Promise.all([b.status(), b.listJobs(undefined, 300)]);
     setStatus(s);
     setJobs(j);
+    setReady(true);
   }, [b]);
 
   useEffect(() => {
@@ -59,9 +64,13 @@ export function VkProvider({ children }: { children: ReactNode }) {
           if (e.job.state === "queued" && e.job.stage === "detect") setPulseAt(performance.now() - t0.current);
           if (e.job.state === "failed") {
             setErrorAt(Date.now());
+            fxRipple("error");
             toast(`Échec : ${e.job.source.name} — ${e.job.last_error ?? ""}`, "error");
           }
-          if (e.job.state === "applied") toast(`Appliqué : ${e.job.source.name}`, "ok");
+          if (e.job.state === "applied") {
+            fxRipple("bloom"); // éclosion en losange : la signature « diamant »
+            toast(`Appliqué : ${e.job.source.name}`, "ok");
+          }
           if (e.job.state === "needs_review") toast(`À revoir : ${e.job.source.name}`, "warn");
           break;
         case "usage_recorded":
@@ -105,7 +114,7 @@ export function VkProvider({ children }: { children: ReactNode }) {
     return { mode, activeJobs: active, tokensPerSec: tps, pulseAt, focusX: 0.42, focusY: 0.5 };
   }, [globalPaused, errorAt, hover, tps, active, pulseAt]);
 
-  return <C.Provider value={{ b, status, jobs, feed, scene, refresh, toast, setHover, globalPaused }}>{children}</C.Provider>;
+  return <C.Provider value={{ b, status, jobs, feed, scene, refresh, toast, setHover, globalPaused, ready }}>{children}</C.Provider>;
 }
 
 export function useVk(): Ctx {

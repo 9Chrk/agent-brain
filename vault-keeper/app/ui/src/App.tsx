@@ -1,35 +1,16 @@
 import { useEffect, useState } from "react";
 import { AsciiBackground } from "./ascii/AsciiBackground";
+import { fxSweep } from "./ascii/bus";
 import { useVk } from "./store";
 import { fmtCost, fmtTokens } from "./ipc/api";
-import { Dashboard } from "./features/dashboard/Dashboard";
-import { Watchers } from "./features/watch/Watchers";
-import { Llm } from "./features/llm/Llm";
-import { Queue } from "./features/queue/Queue";
-import { Review } from "./features/review/Review";
-import { History } from "./features/history/History";
-import { Vaults } from "./features/vaults/Vaults";
-import { Rules } from "./features/rules/Rules";
-import { Audit } from "./features/audit/Audit";
-import { Onboarding } from "./features/onboarding/Onboarding";
-import { Settings } from "./features/settings/Settings";
+import { PAGES, SECTIONS, findPage, type ScreenId } from "./nav";
 import { Palette } from "./components/Palette";
+import { Splash } from "./components/Splash";
+import { Ticker, Toasts } from "./components/Live";
+import { Logo } from "./brand/Logo";
+import { Onboarding } from "./features/onboarding/Onboarding";
 
-export const SCREENS = [
-  { id: "home", label: "Accueil", key: "1", C: Dashboard },
-  { id: "review", label: "Revue", key: "2", C: Review },
-  { id: "history", label: "Historique", key: "h", C: History },
-  { id: "queue", label: "File", key: "3", C: Queue },
-  { id: "llm", label: "LLM", key: "4", C: Llm },
-  { id: "watch", label: "Dossiers suivis", key: "5", C: Watchers },
-  { id: "vaults", label: "Coffres", key: "6", C: Vaults },
-  { id: "rules", label: "Règles", key: "7", C: Rules },
-  { id: "audit", label: "Audit & Sécurité", key: "8", C: Audit },
-  { id: "onboarding", label: "Configuration (QCM)", key: "9", C: Onboarding },
-  { id: "settings", label: "Réglages", key: "0", C: Settings },
-] as const;
-
-export type ScreenId = (typeof SCREENS)[number]["id"];
+export type { ScreenId, ScreenProps } from "./nav";
 
 function readPref<T>(k: string, d: T): T {
   try {
@@ -42,9 +23,17 @@ function readPref<T>(k: string, d: T): T {
 
 export function App() {
   const { status, scene, b, globalPaused, jobs } = useVk();
-  const [screen, setScreen] = useState<ScreenId>(() => readPref("vk.screen", "home"));
+  const [screen, setScreen] = useState<ScreenId>(() => {
+    const s = readPref("vk.screen", "home");
+    return PAGES.some((p) => p.id === s) ? s : "home";
+  });
   const [palette, setPalette] = useState(false);
   const [ascii, setAscii] = useState<boolean>(() => readPref("vk.ascii", true));
+
+  const go = (s: ScreenId) => {
+    if (s !== screen) fxSweep();
+    setScreen(s);
+  };
 
   useEffect(() => {
     try {
@@ -64,62 +53,121 @@ export function App() {
       } else if (mod && e.shiftKey && e.key.toLowerCase() === "p") {
         e.preventDefault();
         b?.setPause({ scope: "global" }, !globalPaused);
-      } else if (mod && !e.shiftKey) {
-        const s = SCREENS.find((x) => x.key === e.key);
-        if (s) {
+      } else if (mod && !e.shiftKey && !e.altKey) {
+        const p = PAGES.find((x) => x.key === e.key);
+        if (p) {
           e.preventDefault();
-          setScreen(s.id);
+          go(p.id);
         }
       } else if (e.key === "Escape") setPalette(false);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [b, globalPaused]);
+  });
 
   const tokensToday = status?.providers.reduce((a, p) => a + p.tokens_today, 0) ?? 0;
   const costToday = status?.providers.reduce((a, p) => a + p.cost_today, 0) ?? 0;
   const review = jobs.filter((j) => j.state === "needs_review").length;
-  const Current = (SCREENS.find((s) => s.id === screen)?.C ?? Dashboard) as (p: ScreenProps) => JSX.Element;
+  const running = jobs.filter((j) => j.state === "running" || j.state === "queued").length;
+  const { page, section } = findPage(screen);
+  const Current = page.C;
   const firstRun = status !== null && status.vaults.length === 0;
+  const counts: Record<string, number> = { review, queue: running };
 
   return (
-    <div className="shell">
+    <>
       <AsciiBackground state={scene} enabled={ascii} />
-      <header className="topbar">
-        <div className="brand" aria-label="Vault Keeper">
-          <span className="logo">▚</span> Vault Keeper
-        </div>
-        <div className="top-stats" aria-live="polite">
-          <span title="Jobs en attente et estimation">
-            {status ? `${status.pending_jobs} en attente ≈ ${fmtTokens(status.pending_tokens)} tok` : "…"}
-          </span>
-          <span title="Tokens et coût estimé aujourd'hui">
-            aujourd'hui {fmtTokens(tokensToday)} tok · {fmtCost(costToday)}
-          </span>
-        </div>
-        <button className={`btn ${globalPaused ? "btn-warn" : ""}`} onClick={() => b?.setPause({ scope: "global" }, !globalPaused)} title="⌘/Ctrl+Shift+P">
-          {globalPaused ? "▶ Reprendre" : "⏸ Pause"}
-        </button>
-        <button className="btn btn-ghost" onClick={() => setPalette(true)} title="Palette de commandes">
-          ⌘K
-        </button>
-      </header>
-      <nav className="sidebar" aria-label="Écrans">
-        {SCREENS.map((s) => (
-          <button key={s.id} className={`nav ${screen === s.id ? "active" : ""}`} onClick={() => setScreen(s.id)} aria-current={screen === s.id}>
-            <span>{s.label}</span>
-            {s.id === "review" && review > 0 && <span className="badge">{review}</span>}
+      <div className="shell">
+        <header className="topbar">
+          <div className="brand">
+            <Logo size={22} />
+            <span className="brand-word">VAULT KEEPER</span>
+          </div>
+          <nav className="crumbs" aria-label="Fil d'Ariane">
+            {section.label && (
+              <>
+                <span>{section.label}</span>
+                <span className="sep">/</span>
+              </>
+            )}
+            <b key={page.id} className="crumb-anim">
+              {page.label}
+            </b>
+          </nav>
+          <div className="top-stats" aria-live="polite">
+            <span title="Jobs en attente et estimation">{status ? `${status.pending_jobs} en attente ≈ ${fmtTokens(status.pending_tokens)} tok` : "…"}</span>
+          </div>
+          <button className="btn btn-ghost search-btn" onClick={() => setPalette(true)} title="Palette de commandes">
+            Rechercher <span className="kbd">⌘K</span>
           </button>
-        ))}
-      </nav>
-      <main className="content">{firstRun && screen !== "onboarding" ? <Onboarding /> : <Current go={setScreen} ascii={ascii} setAscii={setAscii} />}</main>
-      {palette && <Palette onClose={() => setPalette(false)} go={setScreen} />}
-    </div>
-  );
-}
+          <button className={`btn ${globalPaused ? "btn-warn" : ""}`} onClick={() => b?.setPause({ scope: "global" }, !globalPaused)} title="⌘/Ctrl+Shift+P">
+            {globalPaused ? "▶ Reprendre" : "❚❚ Pause"}
+          </button>
+        </header>
 
-export interface ScreenProps {
-  go: (s: ScreenId) => void;
-  ascii: boolean;
-  setAscii: (v: boolean) => void;
+        <nav className="sidebar" aria-label="Écrans">
+          {SECTIONS.map((s, i) => (
+            <div key={s.id} className="nav-section" role="group" aria-label={s.label || "Accueil"}>
+              {s.label && (
+                <div className="nav-head">
+                  <span className="num">{String(i).padStart(2, "0")}</span>
+                  {s.label}
+                </div>
+              )}
+              {s.pages
+                .filter((p) => !p.hidden)
+                .map((p) => (
+                  <button key={p.id} className={`nav ${screen === p.id ? "active" : ""}`} onClick={() => go(p.id)} aria-current={screen === p.id ? "page" : undefined} title={p.key ? `⌘${p.key}` : undefined}>
+                    <span className="glyph" aria-hidden="true">
+                      {p.glyph}
+                    </span>
+                    <span>{p.label}</span>
+                    {!!counts[p.id] && <span className="badge">{counts[p.id]}</span>}
+                  </button>
+                ))}
+            </div>
+          ))}
+          <div className="sidebar-foot">
+            <div className="usage-card" title="Tokens et coût estimé aujourd'hui">
+              <div className="l">
+                <span>Aujourd'hui</span>
+                <span>{fmtCost(costToday)}</span>
+              </div>
+              <div className="v">
+                {fmtTokens(tokensToday)} <small>tokens</small>
+              </div>
+              <div className="ticks" aria-label={`${running} job(s) actif(s)`}>
+                {Array.from({ length: 24 }, (_, i) => (
+                  <i key={i} className={i < Math.min(running, 24) ? "acc" : ""} />
+                ))}
+              </div>
+            </div>
+          </div>
+        </nav>
+
+        <main className="content">
+          {firstRun && screen !== "onboarding" ? (
+            <Onboarding go={go} ascii={ascii} setAscii={setAscii} />
+          ) : (
+            <div className="page" key={page.id}>
+              {page.id !== "home" && (
+                <header className="page-head">
+                  <div>
+                    <div className="eyebrow">{section.label ? `${section.label} / ${page.label}` : page.label}</div>
+                    <h1>{page.label}</h1>
+                    <p>{page.blurb}</p>
+                  </div>
+                </header>
+              )}
+              <Current go={go} ascii={ascii} setAscii={setAscii} />
+            </div>
+          )}
+        </main>
+        <Ticker />
+      </div>
+      <Toasts />
+      {palette && <Palette onClose={() => setPalette(false)} go={go} />}
+      <Splash />
+    </>
+  );
 }

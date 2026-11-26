@@ -13,7 +13,7 @@ export function Audit() {
     b?.profileJson().then((p) => setUpdates(p.app.updates));
   }, [b, status]);
   return (
-    <div className="stack">
+    <div className="stack stagger">
       <Panel title="Garanties">
         <ul className="checks">
           <li>✓ Aucune télémétrie, aucune police ni script distant (CSP : connexions IPC uniquement).</li>
