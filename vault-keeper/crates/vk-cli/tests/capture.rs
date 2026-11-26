@@ -44,7 +44,8 @@ fn hook_never_fails_loudly() {
     }
     let t = d.path().join("t.jsonl");
     std::fs::write(&t, "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"salut\"}}\n").unwrap();
-    let input = format!(r#"{{"transcript_path":"{}","session_id":"s","cwd":"/x","hook_event_name":"Stop"}}"#, t.display());
+    // JSON construit par serde : les chemins Windows (`C:\\…`) doivent être échappés.
+    let input = serde_json::json!({"transcript_path": t, "session_id": "s", "cwd": "/x", "hook_event_name": "Stop"}).to_string();
     let (code, out, err) = vk(&home, &["capture", "--hook"], &input);
     assert_eq!(code, Some(0), "{err}");
     assert!(out.contains("seuil non atteint"), "{out}{err}");
@@ -57,13 +58,14 @@ fn hook_never_fails_loudly() {
 fn context_reads_project_note_or_tracking_files() {
     let d = tempfile::tempdir().unwrap();
     let (home, vault) = setup(d.path());
-    // Hors projet (dossier temporaire) : fichiers de suivi.
+    // Sans fiche projet dans le coffre : fichiers de suivi du dossier courant. (Le nom de
+    // projet affiché dépend de l'OS : le dossier temporaire n'est « éphémère » que sous /tmp.)
     let work = d.path().join("work");
     std::fs::create_dir_all(&work).unwrap();
     std::fs::write(work.join("task_plan.md"), "# Plan du jour\nsuite\n").unwrap();
     let (code, out, _) = vk(&home, &["context", "--cwd", work.to_str().unwrap()], "");
     assert_eq!(code, Some(0));
-    assert!(out.contains("=== MÉMOIRE (projet: aucun) ===") && out.contains("[task_plan.md] # Plan du jour"), "{out}");
+    assert!(out.contains("=== MÉMOIRE (projet: ") && out.contains("[task_plan.md] # Plan du jour"), "{out}");
     assert!(out.contains("vk search"));
 
     // Dans un dépôt git : fiche projet du coffre (frontmatter retiré).
@@ -71,7 +73,7 @@ fn context_reads_project_note_or_tracking_files() {
     let root = manifest.ancestors().find(|a| a.join(".git").exists()).unwrap();
     let name = root.file_name().unwrap().to_str().unwrap().to_string();
     std::fs::write(vault.join(format!("01-Projets/{name}.md")), "---\ntitle: P\n---\n# Fiche\nContrainte importante\n").unwrap();
-    let (_, out, _) = vk(&home, &["context", "--hook"], &format!(r#"{{"cwd":"{}"}}"#, manifest.display()));
+    let (_, out, _) = vk(&home, &["context", "--hook"], &serde_json::json!({"cwd": manifest}).to_string());
     assert!(out.contains(&format!("(projet: {name})")) && out.contains("Contrainte importante") && !out.contains("title: P"), "{out}");
     let (code, _, _) = vk(&home, &["context", "--hook"], "n'importe quoi");
     assert_eq!(code, Some(0));
