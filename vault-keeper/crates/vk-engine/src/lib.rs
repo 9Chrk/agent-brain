@@ -5,7 +5,9 @@
 //! `vk-llm` (réseau), `vk-agents` (sous-process), `vk-vault` (coffres) et
 //! `vk-queue` (base interne).
 
+pub mod actions;
 pub mod budget;
+pub mod classify;
 pub mod history;
 pub mod pipeline;
 pub mod prompts;
@@ -300,7 +302,7 @@ impl Engine {
 
     fn run_free_stages_once(&self) -> VkResult<Option<JobId>> {
         for job in self.queue.list(Some(JobState::Queued), 200)? {
-            if job.stage < Stage::Route {
+            if job.stage < Stage::Classify {
                 let id = job.id.clone();
                 self.process(job);
                 return Ok(Some(id));

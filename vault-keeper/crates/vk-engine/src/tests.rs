@@ -127,9 +127,12 @@ folder = "04-Admin"
 pattern = "\\.png$"
 action = "skip"
 {extra}
+{classifier}
 "##,
         v = vault.display(),
-        i = inbox.display()
+        i = inbox.display(),
+        // Par défaut, le classeur LLM est coupé (les tests comptent les appels) ; surchargeable via `extra`.
+        classifier = if extra.contains("[llm.classifier]") { "" } else { "[llm.classifier]\nmode = \"heuristic\"" }
     );
     let paths = AppPaths::under(&d.path().join("app"));
     paths.ensure().unwrap();
@@ -289,7 +292,7 @@ fn global_pause_stops_before_route_and_resumes() {
     let j = drop_file(&env, "a.md", "contenu");
     env.e.run_until_idle(10).unwrap();
     let jj = job(&env, &j.id);
-    assert_eq!((jj.state, jj.stage), (JobState::Paused, Stage::Route), "conversion/archivage/masquage faits, pas plus");
+    assert_eq!((jj.state, jj.stage), (JobState::Paused, Stage::Classify), "conversion/archivage/masquage faits, pas plus");
     assert!(env.e.queue.get_json::<(String, String)>(&j.id, "redacted").unwrap().is_some());
     assert_eq!(cloud.calls(), 0);
     env.e.set_pause(PauseScope::Global, false).unwrap();

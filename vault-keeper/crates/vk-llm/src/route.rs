@@ -10,7 +10,7 @@ use vk_types::classify::Classification;
 use vk_types::{LlmTask, ProviderKind, Sensitivity, VkResult};
 
 /// Relecteur retenu pour une route.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
 pub struct Reviewer {
     pub provider: String,
     pub model: Option<String>,
@@ -18,7 +18,7 @@ pub struct Reviewer {
 }
 
 /// Décision de routage.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
 pub struct RoutePlan {
     /// Nom de la route retenue (`None` = repli `select`).
     pub route: Option<String>,

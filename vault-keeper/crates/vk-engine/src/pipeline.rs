@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use std::path::Path;
 use vk_ingest::{Converted, Doc};
 use vk_route::{RouteDecision, RouteInput, Router};
+use vk_types::actions::{ActionKind, ActionOutput};
 use vk_types::*;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -55,13 +56,13 @@ pub fn load(user: &Path, bundled: &Path, name: &str) -> VkResult<PipelineCfg> {
     Err(VkError::Config(format!("pipeline introuvable : {name}")))
 }
 
-enum Flow {
+pub(crate) enum Flow {
     Next,
     /// S'arrête dans cet état (non terminal ou terminal).
     Stop(JobState, Option<String>),
 }
 
-fn json<T: Serialize>(v: &T) -> Vec<u8> {
+pub(crate) fn json<T: Serialize>(v: &T) -> Vec<u8> {
     serde_json::to_vec(v).unwrap_or_default()
 }
 
@@ -184,7 +185,7 @@ impl Engine {
     }
 
     /// Sensibilité du job : max(coffre, watcher, dossier imposé).
-    fn sensitivity(&self, job: &Job, folder: Option<&str>) -> Sensitivity {
+    pub(crate) fn sensitivity(&self, job: &Job, folder: Option<&str>) -> Sensitivity {
         let p = self.profile();
         let mut s = Sensitivity::Public;
         if let Some(v) = job.vault.as_deref().and_then(|v| p.vault(v)) {
@@ -198,10 +199,14 @@ impl Engine {
                 s = s.max(ws);
             }
         }
+        // La classification (heuristique ou LLM) ne peut que relever la sensibilité.
+        if let Ok(Some(c)) = self.queue.get_json::<vk_types::classify::Classification>(&job.id, "classification") {
+            s = s.max(c.sensitivity);
+        }
         s
     }
 
-    fn source_paused(&self, job: &Job) -> VkResult<bool> {
+    pub(crate) fn source_paused(&self, job: &Job) -> VkResult<bool> {
         let scopes = self.queue.paused_scopes()?;
         let by_watcher = matches!(&job.source.origin, SourceKind::Watcher { id } if scopes.contains(&PauseScope::Source(id.clone())));
         let by_vault = job.vault.as_ref().map(|v| scopes.contains(&PauseScope::Source(format!("vault:{v}")))).unwrap_or(false);
@@ -305,6 +310,10 @@ impl Engine {
                 }
                 Ok(Flow::Next)
             }
+            Stage::Classify => {
+                self.classify_stage(job)?;
+                Ok(Flow::Next)
+            }
             Stage::Route => {
                 // En pause globale, l'ingestion s'arrête après Redact (étapes gratuites).
                 if self.queue.is_paused(&PauseScope::Global)? {
@@ -323,10 +332,21 @@ impl Engine {
                 let (pol, _) = self.effective_policy(job);
                 let has_distill = pipe.stages.contains(&Stage::Distill);
                 let sens = self.sensitivity(job, forced.as_deref());
+                // Routage par contenu (D2) : seulement si une classification existe.
+                let class: Option<vk_types::classify::Classification> = self.queue.get_json(&id, "classification")?;
+                let paused = self.paused_providers()?;
+                let resolve = |c: &vk_types::classify::Classification, s: Sensitivity| {
+                    if profile.llm.policy == vk_config::LlmPolicy::Off {
+                        return None;
+                    }
+                    let c = vk_types::classify::Classification { sensitivity: c.sensitivity.max(s), ..c.clone() };
+                    vk_llm::route::resolve(&profile, &c, &paused).ok()
+                };
+                let route_plan = class.as_ref().and_then(|c| resolve(c, sens));
                 let llm_allowed = has_distill
                     && pol != ReviewPolicy::NeverLlm
                     && profile.llm.policy != vk_config::LlmPolicy::Off
-                    && vk_llm::select(&profile, LlmTask::Distill, sens, &Default::default()).is_ok();
+                    && (route_plan.is_some() || vk_llm::select(&profile, LlmTask::Distill, sens, &Default::default()).is_ok());
                 let router = Router::new(&profile)?;
                 let name = format!("{} {}", job.source.name, title);
                 let d = router.decide(
@@ -344,6 +364,18 @@ impl Engine {
                 }
                 self.queue.put_json(&id, "route", &d)?;
                 self.queue.put_json(&id, "llm_allowed", &llm_allowed)?;
+                // Dossier choisi par une règle : sa sensibilité peut relever celle du document.
+                let route_plan = match (&class, &d) {
+                    (Some(c), RouteDecision::Route { folder, .. }) => resolve(c, self.sensitivity(job, Some(folder))),
+                    _ => route_plan,
+                };
+                if let Some(rp) = &route_plan {
+                    self.queue.put_json(&id, "route_plan", rp)?;
+                }
+                if !matches!(d, RouteDecision::Skip { .. } | RouteDecision::ArchiveOnly { .. }) {
+                    let action = self.choose_action(job, &d, route_plan.as_ref(), llm_allowed)?;
+                    self.queue.put_json(&id, "action", &action)?;
+                }
                 match d {
                     RouteDecision::Skip { reason } => Ok(Flow::Stop(JobState::Skipped, Some(reason))),
                     RouteDecision::ArchiveOnly { .. } => Ok(Flow::Stop(JobState::Applied, Some("archivé sans note (règle)".into()))),
@@ -356,9 +388,29 @@ impl Engine {
                     self.queue.get_json(&id, "route")?.ok_or_else(|| VkError::Other("décision de routage manquante".into()))?;
                 let archive: String = self.queue.get_json(&id, "archive")?.unwrap_or_default();
                 let vault = self.open_vault(job.vault.as_deref().unwrap_or_default())?;
+                let action: ActionKind = self.queue.get_json(&id, "action")?.unwrap_or_default();
+                let action_out: Option<ActionOutput> = self.queue.get_json(&id, "action_output")?;
                 let plan = if let Some(out) = self.queue.get_json::<DistillOutput>(&id, "distill")? {
                     let usage: Vec<Usage> = self.queue.get_json(&id, "usage")?.unwrap_or_default();
                     vk_plan::from_distill(&id, &vault, &out, &archive, usage)?
+                } else if action != ActionKind::Create && (action_out.is_some() || action == ActionKind::Tasks) {
+                    let usage: Vec<Usage> = self.queue.get_json(&id, "usage")?.unwrap_or_default();
+                    let (title, text): (String, String) = self.queue.get_json(&id, "redacted")?.unwrap_or_default();
+                    let title = if title.trim().is_empty() { vk_ingest::title_from_name(&job.source.name) } else { title };
+                    let (journal_dir, tasks_note) = self.action_locations(&vault);
+                    vk_plan::actions::build_action(vk_plan::actions::ActionInput {
+                        job_id: &id,
+                        vault: &vault,
+                        kind: action,
+                        output: action_out.as_ref(),
+                        source: &archive,
+                        original_text: &text,
+                        title_of_source: &title,
+                        today: &today(),
+                        journal_dir: &journal_dir,
+                        tasks_note: &tasks_note,
+                        usage,
+                    })?
                 } else {
                     let (title, text): (String, String) = self.queue.get_json(&id, "redacted")?.unwrap_or_default();
                     let (folder, note_type, conf, why) = match &d {
@@ -393,6 +445,10 @@ impl Engine {
                     return Ok(Flow::Next);
                 }
                 let plan: WritePlan = self.queue.get_json(&id, "plan")?.ok_or_else(|| VkError::Other("plan manquant".into()))?;
+                // Désaccord entre deux modèles (mode vote) : revue humaine quelle que soit la politique.
+                if self.queue.get_json::<bool>(&id, "force_review")?.unwrap_or(false) {
+                    return Ok(Flow::Stop(JobState::NeedsReview, Some("désaccord entre les modèles : vérifiez l'aperçu".into())));
+                }
                 let (pol, threshold) = self.effective_policy(job);
                 let auto = match pol {
                     ReviewPolicy::NeverLlm => true,
@@ -451,101 +507,6 @@ impl Engine {
                 Ok(Flow::Next)
             }
         }
-    }
-
-    fn stage_distill(&self, job: &mut Job, pipe: &PipelineCfg) -> VkResult<Flow> {
-        let id = job.id.clone();
-        if self.queue.get_json::<DistillOutput>(&id, "distill")?.is_some() {
-            return Ok(Flow::Next); // déjà fait (reprise)
-        }
-        let d: RouteDecision = self.queue.get_json(&id, "route")?.ok_or_else(|| VkError::Other("routage manquant".into()))?;
-        let llm_allowed: bool = self.queue.get_json(&id, "llm_allowed")?.unwrap_or(false);
-        let fixed_folder = match &d {
-            RouteDecision::Route { folder, .. } => Some(folder.clone()),
-            RouteDecision::NeedsLlm { .. } => None,
-            _ => return Ok(Flow::Next), // inbox / règle sans LLM
-        };
-        if !llm_allowed || pipe.max_output_tokens == 0 {
-            return Ok(Flow::Next);
-        }
-        if self.queue.is_paused(&PauseScope::Global)? {
-            return Err(VkError::Paused("pause globale".into()));
-        }
-        let profile = self.profile();
-        let vault_id = job.vault.clone().unwrap_or_default();
-        let vcfg = profile.vault(&vault_id).ok_or_else(|| VkError::Config("coffre inconnu".into()))?.clone();
-        let sens = self.sensitivity(job, fixed_folder.as_deref());
-        let provider_id = vk_llm::select(&profile, LlmTask::Distill, sens, &self.paused_providers()?)?;
-        let pcfg = profile.provider(&provider_id).cloned();
-        let local = pcfg.as_ref().map(|p| p.kind == ProviderKind::Local).unwrap_or(false);
-        // Dossiers proposables : le dossier imposé, sinon les dossiers autorisés —
-        // en excluant les dossiers « secret » si le fournisseur n'est pas local
-        // (un contenu secret n'y est envoyé que par une règle déterministe).
-        let folders: Vec<String> = match &fixed_folder {
-            Some(f) => vec![f.clone()],
-            None => vcfg.allowed_folders().into_iter().filter(|f| local || vcfg.sensitivity_of(f) != Sensitivity::Secret).collect(),
-        };
-        let (_, text): (String, String) = self.queue.get_json(&id, "redacted")?.unwrap_or_default();
-        let vault = self.open_vault(&vault_id)?;
-        let catalog: Vec<String> =
-            vault.iter_notes().into_iter().filter(|n| local || vcfg.sensitivity_of(n) != Sensitivity::Secret).take(300).collect();
-        let system = crate::prompts::render(self, &pipe.prompt, &folders, &vcfg.inbox_dir, &profile.app.language, &catalog)?;
-        let body: String = text.chars().take(pipe.max_input_chars).collect();
-        let req = LlmRequest {
-            task: LlmTask::Distill,
-            system,
-            prompt: body,
-            max_output_tokens: pipe.max_output_tokens,
-            sensitivity: sens,
-            job_id: Some(id.clone()),
-            model: None,
-        };
-        let provider = self.provider(&provider_id)?;
-        let est = provider.estimate(&req);
-        if let Some(pc) = &pcfg {
-            crate::budget::check(self, pc, est.input_tokens + est.output_tokens)?;
-        }
-        self.queue.put_artifact(&id, "prompt", format!("[système]\n{}\n\n[document]\n{}", req.system, req.prompt).as_bytes())?;
-        let schema = DistillOutput::json_schema(&folders);
-        // Type de note de repli : celui du dossier choisi (profil), sinon celui de la
-        // règle de routage (dossier imposé), sinon « note » (cf. étape Plan).
-        let route_type = match &d {
-            RouteDecision::Route { note_type, .. } => note_type.clone(),
-            _ => None,
-        };
-        let default_type_for = |folder: &str| -> String {
-            vcfg.folders.get(folder).and_then(|f| f.default_type.clone()).or_else(|| route_type.clone()).unwrap_or_else(|| "note".into())
-        };
-        let mut usages = vec![];
-        let mut last_err = None;
-        for attempt in 0..2 {
-            let mut r = req.clone();
-            if attempt == 1 {
-                r.system.push_str(
-                    "\n\nATTENTION : ta réponse précédente était invalide. Respecte strictement le schéma et la liste de dossiers.",
-                );
-            }
-            let (v, u) = provider.call_json(&r, &schema, &self.cancel_token_for_job(&id, &provider_id))?;
-            self.queue.record_usage(&u)?;
-            self.hub.emit(Event::UsageRecorded { usage: u.clone() });
-            usages.push(u);
-            match serde_json::from_value::<DistillOutput>(v).map_err(|e| VkError::InvalidOutput(e.to_string())).and_then(|mut o| {
-                // Normalise tags / type AVANT la validation stricte (barrière de sécurité).
-                o.normalize(&default_type_for(&o.folder));
-                o.validate(&folders).map(|_| o)
-            }) {
-                Ok(mut out) => {
-                    out.body = self.redactor().scrub(&out.body);
-                    out.title = self.redactor().scrub(&out.title);
-                    self.queue.put_json(&id, "usage", &usages)?;
-                    self.queue.put_artifact(&id, "distill", &json(&out))?;
-                    return Ok(Flow::Next);
-                }
-                Err(e) => last_err = Some(e),
-            }
-        }
-        self.queue.put_json(&id, "usage", &usages)?;
-        Err(last_err.unwrap_or_else(|| VkError::InvalidOutput("sortie invalide".into())))
     }
 
     fn load_plugin(&self, name: &str) -> VkResult<vk_plugins::Plugin> {
