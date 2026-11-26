@@ -43,6 +43,27 @@ pub fn parse_course_folder(theme: &str, folder: &str) -> (String, String, String
     (String::new(), String::new(), cleaned)
 }
 
+/// Forme NFC (les noms de fichiers macOS sont souvent NFD, les liens Obsidian NFC).
+pub fn nfc(s: &str) -> String {
+    s.nfc().collect()
+}
+
+/// URL `file://` d'un chemin absolu (port de `"file://" + urllib.parse.quote(path)` : seuls
+/// les caractères non réservés et `/` restent tels quels). Chemins Windows : `C:\a b` → `file:///C:/a%20b`.
+pub fn file_uri(path: &str) -> String {
+    let p = path.replace('\\', "/");
+    let p = if p.starts_with('/') { p } else { format!("/{p}") };
+    let mut out = String::from("file://");
+    for b in p.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'/' | b'_' | b'.' | b'-' | b'~') {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
 /// Retire l'en-tête YAML d'origine (sinon double frontmatter).
 pub fn strip_frontmatter(text: &str) -> String {
     let t = text.replace("\r\n", "\n");
@@ -207,6 +228,12 @@ mod tests {
         let long = "x".repeat(MAX_BODY + 5);
         let t = truncate_body(&long);
         assert!(t.ends_with("pour la suite.") && t.starts_with("xxx") && t.contains("[!warning] Texte tronqué"));
+    }
+
+    #[test]
+    fn uri_encoding() {
+        assert_eq!(file_uri("/Users/a b/Cours é.pdf"), "file:///Users/a%20b/Cours%20%C3%A9.pdf");
+        assert_eq!(file_uri("C:\\Cours\\a+b.pdf"), "file:///C%3A/Cours/a%2Bb.pdf");
     }
 
     #[test]

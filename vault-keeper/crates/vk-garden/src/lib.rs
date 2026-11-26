@@ -56,9 +56,11 @@ fn norm(s: &str) -> String {
 }
 
 /// Résout un lien Obsidian (chemin complet ou simple nom) vers une note existante.
-fn resolve<'a>(link: &str, notes: &'a [String], by_name: &'a BTreeMap<String, Vec<String>>) -> Option<&'a String> {
+/// `by_path` : chemin normalisé → note (première occurrence), calculé une fois par lint
+/// (sinon O(liens × notes) normalisations : 23 s pour 5 000 notes au banc F4).
+fn resolve<'a>(link: &str, by_path: &BTreeMap<String, &'a String>, by_name: &'a BTreeMap<String, Vec<String>>) -> Option<&'a String> {
     let l = norm(link.trim_end_matches(".md"));
-    notes.iter().find(|n| norm(n) == l).or_else(|| by_name.get(&l).and_then(|v| v.first()))
+    by_path.get(&l).copied().or_else(|| by_name.get(&l).and_then(|v| v.first()))
 }
 
 /// Section répétée dans une note : titre exact, lignes déjà présentes dans la
@@ -130,6 +132,10 @@ pub fn lint_with(vault: &Vault, profile: &Profile) -> VkResult<LintReport> {
     for n in &notes {
         by_name.entry(norm(n.rsplit('/').next().unwrap_or(n))).or_default().push(n.clone());
     }
+    let mut by_path: BTreeMap<String, &String> = BTreeMap::new();
+    for n in &notes {
+        by_path.entry(norm(n)).or_insert(n);
+    }
     let mut r = LintReport { notes: notes.len(), ..Default::default() };
     let mut linked: BTreeSet<String> = BTreeSet::new();
     let mut has_out: BTreeSet<String> = BTreeSet::new();
@@ -153,7 +159,7 @@ pub fn lint_with(vault: &Vault, profile: &Profile) -> VkResult<LintReport> {
             }
         }
         for l in wikilinks(&text) {
-            match resolve(&l, &notes, &by_name) {
+            match resolve(&l, &by_path, &by_name) {
                 Some(t) => {
                     linked.insert(t.clone());
                     has_out.insert(n.clone());

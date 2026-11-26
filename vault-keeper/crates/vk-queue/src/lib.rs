@@ -20,6 +20,9 @@ use vk_types::*;
 
 const SCHEMA: &str = r#"
 PRAGMA journal_mode = WAL;
+-- WAL + NORMAL : pas de corruption possible ; au pire les dernières transactions sont perdues
+-- sur coupure de courant (jobs idempotents, reprise). FULL = un fsync par écriture (banc F4).
+PRAGMA synchronous = NORMAL;
 PRAGMA foreign_keys = ON;
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS jobs (

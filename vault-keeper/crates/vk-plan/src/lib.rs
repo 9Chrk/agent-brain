@@ -9,6 +9,7 @@
 
 pub mod actions;
 pub mod capture;
+pub mod courses;
 
 use vk_types::{today, DistillOutput, Usage, VkError, VkResult, WriteOp, WritePlan};
 use vk_vault::{render::slugify, Vault};

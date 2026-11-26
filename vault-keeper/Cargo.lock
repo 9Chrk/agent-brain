@@ -5837,6 +5837,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "vk-config",
+ "vk-ingest",
  "vk-types",
  "vk-vault",
 ]
