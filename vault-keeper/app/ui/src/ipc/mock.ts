@@ -1,7 +1,8 @@
 // Backend simulé : développement de l'UI dans un navigateur et tests.
 // Aucune donnée réelle, aucun réseau.
 
-import type { Backend, ProfileJson, Question, RouteDecision } from "./api";
+import type { Backend, ProfileJson, Question, RouteDecision, VaultCandidate, VaultCfg, VaultDetection } from "./api";
+import { refsOf } from "../features/vaults/model";
 import type { Event } from "./generated/Event";
 import type { HistoryEntry } from "./generated/HistoryEntry";
 import type { Job } from "./generated/Job";
@@ -41,26 +42,27 @@ export function mockBackend(): Backend {
   let paused = false;
   let profile: ProfileJson = {
     version: 2,
+    default_vault: "etude",
     vaults: [
-      {
-        id: "main",
-        path: "~/Obsidian/Main",
-        archive_dir: "99-Archives",
-        inbox_dir: "00-Inbox",
-        sensitivity: "private",
-        policy: "review",
-        auto_threshold: 0.8,
-        git_snapshot: false,
-        folders: { "01-Cours": { color: "#38bdf8", default_type: "fiche" }, "21-Administratif": { color: "#f87171", sensitivity: "secret" } },
-      },
+      mockVault("etude", "~/Obsidian/ULBVault", "private", "auto", { BA1: { color: "#38bdf8", default_type: "fiche" }, BA2: { color: "#a78bfa", default_type: "fiche" }, BA3: {} }, {
+        desc: "Cours ULB synchronisés",
+        gardened: false,
+      }),
+      mockVault("perso", "~/Obsidian/PersonalVault", "private", "review", { "00-Inbox": {}, "01-Cours": { color: "#38bdf8" }, "03-Ressources": {}, "04-Administratif": { color: "#f87171", sensitivity: "secret" } }, {
+        llm_policy: "local_only",
+      }),
+      mockVault("dev", "~/Obsidian/AgentMemory", "private", "auto", { "01-Projets": { color: "#1f56f9", default_type: "projet" }, "02-Architecture": {}, "03-Debug-Runbooks": { default_type: "runbook" } }, {
+        note_types: { runbook: { required: ["title", "symptome", "cause", "fix"] } },
+      }),
     ],
-    watchers: [{ id: "inbox", path: "~/Inbox-Obsidian", vault: "main", pipeline: "ingest-default", include: ["*"], exclude: [".*"], paused: false }],
+    capture: { enabled: true, vault: "dev", prefs_vault: "perso" },
+    watchers: [{ id: "ulb", path: "~/Documents/ULB - Sciences Informatiques", vault: "etude", pipeline: "ingest-default", include: ["*"], exclude: [".*"], paused: false }],
     providers: [
       { id: "ollama", kind: "local", flavor: "ollama", base_url: "http://127.0.0.1:11434", model_fast: "qwen2.5:7b", timeout_s: 120 },
       { id: "anthropic", kind: "api", flavor: "anthropic", model_fast: "modèle-rapide", model_smart: "modèle-fort", budget: { monthly_cost: 5, mode: "hard" }, timeout_s: 120 },
     ],
     llm: { policy: "local_first", routing: { classify: "ollama", distill: "anthropic" }, local_fallback: true, monthly_budget: 5 },
-    routing: { rules: [{ pattern: "facture", on: "name", action: "route", vault: "main", folder: "21-Administratif" }] },
+    routing: { rules: [{ pattern: "facture", on: "name", action: "route", vault: "perso", folder: "04-Administratif" }] },
     redact: { extra_patterns: [], entropy: true },
     app: { ascii_background: true, updates: false, language: "fr", default_pipeline: "ingest-default", preview_prompts: true, thermal_mode: "balanced" },
   };
@@ -85,7 +87,7 @@ export function mockBackend(): Backend {
       { id: "ollama", kind: "local", model: "qwen2.5:7b", paused: false, enabled: !disabled.has("ollama"), priority: 100, has_key: true, tokens_today: 12400, cost_today: 0, tokens_month: 230000, cost_month: 0, calls_today: 9 },
       { id: "anthropic", kind: "api", model: "modèle-fort", paused: false, enabled: !disabled.has("anthropic"), priority: 100, has_key: true, tokens_today: 4100, cost_today: 0.03, tokens_month: 61000, cost_month: 0.41, calls_today: 2 },
     ],
-    vaults: [["main", "~/Obsidian/Main", true]],
+    vaults: profile.vaults.map((v) => [v.id, v.path, true] as [string, string, boolean]),
     allowed_hosts: [["anthropic", "https://api.anthropic.com:443"], ["ollama", "http://127.0.0.1:11434"]],
     profile_errors: [],
   });
@@ -200,6 +202,45 @@ export function mockBackend(): Backend {
     saveProfileJson: async (p) => {
       profile = p;
     },
+    detectVaults: async (path): Promise<VaultDetection> => {
+      const known = (path: string, name: string): VaultCandidate => {
+        const already = profile.vaults.find((v) => v.path === path)?.id ?? null;
+        return { path, name, suggested_id: already ?? name.toLowerCase().replace(/vault$/, ""), folders: ["00-Inbox", "01-Notes"], already };
+      };
+      const p = path.trim().replace(/\/$/, "");
+      if (p === "~/Obsidian") return { kind: "parent", vaults: ["AgentMemory", "PersonalVault", "ULBVault"].map((n) => known(`~/Obsidian/${n}`, n)) };
+      if (p.startsWith("~/Obsidian/")) return { kind: "vault", vault: known(p, p.split("/").pop() ?? p) };
+      return { kind: "none", reason: "aucun dossier `.obsidian/` ici ni un niveau plus bas" };
+    },
+    vaultsHealth: async () => profile.vaults.map((v) => ({ id: v.id, exists: true, obsidian: true, refs: refsOf(profile, v.id) })),
+    addVaults: async (list) => {
+      for (const n of list) {
+        if (profile.vaults.some((v) => v.id === n.id || v.path === n.path)) throw new Error(`« ${n.id} » est déjà enregistré`);
+      }
+      const added = list.map((n) => mockVault(n.id, n.path, "private", "review", Object.fromEntries(n.folders.map((f) => [f, {}]))));
+      profile = { ...profile, vaults: [...profile.vaults, ...added] };
+      return profile;
+    },
+    renameVault: async (old, next) => {
+      if (profile.vaults.some((v) => v.id === next)) throw new Error(`l'identifiant « ${next} » est déjà pris`);
+      const sw = (x: string | null | undefined) => (x === old ? next : x);
+      profile = {
+        ...profile,
+        default_vault: sw(profile.default_vault),
+        vaults: profile.vaults.map((v) => (v.id === old ? { ...v, id: next } : v)),
+        watchers: profile.watchers.map((w) => ({ ...w, vault: sw(w.vault) ?? w.vault })),
+        routing: { rules: profile.routing.rules.map((r) => ({ ...r, vault: sw(r.vault) ?? undefined })) },
+        capture: profile.capture && { ...profile.capture, vault: sw(profile.capture.vault), prefs_vault: sw(profile.capture.prefs_vault) },
+      };
+      return profile;
+    },
+    removeVault: async (id) => {
+      const r = refsOf(profile, id);
+      const blocking = [...r.watchers.map((w) => `dossier suivi « ${w} »`), ...r.rules.map((x) => `règle « ${x} »`), ...(r.agent_memory ? ["mémoire des agents"] : []), ...(r.preferences ? ["préférences"] : [])];
+      if (blocking.length) throw new Error(`« ${id} » est encore utilisé par : ${blocking.join(", ")}`);
+      profile = { ...profile, vaults: profile.vaults.filter((v) => v.id !== id), default_vault: profile.default_vault === id ? null : profile.default_vault };
+      return profile;
+    },
     setSecret: async () => {},
     deleteSecret: async () => {},
     testProvider: async (id) => ({ provider: id, model: "m", input_tokens: 12, output_tokens: 3, cached_tokens: 0, cost_estimate: 0, measured: true, job_id: null, at: now(), latency_ms: 240 }),
@@ -210,7 +251,7 @@ export function mockBackend(): Backend {
     lint: async () => ({ notes: 128, missing_fields: [["01-Cours/X", ["tags"]]], broken_links: [], orphans: ["00-Inbox/brouillon"], outside_allowed: [] }),
     garden: async () => 4,
     routeTest: async (name): Promise<RouteDecision> =>
-      /facture/i.test(name) ? { decision: "route", vault: "main", folder: "21-Administratif", note_type: null, rule: "facture" } : { decision: "needs_llm", vault: "main" },
+      /facture/i.test(name) ? { decision: "route", vault: "perso", folder: "04-Administratif", note_type: null, rule: "facture" } : { decision: "needs_llm", vault: "etude" },
     questionnaire: async () => questions,
     finishOnboarding: async () => null,
     onEvent: async (cb) => {
@@ -219,6 +260,17 @@ export function mockBackend(): Backend {
     },
   };
   return b;
+}
+
+function mockVault(
+  id: string,
+  path: string,
+  sensitivity: VaultCfg["sensitivity"],
+  policy: VaultCfg["policy"],
+  folders: VaultCfg["folders"],
+  extra: Partial<VaultCfg> = {},
+): VaultCfg {
+  return { id, path, archive_dir: "99-Archives", inbox_dir: "00-Inbox", sensitivity, policy, auto_threshold: 0.8, git_snapshot: false, gardened: true, folders, ...extra };
 }
 
 const MOCK_HISTORY: HistoryEntry[] = [

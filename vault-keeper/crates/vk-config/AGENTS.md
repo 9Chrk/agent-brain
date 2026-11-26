@@ -19,3 +19,10 @@
 **Routage par contenu (D2)** : `llm_route.rs` — `[llm.classifier]`, `[[llm.routes]]` (`LlmRoute`, `RouteWhen`, `OneOrMany`, `RouteReview`), `write_action` sur watchers/règles ; validé par `validate_llm_routes`.
 
 `WatcherCfg.mirror` : branché dans `vk-engine` (routage miroir, voir son `AGENTS.md`) ; exclusif avec `folder`.
+
+**Multi-coffres** (`vaults.rs`) : l'app gère N coffres indépendants, un coffre = une config.
+- `Profile.default_vault` (optionnel) : reçoit le dépôt « Automatique » sans règle, le texte, la CLI ; absent ⇒ premier coffre (`default_vault_id()`).
+- Surcharges par coffre : `VaultCfg.llm_policy`, `llm_routing`, `note_types` ; `Profile::for_vault(id)` donne le profil effectif (utilisé par `vk-engine::profile_for(job)` et le lint).
+- `detect_vaults(profile, dir)` : lecture seule, un niveau — `vault` / `parent { vaults }` / `none` ; repère les coffres déjà enregistrés.
+- `add_vault`, `rename_vault` (cascade : dossiers suivis, règles, capture, défaut), `remove_vault` (refusé tant qu'une source y mène) : **profil seul**, jamais de fichier de coffre touché. `Engine::rename_vault` renomme aussi la base (`Queue::rename_vault`).
+- `normalize_vault_path` : `~/…` sous le dossier personnel, répare la saisie `~/Users/moi/…`.

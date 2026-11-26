@@ -21,8 +21,8 @@ use vk_types::{ProviderKind, ReviewPolicy, Sensitivity, VkError, VkResult};
 pub mod capture;
 pub mod kb_import;
 pub mod vaults;
-pub use vaults::{VaultCandidate, VaultDetection, VaultHealth, VaultRefs};
 pub use capture::CaptureCfg;
+pub use vaults::{VaultCandidate, VaultDetection, VaultHealth, VaultRefs};
 
 pub const PROFILE_VERSION: u32 = 2;
 
