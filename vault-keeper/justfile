@@ -5,8 +5,8 @@ ui := "app/ui"
 
 # Vérifie toolchain + dépendances système, installe les dépendances UI.
 setup:
+    ./scripts/check-toolchain.sh
     rustup show active-toolchain
-    node --version
     npm --prefix {{ui}} ci
     @echo "Linux : sudo apt install libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev (voir INSTALL.md)"
 
@@ -34,7 +34,7 @@ lint:
 audit:
     cargo deny check
     cargo audit
-    npm --prefix {{ui}} audit --omit=dev
+    npm --prefix {{ui}} audit --audit-level=low
 
 # Régénère les types TypeScript depuis Rust (ts-rs). Ne jamais éditer app/ui/src/ipc/generated à la main.
 gen-bindings:

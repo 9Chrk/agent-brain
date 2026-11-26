@@ -13,3 +13,5 @@ TÂCHE :
 - Propose au plus 5 liens vers des notes EXISTANTES de cette liste (chemins exacts) : {{catalog}}
 - confidence : 0 à 1, ta certitude sur le dossier ET la qualité de la note.
 - rationale : une phrase expliquant le choix du dossier.
+- Format des champs : `tags` = au plus 8 mots-clés en minuscules, sans `#`, sans espaces (mots reliés par `-`, ex. `machine-learning`) ;
+  `note_type` = un seul mot court en minuscules (ex. `fiche`, `note`, `recap`).

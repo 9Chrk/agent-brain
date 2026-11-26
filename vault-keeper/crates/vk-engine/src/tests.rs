@@ -619,3 +619,24 @@ fn cancel_aborts_in_flight_call_and_state_is_not_overwritten() {
     t.join().unwrap().unwrap();
     assert_eq!(job(&env, &j.id).state, JobState::Cancelled);
 }
+
+#[test]
+fn llm_output_with_sloppy_tags_and_type_is_normalized_not_failed() {
+    let env = env("review", "");
+    let mut reply = distill_reply("01-Cours");
+    reply["tags"] = serde_json::json!(["#cours", "machine learning"]);
+    reply["note_type"] = serde_json::json!("???");
+    let cloud = Mock::new("cloud", ProviderKind::Api, reply);
+    env.e.set_provider_override("cloud", cloud.clone());
+    let j = drop_file(&env, "notes-ml.md", "# ML\nApprentissage supervisé.");
+    env.e.run_until_idle(10).unwrap();
+    let j = job(&env, &j.id);
+    assert_eq!(j.state, JobState::NeedsReview, "{:?}", j.last_error);
+    assert_eq!(cloud.calls(), 1, "pas de nouvel essai nécessaire");
+    let j = env.e.approve(&j.id, None).unwrap();
+    assert_eq!(j.state, JobState::Applied, "{:?}", j.last_error);
+    let note = std::fs::read_to_string(env.vault.join("01-Cours/Sous-groupes.md")).unwrap();
+    assert!(note.contains("type: fiche"), "{note}");
+    assert!(note.contains("cours") && note.contains("machine-learning"), "{note}");
+    assert!(!note.contains("#cours") && !note.contains("machine learning"), "{note}");
+}
