@@ -67,10 +67,23 @@ fn json<T: Serialize>(v: &T) -> Vec<u8> {
 
 impl Engine {
     /// Fait avancer un job aussi loin que possible.
-    pub(crate) fn process(&self, mut job: Job) {
+    pub(crate) fn process(&self, job: Job) {
+        let id = job.id.clone();
+        self.active.lock().unwrap_or_else(|x| x.into_inner()).insert(id.clone(), crate::ActiveJob::default());
+        self.process_inner(job);
+        let ended = self.active.lock().unwrap_or_else(|x| x.into_inner()).remove(&id);
+        // Purgé pendant l'exécution : balayage final d'un éventuel artefact écrit entre-temps.
+        if ended.map(|a| a.purged).unwrap_or(false) {
+            let _ = self.queue.delete_artifacts(&id);
+        }
+    }
+
+    fn process_inner(&self, mut job: Job) {
         job.state = JobState::Running;
-        job = match self.queue.update(&job) {
-            Ok(j) => j,
+        job = match self.queue.update_unless_cancelled(&job) {
+            Ok(Some(j)) => j,
+            // Annulé / purgé avant de démarrer : rien à faire.
+            Ok(None) => return,
             Err(e) => {
                 self.hub.log("error", e.to_string());
                 return;
@@ -123,11 +136,16 @@ impl Engine {
         match job.stage.next() {
             Some(s) => {
                 job.stage = s;
-                if let Ok(j) = self.queue.update(job) {
-                    *job = j;
-                    self.emit_job(job);
+                match self.queue.update_unless_cancelled(job) {
+                    Ok(Some(j)) => {
+                        *job = j;
+                        self.emit_job(job);
+                        true
+                    }
+                    // Annulé / purgé : on s'arrête là.
+                    Ok(None) => false,
+                    Err(_) => true,
                 }
-                true
             }
             None => {
                 self.finish(job, JobState::Applied, None);
@@ -139,10 +157,15 @@ impl Engine {
     fn finish(&self, job: &mut Job, st: JobState, msg: Option<String>) {
         job.state = st;
         job.last_error = msg.map(|m| self.redactor().scrub(&m));
-        if let Ok(j) = self.queue.update(job) {
-            *job = j;
+        // Un job annulé / purgé en cours de route garde son état.
+        match self.queue.update_unless_cancelled(job) {
+            Ok(Some(j)) => {
+                *job = j;
+                self.emit_job(job);
+            }
+            Ok(None) => {}
+            Err(e) => self.hub.log("error", e.to_string()),
         }
-        self.emit_job(job);
     }
 
     fn doc(&self, job: &Job) -> VkResult<Doc> {
@@ -226,7 +249,7 @@ impl Engine {
                             &tool,
                             Path::new(&path),
                             &self.profile().app.language,
-                            &self.cancel_token_for("local-tools"),
+                            &self.cancel_token_for_job(&id, "local-tools"),
                         ) {
                             Ok(t) => t,
                             // Outil optionnel absent : job ignoré proprement (pas de réessai en boucle).
@@ -259,6 +282,8 @@ impl Engine {
                 let vault = self.open_vault(job.vault.as_deref().unwrap_or_default())?;
                 let raw = self.queue.get_artifact(&id, "raw")?.unwrap_or_default();
                 let (y, m) = year_month();
+                // Pas d'écriture si le job est annulé / purgé (verrou partagé avec `purge`).
+                let _gate = self.write_gate(&id)?;
                 let rel = vault.archive_raw(&raw, &job.source.name, (&y, &m))?;
                 self.queue.put_json(&id, "archive", &rel)?;
                 Ok(Flow::Next)
@@ -381,6 +406,7 @@ impl Engine {
                 }
             }
             Stage::Apply => {
+                let _gate = self.write_gate(&id)?;
                 let mut plan: WritePlan = self.queue.get_json(&id, "plan")?.ok_or_else(|| VkError::Other("plan manquant".into()))?;
                 let vault = self.open_vault(&plan.vault)?;
                 if self.profile().vault(&plan.vault).map(|v| v.git_snapshot).unwrap_or(false) {
@@ -407,6 +433,7 @@ impl Engine {
                 Ok(Flow::Next)
             }
             Stage::Garden => {
+                let _gate = self.write_gate(&id)?;
                 let written: Vec<String> = self.queue.get_json(&id, "applied")?.unwrap_or_default();
                 if let (Some(v), false) = (job.vault.as_deref(), written.is_empty()) {
                     let only: Vec<String> = written.iter().map(|w| w.trim_end_matches(".md").to_string()).collect();
@@ -479,6 +506,15 @@ impl Engine {
         }
         self.queue.put_artifact(&id, "prompt", format!("[système]\n{}\n\n[document]\n{}", req.system, req.prompt).as_bytes())?;
         let schema = DistillOutput::json_schema(&folders);
+        // Type de note de repli : celui du dossier choisi (profil), sinon celui de la
+        // règle de routage (dossier imposé), sinon « note » (cf. étape Plan).
+        let route_type = match &d {
+            RouteDecision::Route { note_type, .. } => note_type.clone(),
+            _ => None,
+        };
+        let default_type_for = |folder: &str| -> String {
+            vcfg.folders.get(folder).and_then(|f| f.default_type.clone()).or_else(|| route_type.clone()).unwrap_or_else(|| "note".into())
+        };
         let mut usages = vec![];
         let mut last_err = None;
         for attempt in 0..2 {
@@ -488,14 +524,15 @@ impl Engine {
                     "\n\nATTENTION : ta réponse précédente était invalide. Respecte strictement le schéma et la liste de dossiers.",
                 );
             }
-            let (v, u) = provider.call_json(&r, &schema, &self.cancel_token_for(&provider_id))?;
+            let (v, u) = provider.call_json(&r, &schema, &self.cancel_token_for_job(&id, &provider_id))?;
             self.queue.record_usage(&u)?;
             self.hub.emit(Event::UsageRecorded { usage: u.clone() });
             usages.push(u);
-            match serde_json::from_value::<DistillOutput>(v)
-                .map_err(|e| VkError::InvalidOutput(e.to_string()))
-                .and_then(|o| o.validate(&folders).map(|_| o))
-            {
+            match serde_json::from_value::<DistillOutput>(v).map_err(|e| VkError::InvalidOutput(e.to_string())).and_then(|mut o| {
+                // Normalise tags / type AVANT la validation stricte (barrière de sécurité).
+                o.normalize(&default_type_for(&o.folder));
+                o.validate(&folders).map(|_| o)
+            }) {
                 Ok(mut out) => {
                     out.body = self.redactor().scrub(&out.body);
                     out.title = self.redactor().scrub(&out.title);

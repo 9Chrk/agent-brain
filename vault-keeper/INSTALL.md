@@ -17,7 +17,7 @@ Prérequis :
 
 ```bash
 git clone https://github.com/9Chrk/agent-brain && cd agent-brain/vault-keeper
-just setup     # vérifie la toolchain, installe les dépendances UI
+just setup     # vérifie cargo/rustup/node/npm (+ Xcode CLT sur macOS), installe les dépendances UI
 just dev       # app en mode dev
 just test      # Rust + UI + tests de sécurité + test « zéro réseau »
 just build     # installeur pour l'OS courant (target/release/bundle/)

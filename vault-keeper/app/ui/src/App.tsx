@@ -7,6 +7,7 @@ import { Watchers } from "./features/watch/Watchers";
 import { Llm } from "./features/llm/Llm";
 import { Queue } from "./features/queue/Queue";
 import { Review } from "./features/review/Review";
+import { History } from "./features/history/History";
 import { Vaults } from "./features/vaults/Vaults";
 import { Rules } from "./features/rules/Rules";
 import { Audit } from "./features/audit/Audit";
@@ -17,6 +18,7 @@ import { Palette } from "./components/Palette";
 export const SCREENS = [
   { id: "home", label: "Accueil", key: "1", C: Dashboard },
   { id: "review", label: "Revue", key: "2", C: Review },
+  { id: "history", label: "Historique", key: "h", C: History },
   { id: "queue", label: "File", key: "3", C: Queue },
   { id: "llm", label: "LLM", key: "4", C: Llm },
   { id: "watch", label: "Dossiers suivis", key: "5", C: Watchers },
