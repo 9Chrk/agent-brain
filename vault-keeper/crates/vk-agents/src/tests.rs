@@ -158,3 +158,79 @@ fn adapters_parse_formats() {
     let bad = RunOutput { status: Some(1), stdout: String::new(), stderr: "boom".into(), elapsed: Duration::ZERO };
     assert!(adapters::Generic.parse(&bad).is_err());
 }
+
+/// `git` de test (hors bac à sable : préparation des dépôts uniquement).
+#[cfg(unix)]
+fn sh_git(dir: &Path, args: &[&str]) -> String {
+    let o = std::process::Command::new("git")
+        .args(["-c", "user.name=t", "-c", "user.email=t@t", "-c", "init.defaultBranch=main"])
+        .args(args)
+        .current_dir(dir)
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "git {args:?} : {}", String::from_utf8_lossy(&o.stderr));
+    String::from_utf8_lossy(&o.stdout).into_owned()
+}
+
+#[cfg(unix)]
+#[test]
+fn git_backup_commits_only_changes_and_never_inits() {
+    if which("git").is_none() {
+        return;
+    }
+    let plain = tempfile::tempdir().unwrap();
+    std::fs::write(plain.path().join("a.md"), "x").unwrap();
+    let r = git::backup(plain.path(), "Auto-backup").unwrap();
+    assert!(r.skipped_no_repo && !r.committed);
+    assert!(!plain.path().join(".git").exists(), "jamais de git init");
+
+    let d = tempfile::tempdir().unwrap();
+    sh_git(d.path(), &["init", "-q"]);
+    std::fs::write(d.path().join("a.md"), "x").unwrap();
+    std::fs::write(d.path().join("b.md"), "y").unwrap();
+    let r = git::backup(d.path(), "Auto-backup h 2026").unwrap();
+    assert!(r.committed && r.files == 2, "{r:?}");
+    assert!(sh_git(d.path(), &["log", "-1", "--format=%s"]).contains("(2 fichiers)"));
+    let r = git::backup(d.path(), "Auto-backup").unwrap();
+    assert!(!r.committed && r.files == 0, "rien à sauvegarder");
+}
+
+#[cfg(unix)]
+#[test]
+fn git_sync_remote_pushes_to_local_origin_without_force() {
+    if which("git").is_none() {
+        return;
+    }
+    let bare = tempfile::tempdir().unwrap();
+    sh_git(bare.path(), &["init", "-q", "--bare"]);
+    let d = tempfile::tempdir().unwrap();
+    sh_git(d.path(), &["init", "-q"]);
+    // Sans origin : rien.
+    std::fs::write(d.path().join("a.md"), "x").unwrap();
+    git::backup(d.path(), "b1").unwrap();
+    assert!(git::sync_remote(d.path()).unwrap().skipped_no_origin);
+    // Origin = dépôt nu local (chemin de fichier : aucun réseau réel).
+    sh_git(d.path(), &["remote", "add", "origin", bare.path().to_str().unwrap()]);
+    let s = git::sync_remote(d.path()).unwrap();
+    assert!(s.pushed && !s.skipped_no_origin, "{s:?}");
+    std::fs::write(d.path().join("b.md"), "y").unwrap();
+    git::backup(d.path(), "b2").unwrap();
+    let s = git::sync_remote(d.path()).unwrap();
+    assert!(s.pushed && s.pulled, "{s:?}");
+    let log = sh_git(bare.path(), &["log", "--format=%s", &s.branch]);
+    assert!(log.contains("b2 (1 fichiers)"), "{log}");
+}
+
+#[cfg(unix)]
+#[test]
+fn git_local_helpers_still_refuse_network_subcommands() {
+    if which("git").is_none() {
+        return;
+    }
+    let d = tempfile::tempdir().unwrap();
+    // `snapshot` passe par le helper local : un message ne peut pas devenir une sous-commande,
+    // et le helper refuse push/fetch/pull/clone/remote/submodule.
+    assert!(git::snapshot(d.path(), "push").is_ok());
+    assert!(matches!(git::local_for_tests(d.path(), &["push", "origin"]), Err(vk_types::VkError::Egress(_))));
+    assert!(matches!(git::local_for_tests(d.path(), &["fetch"]), Err(vk_types::VkError::Egress(_))));
+}

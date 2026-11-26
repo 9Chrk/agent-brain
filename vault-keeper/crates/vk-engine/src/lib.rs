@@ -5,6 +5,7 @@
 //! `vk-llm` (réseau), `vk-agents` (sous-process), `vk-vault` (coffres) et
 //! `vk-queue` (base interne).
 
+pub mod backup;
 pub mod budget;
 pub mod pipeline;
 pub mod prompts;

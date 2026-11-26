@@ -9,4 +9,6 @@
 - Refus de sécurité (jail, sensibilité, egress) : jamais retentés automatiquement.
 - Pipelines : `detect, convert, archive, redact, plan, review, apply` obligatoires.
 
+**Sauvegarde** : `Engine::backup(vault, push)` (`backup.rs`) : coffres `git_backup`, push seulement si `git_push`, tracé dans l'audit réseau.
+
 **Tests** : `cargo test -p vk-engine` — bout en bout avec LLM simulé : revue/annulation, règles, injection de prompt, secrets, sensibilité, pause, budget, reprise après crash, export de conversations, plugins, daemon.

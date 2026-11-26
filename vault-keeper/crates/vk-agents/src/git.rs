@@ -15,8 +15,7 @@ use std::time::Duration;
 use vk_types::provider::CancelToken;
 use vk_types::{VkError, VkResult};
 
-const IDENT: [&str; 6] =
-    ["-c", "user.name=Vault Keeper", "-c", "user.email=vault-keeper@localhost", "-c", "commit.gpgsign=false"];
+const IDENT: [&str; 6] = ["-c", "user.name=Vault Keeper", "-c", "user.email=vault-keeper@localhost", "-c", "commit.gpgsign=false"];
 
 fn git(root: &Path, args: &[&str]) -> VkResult<RunOutput> {
     let bin = which("git").ok_or_else(|| VkError::Other("git introuvable".into()))?;
@@ -164,4 +163,10 @@ pub fn sync_remote(root: &Path) -> VkResult<SyncReport> {
         return Err(VkError::Other(format!("git push : {}", pushed.stderr.chars().take(200).collect::<String>())));
     }
     Ok(SyncReport { branch, pulled: did_pull, pushed: true, skipped_no_origin: false })
+}
+
+/// Accès de test au helper local (vérifie le refus des sous-commandes réseau).
+#[cfg(test)]
+pub(crate) fn local_for_tests(root: &Path, args: &[&str]) -> VkResult<RunOutput> {
+    git(root, args)
 }

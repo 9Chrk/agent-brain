@@ -8,4 +8,6 @@
 
 **Étendre** : `docs/extending/add-agent-adapter.md`.
 
+**Sauvegarde** : `git::backup` (commit local, jamais d'`init`) et `git::sync_remote` (pull --rebase + push vers `origin`) : seule exception réseau, opt-in par coffre (`git_push`), voir ADR 0007.
+
 **Tests** : `cargo test -p vk-agents` (faux agents shell : env, cwd, kill d'arbre, annulation, parsing).

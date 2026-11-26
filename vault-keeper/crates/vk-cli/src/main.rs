@@ -99,6 +99,14 @@ enum Cmd {
     Lint { vault: Option<String> },
     /// Jardinage : liens automatiques + couleurs du graphe.
     Garden { vault: Option<String> },
+    /// Sauvegarde git des coffres `git_backup = true` (push vers origin si `git_push = true`).
+    Backup {
+        #[arg(long)]
+        vault: Option<String>,
+        /// Commit local seulement, même pour les coffres `git_push = true`.
+        #[arg(long)]
+        no_push: bool,
+    },
     /// Journal des sorties réseau.
     Audit {
         #[arg(long, default_value_t = 50)]
@@ -471,6 +479,31 @@ fn main() -> Result<()> {
         Cmd::Garden { vault } => {
             let v = vault_or_default(&e, vault)?;
             println!("{} fichier(s) mis à jour (annulable : vk undo --hours 1)", e.garden(&v)?);
+        }
+        Cmd::Backup { vault, no_push } => {
+            let r = e.backup(vault.as_deref(), !no_push)?;
+            out(json, &r, || {
+                if r.is_empty() {
+                    println!("aucun coffre avec git_backup = true");
+                }
+                for b in &r {
+                    let state = if let Some(err) = &b.error {
+                        format!("✗ {err}")
+                    } else if b.skipped_no_repo {
+                        "ignoré (pas de dépôt git)".into()
+                    } else if b.committed {
+                        format!("{} fichier(s) commité(s)", b.files)
+                    } else {
+                        "rien à sauvegarder".into()
+                    };
+                    let push = match b.pushed {
+                        Some(true) => " · poussé",
+                        Some(false) => " · pas de remote origin",
+                        None => "",
+                    };
+                    println!("{:<16} {state}{push}", b.vault);
+                }
+            });
         }
         Cmd::Audit { limit } => {
             let r = e.queue.list_egress(limit)?;
