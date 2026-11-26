@@ -1,9 +1,9 @@
 import type { ReactNode } from "react";
 import { STATE_LABEL, type Job } from "../ipc/api";
 
-export function Panel({ title, actions, children }: { title: string; actions?: ReactNode; children: ReactNode }) {
+export function Panel({ title, actions, tour, children }: { title: string; actions?: ReactNode; tour?: string; children: ReactNode }) {
   return (
-    <section className="panel">
+    <section className="panel" data-tour={tour}>
       <header className="panel-head">
         <h2>{title}</h2>
         {actions && <div className="row">{actions}</div>}
