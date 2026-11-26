@@ -41,7 +41,7 @@ fn git(root: &Path, args: &[&str]) -> VkResult<RunOutput> {
 fn git_net(root: &Path, args: &[&str]) -> VkResult<RunOutput> {
     let bin = which("git").ok_or_else(|| VkError::Other("git introuvable".into()))?;
     let sub = args.iter().find(|a| !a.starts_with('-') && !a.contains('=')).copied().unwrap_or("");
-    if !matches!(sub, "remote" | "pull" | "push" | "rebase" | "rev-parse") {
+    if !matches!(sub, "remote" | "pull" | "push" | "rebase" | "rev-parse" | "ls-remote") {
         return Err(VkError::Egress(format!("sous-commande git « {sub} » non autorisée")));
     }
     if args.iter().any(|a| *a == "-f" || a.starts_with("--force") || a.starts_with('+')) {
@@ -56,7 +56,13 @@ fn git_net(root: &Path, args: &[&str]) -> VkResult<RunOutput> {
             timeout: Duration::from_secs(180),
             cwd: Some(root),
         },
-        &[("GIT_TERMINAL_PROMPT", "0"), ("GIT_SSH_COMMAND", "ssh -o BatchMode=yes")],
+        &[
+            ("GIT_TERMINAL_PROMPT", "0"),
+            ("GIT_SSH_COMMAND", "ssh -o BatchMode=yes"),
+            // Messages d'erreur git non localisés (la détection « branche absente » en dépend).
+            ("LC_ALL", "C"),
+            ("LANGUAGE", "C"),
+        ],
         &CancelToken::new(),
     )
 }
@@ -142,20 +148,25 @@ pub fn sync_remote(root: &Path) -> VkResult<SyncReport> {
     if br.status != Some(0) || branch.is_empty() || branch == "HEAD" {
         return Err(VkError::Other("git : pas de branche courante (HEAD détachée ?) — synchronisation annulée".into()));
     }
-    let mut pull: Vec<&str> = IDENT.to_vec();
-    pull.extend(["pull", "-q", "--rebase", "--autostash", "origin", &branch]);
-    let pulled = git_net(root, &pull)?;
-    let mut did_pull = true;
-    if pulled.status != Some(0) {
-        // Branche encore absente côté origin (premier push) : rien à rapatrier.
-        if pulled.stderr.contains("couldn't find remote ref") {
-            did_pull = false;
-        } else {
-            let _ = git_net(root, &["rebase", "--abort"]);
-            return Err(VkError::Other(format!(
-                "git pull --rebase (conflit ?) — push annulé : {}",
-                pulled.stderr.chars().take(200).collect::<String>()
-            )));
+    // Branche encore absente côté origin (premier push) : rien à rapatrier. Détection par
+    // `ls-remote --exit-code` (code 2 = aucune référence), indépendante de la langue de git.
+    let probe = git_net(root, &["ls-remote", "--exit-code", "--heads", "origin", &branch])?;
+    let mut did_pull = probe.status != Some(2);
+    if did_pull {
+        let mut pull: Vec<&str> = IDENT.to_vec();
+        pull.extend(["pull", "-q", "--rebase", "--autostash", "origin", &branch]);
+        let pulled = git_net(root, &pull)?;
+        if pulled.status != Some(0) {
+            // Repli : même détection sur le message (locale forcée à C).
+            if pulled.stderr.contains("couldn't find remote ref") {
+                did_pull = false;
+            } else {
+                let _ = git_net(root, &["rebase", "--abort"]);
+                return Err(VkError::Other(format!(
+                    "git pull --rebase (conflit ?) — push annulé : {}",
+                    pulled.stderr.chars().take(200).collect::<String>()
+                )));
+            }
         }
     }
     let pushed = git_net(root, &["push", "-q", "origin", &branch])?;
