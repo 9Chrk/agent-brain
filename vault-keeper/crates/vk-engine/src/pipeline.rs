@@ -30,12 +30,15 @@ pub struct PipelineCfg {
 }
 
 /// Contrat de sortie d'un pipeline. `Capture` : pas de routage, plans construits par `vk-plan::capture`.
+/// `Cours` : routage miroir puis plan `vk-plan::courses` (sans LLM).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PipelineOutput {
     #[default]
     Note,
     Capture,
+    /// Synchro de cours : fiche support + MOC construits sans LLM (`vk-plan::courses`).
+    Cours,
 }
 
 fn d_prompt() -> String {
@@ -364,10 +367,13 @@ impl Engine {
                     && (route_plan.is_some() || vk_llm::select(&profile, LlmTask::Distill, sens, &Default::default()).is_ok());
                 let router = Router::new(&profile)?;
                 let name = format!("{} {}", job.source.name, title);
-                let d = router.decide(
-                    &profile,
-                    &RouteInput { file_name: &name, text_head: &text, vault: &vault, forced_folder: forced.as_deref(), llm_allowed },
-                );
+                // Watcher `mirror` : le dossier du fichier source fait foi (ni règle ni LLM).
+                let d = self.mirror_decision(job, &vault).unwrap_or_else(|| {
+                    router.decide(
+                        &profile,
+                        &RouteInput { file_name: &name, text_head: &text, vault: &vault, forced_folder: forced.as_deref(), llm_allowed },
+                    )
+                });
                 // Une règle peut envoyer vers un autre coffre.
                 if let RouteDecision::Route { vault: v, .. }
                 | RouteDecision::Inbox { vault: v, .. }
@@ -400,6 +406,7 @@ impl Engine {
             Stage::Distill if pipe.output == PipelineOutput::Capture => self.stage_distill_capture(job, pipe),
             Stage::Distill => self.stage_distill(job, pipe),
             Stage::Plan if pipe.output == PipelineOutput::Capture => self.stage_plan_capture(job),
+            Stage::Plan if pipe.output == PipelineOutput::Cours && self.cours_folder(&id).is_some() => self.stage_plan_cours(job),
             Stage::Plan => {
                 let d: RouteDecision =
                     self.queue.get_json(&id, "route")?.ok_or_else(|| VkError::Other("décision de routage manquante".into()))?;

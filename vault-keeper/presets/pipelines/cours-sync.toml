@@ -1,0 +1,6 @@
+# Synchro de cours (watcher `mirror = true`) : fiche support + MOC, sans LLM.
+# Le dossier de la note est celui du fichier source ; chemins et liens sont construits par le code
+# (`vk-plan::courses`). Écriture en ajout seulement : une source modifiée ajoute une section datée.
+name = "cours-sync"
+stages = ["detect", "convert", "archive", "redact", "route", "plan", "review", "apply", "garden"]
+output = "cours"

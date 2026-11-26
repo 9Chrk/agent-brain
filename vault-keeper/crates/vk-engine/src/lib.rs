@@ -10,6 +10,7 @@ pub mod backup;
 pub mod budget;
 pub mod capture;
 pub mod classify;
+pub mod courses;
 pub mod history;
 pub mod pipeline;
 pub mod prompts;
@@ -29,6 +30,7 @@ use vk_types::provider::{CancelToken, Provider};
 use vk_types::*;
 use vk_vault::Vault;
 
+pub use courses::SyncReport;
 pub use pipeline::{PipelineCfg, PipelineOutput};
 
 /// Diffuseur d'événements (UI, CLI `--follow`).

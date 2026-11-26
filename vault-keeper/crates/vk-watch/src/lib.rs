@@ -53,6 +53,29 @@ pub fn accepts(cfg: &WatcherCfg, root: &Path, path: &Path) -> bool {
     cfg.matches(&relp.to_string_lossy().replace('\\', "/"))
 }
 
+/// Dossier du fichier relatif à la racine du watcher, séparateur `/` (mode `mirror`) :
+/// `<racine>/BA1/INFO/F101 Prog/cours.pdf` → `BA1/INFO/F101 Prog`. `None` si le fichier est
+/// hors de la racine ; chaîne vide s'il est à la racine. Tolère racine / chemin non canoniques.
+pub fn mirror_dir(cfg: &WatcherCfg, path: &Path) -> Option<String> {
+    let root = cfg.root();
+    let rel = match path.strip_prefix(&root) {
+        Ok(r) => r.to_path_buf(),
+        Err(_) => {
+            let (r, p) = (vk_canon(&root).ok()?, vk_canon(path).ok()?);
+            p.strip_prefix(&r).ok()?.to_path_buf()
+        }
+    };
+    let dir = rel.parent()?;
+    let parts: Vec<String> = dir
+        .components()
+        .map(|c| match c {
+            std::path::Component::Normal(n) => n.to_str().map(String::from),
+            _ => None,
+        })
+        .collect::<Option<_>>()?;
+    Some(parts.join("/"))
+}
+
 /// Fichiers déjà présents (scan initial au démarrage d'un watcher).
 pub fn initial_scan(cfg: &WatcherCfg, max: usize) -> Vec<PathBuf> {
     let root = cfg.root();
@@ -134,6 +157,21 @@ mod tests {
             paused: false,
             mirror: false,
         }
+    }
+
+    #[test]
+    fn mirror_dir_relatif() {
+        let d = tempfile::tempdir().unwrap();
+        let sub = d.path().join("BA1").join("INFO").join("F101 Prog");
+        std::fs::create_dir_all(&sub).unwrap();
+        std::fs::write(sub.join("cours.pdf"), "x").unwrap();
+        std::fs::write(d.path().join("racine.md"), "x").unwrap();
+        let c = cfg(d.path());
+        assert_eq!(mirror_dir(&c, &sub.join("cours.pdf")).as_deref(), Some("BA1/INFO/F101 Prog"));
+        assert_eq!(mirror_dir(&c, &d.path().join("racine.md")).as_deref(), Some(""));
+        let autre = tempfile::tempdir().unwrap();
+        std::fs::write(autre.path().join("x.md"), "x").unwrap();
+        assert_eq!(mirror_dir(&c, &autre.path().join("x.md")), None);
     }
 
     #[test]
