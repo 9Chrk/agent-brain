@@ -5,7 +5,9 @@ use crate::Engine;
 use vk_types::{VkError, VkResult};
 
 pub fn template(e: &Engine, name: &str) -> VkResult<String> {
-    if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+    // Un nom simple (`distill`) ou un sous-dossier unique (`actions/split`).
+    let seg_ok = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+    if name.split('/').count() > 2 || !name.split('/').all(seg_ok) {
         return Err(VkError::Config(format!("nom de prompt invalide : {name}")));
     }
     for dir in [e.paths.user_presets(), e.presets_dir.clone()] {

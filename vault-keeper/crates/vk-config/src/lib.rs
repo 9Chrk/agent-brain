@@ -14,11 +14,13 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+mod llm_route;
+pub use llm_route::{ClassifierCfg, ClassifierMode, LlmRoute, OneOrMany, ReviewMode, RouteReview, RouteWhen};
 use vk_types::{ProviderKind, ReviewPolicy, Sensitivity, VkError, VkResult};
 
 pub mod kb_import;
 
-pub const PROFILE_VERSION: u32 = 1;
+pub const PROFILE_VERSION: u32 = 2;
 
 // ------------------------------------------------------------------ chemins
 
@@ -192,6 +194,9 @@ pub struct WatcherCfg {
     /// Dossier cible forcé (sinon routage).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub folder: Option<String>,
+    /// Action D4 imposée à ce watcher (sinon règle / route / `create`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub write_action: Option<String>,
     #[serde(default = "d_include")]
     pub include: Vec<String>,
     #[serde(default)]
@@ -252,6 +257,16 @@ pub struct ProviderCfg {
     pub budget: Option<BudgetCfg>,
     #[serde(default = "d_timeout")]
     pub timeout_s: u64,
+    /// `false` = ignoré par la sélection et le routage (profil v2).
+    #[serde(default = "d_true")]
+    pub enabled: bool,
+    /// Plus petit = essayé d'abord, à type égal (défaut 100, profil v2).
+    #[serde(default = "d_priority")]
+    pub priority: i32,
+}
+
+fn d_priority() -> i32 {
+    100
 }
 
 fn d_timeout() -> u64 {
@@ -302,6 +317,12 @@ pub struct LlmCfg {
     /// Budget mensuel global (USD) pour l'ensemble des fournisseurs cloud (mode hard).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub monthly_budget: Option<f64>,
+    /// Classeur de documents (D2).
+    #[serde(default)]
+    pub classifier: ClassifierCfg,
+    /// Table de routage par contenu (D2), premier match gagne.
+    #[serde(default)]
+    pub routes: Vec<LlmRoute>,
 }
 
 fn d_true() -> bool {
@@ -310,7 +331,14 @@ fn d_true() -> bool {
 
 impl Default for LlmCfg {
     fn default() -> Self {
-        Self { policy: LlmPolicy::default(), routing: BTreeMap::new(), local_fallback: true, monthly_budget: None }
+        Self {
+            policy: LlmPolicy::default(),
+            routing: BTreeMap::new(),
+            local_fallback: true,
+            monthly_budget: None,
+            classifier: ClassifierCfg::default(),
+            routes: vec![],
+        }
     }
 }
 
@@ -335,6 +363,9 @@ pub struct RoutingRule {
     pub folder: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note_type: Option<String>,
+    /// Action D4 imposée par cette règle.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub write_action: Option<String>,
 }
 
 fn d_on() -> String {
@@ -371,6 +402,9 @@ pub struct AppCfg {
     /// Afficher le prompt exact avant envoi (mode revue).
     #[serde(default = "d_true")]
     pub preview_prompts: bool,
+    /// Profil de régulation thermique (Lot E1, `docs/architecture/thermal.md`).
+    #[serde(default)]
+    pub thermal_mode: vk_types::system::ThermalMode,
 }
 
 fn d_lang() -> String {
@@ -379,7 +413,14 @@ fn d_lang() -> String {
 
 impl Default for AppCfg {
     fn default() -> Self {
-        Self { ascii_background: true, updates: false, language: d_lang(), default_pipeline: d_pipeline(), preview_prompts: true }
+        Self {
+            ascii_background: true,
+            updates: false,
+            language: d_lang(),
+            default_pipeline: d_pipeline(),
+            preview_prompts: true,
+            thermal_mode: Default::default(),
+        }
     }
 }
 
@@ -488,6 +529,12 @@ impl Profile {
             if !valid_id(&p.id) {
                 e.push(format!("id de fournisseur invalide : {}", p.id));
             }
+            // Une valeur `--model` commençant par « - » serait lue comme une option par l'agent CLI.
+            for (champ, m) in [("model_fast", &p.model_fast), ("model_smart", &p.model_smart)] {
+                if m.as_deref().is_some_and(|m| m.trim_start().starts_with('-')) {
+                    e.push(format!("{}: {champ} ne doit pas commencer par « - »", p.id));
+                }
+            }
             match p.kind {
                 ProviderKind::Agent => {
                     if p.command.as_deref().unwrap_or("").is_empty() {
@@ -534,6 +581,7 @@ impl Profile {
                 }
             }
         }
+        self.validate_llm_routes(&mut e);
         for p in &self.redact.extra_patterns {
             if regex::Regex::new(p).is_err() {
                 e.push(format!("redact : regex invalide {p}"));
@@ -573,7 +621,7 @@ fn looks_like_secret(text: &str) -> bool {
 
 /// Migrations de version (v0 → v1 …). Travaille sur la valeur TOML brute.
 pub fn migrate(mut v: toml::Value) -> VkResult<toml::Value> {
-    let ver = v.get("version").and_then(|x| x.as_integer()).unwrap_or(0);
+    let mut ver = v.get("version").and_then(|x| x.as_integer()).unwrap_or(0);
     if ver == 0 {
         // v0 (pré-version) : `[[vault]]` au singulier → `[[vaults]]`.
         if let Some(t) = v.as_table_mut() {
@@ -582,11 +630,21 @@ pub fn migrate(mut v: toml::Value) -> VkResult<toml::Value> {
             }
             t.insert("version".into(), toml::Value::Integer(1));
         }
-    } else if ver > PROFILE_VERSION as i64 {
+        ver = 1;
+    }
+    if ver > PROFILE_VERSION as i64 {
         return Err(VkError::Config(format!("profil version {ver} plus récent que l'app (v{PROFILE_VERSION}) : mettez l'app à jour")));
+    }
+    if ver == 1 {
+        // v1 → v2 : `enabled` / `priority` des fournisseurs ont des défauts serde.
+        if let Some(t) = v.as_table_mut() {
+            t.insert("version".into(), toml::Value::Integer(2));
+        }
     }
     Ok(v)
 }
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_routes;

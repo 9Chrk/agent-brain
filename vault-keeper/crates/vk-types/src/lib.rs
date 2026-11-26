@@ -7,8 +7,13 @@
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
+pub mod actions;
+pub mod classify;
+pub mod detect;
 pub mod distill;
 pub mod provider;
+pub use detect::{DetectedAgent, LlmDetection, OllamaProbe};
+pub mod system;
 pub use distill::{DistillLink, DistillOutput};
 
 /// Identifiant de job (hex, 16 caractères).
@@ -113,6 +118,8 @@ pub enum Stage {
     Convert,
     Archive,
     Redact,
+    /// Classification (optionnelle) : nature, langue, sensibilité du document.
+    Classify,
     Route,
     Distill,
     Plan,
@@ -122,11 +129,12 @@ pub enum Stage {
 }
 
 impl Stage {
-    pub const ALL: [Stage; 10] = [
+    pub const ALL: [Stage; 11] = [
         Stage::Detect,
         Stage::Convert,
         Stage::Archive,
         Stage::Redact,
+        Stage::Classify,
         Stage::Route,
         Stage::Distill,
         Stage::Plan,
@@ -140,7 +148,7 @@ impl Stage {
     }
     /// Étapes qui consomment des tokens (bloquées par la pause / le budget).
     pub fn uses_llm(self) -> bool {
-        matches!(self, Stage::Route | Stage::Distill)
+        matches!(self, Stage::Classify | Stage::Route | Stage::Distill)
     }
     pub fn as_str(self) -> &'static str {
         match self {
@@ -148,6 +156,7 @@ impl Stage {
             Stage::Convert => "convert",
             Stage::Archive => "archive",
             Stage::Redact => "redact",
+            Stage::Classify => "classify",
             Stage::Route => "route",
             Stage::Distill => "distill",
             Stage::Plan => "plan",
@@ -320,6 +329,57 @@ pub struct OpPreview {
     pub after: String,
 }
 
+/// Nature d'une écriture appliquée (déduite du journal d'annulation).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub enum FileChangeKind {
+    Created,
+    Modified,
+    Moved,
+}
+
+/// Un fichier touché par un job appliqué.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct HistoryFile {
+    /// Chemin relatif au coffre, séparateur `/`.
+    pub path: String,
+    pub kind: FileChangeKind,
+    /// Écriture annulée depuis (undo).
+    pub reverted: bool,
+}
+
+/// Une ligne de l'écran Historique : ce qu'un job a réellement écrit.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct HistoryEntry {
+    pub job_id: JobId,
+    pub source_name: String,
+    pub state: JobState,
+    /// Date de dernière mise à jour du job (ISO 8601).
+    pub updated_at: String,
+    pub vault_id: Option<VaultId>,
+    /// Nom du dossier du coffre (celui qu'Obsidian affiche).
+    pub vault_name: Option<String>,
+    pub last_error: Option<String>,
+    pub files: Vec<HistoryFile>,
+}
+
+/// Différence d'un fichier écrit par un job : avant (journal) / maintenant (coffre).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct HistoryDiff {
+    pub path: String,
+    pub kind: FileChangeKind,
+    /// Contenu avant l'écriture (`None` = le fichier n'existait pas).
+    pub before: Option<String>,
+    /// Contenu actuel dans le coffre (`None` = fichier absent / supprimé).
+    pub after: Option<String>,
+    /// Le fichier a changé depuis l'écriture de l'app (édition dans Obsidian, undo…).
+    pub changed_since: bool,
+}
+
 // ------------------------------------------------------------------ LLM
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -372,6 +432,12 @@ pub struct LlmRequest {
     pub max_output_tokens: u32,
     pub sensitivity: Sensitivity,
     pub job_id: Option<JobId>,
+    /// Modèle imposé par une route (D2) ; sinon `model_fast` / `model_smart` du fournisseur.
+    #[serde(default)]
+    pub model: Option<String>,
+    /// Bridage thermique pour un fournisseur local (Ollama) ; ignoré ailleurs.
+    #[serde(default)]
+    pub local: system::LocalHints,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -437,11 +503,35 @@ pub struct EgressRecord {
 #[serde(rename_all = "snake_case", tag = "type")]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub enum Event {
-    JobUpdated { job: Job },
-    UsageRecorded { usage: Usage },
-    PauseChanged { scope: PauseScope, paused: bool },
-    Egress { record: EgressRecord },
-    Log { level: String, message: String },
+    JobUpdated {
+        job: Job,
+    },
+    UsageRecorded {
+        usage: Usage,
+    },
+    /// Coût estimé d'un appel, émis **avant** l'envoi (jamais après `UsageRecorded` du même appel).
+    CostEstimated {
+        job_id: JobId,
+        provider: ProviderId,
+        model: String,
+        input_tokens: u64,
+        output_tokens: u64,
+        cost_usd: f64,
+    },
+    PauseChanged {
+        scope: PauseScope,
+        paused: bool,
+    },
+    Egress {
+        record: EgressRecord,
+    },
+    Log {
+        level: String,
+        message: String,
+    },
+    SystemChanged {
+        status: system::ThermalStatus,
+    },
 }
 
 // ------------------------------------------------------------------ erreurs

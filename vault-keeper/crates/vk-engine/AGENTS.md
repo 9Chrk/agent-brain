@@ -1,6 +1,6 @@
 # vk-engine
 
-**Rôle** : orchestrateur. `Engine::open` (profil, base, reprise), `submit_file/bytes/text`, `run_once/run_until_idle`, `process` (étapes dans `pipeline.rs`), pause 3 niveaux (`set_pause`, jetons d'annulation hiérarchiques), budgets (`budget.rs`), prompts (`prompts.rs`), revue (`preview`, `prompt_of`, `approve`, `reject`, `send_to_inbox`), annulation (`undo_job`, `undo_since_hours`), jardinage, daemon (watchers + worker), bus d'événements (`EventHub`).
+**Rôle** : orchestrateur. `Engine::open` (profil, base, reprise), `submit_file/bytes/text`, `run_once/run_until_idle`, `process` (étapes dans `pipeline.rs`), pause 3 niveaux (`set_pause`, jetons d'annulation hiérarchiques), budgets (`budget.rs`), prompts (`prompts.rs`), revue (`preview`, `prompt_of`, `approve`, `reject`, `send_to_inbox`), annulation (`undo_job`, `undo_since_hours`), jardinage, daemon (watchers + worker), bus d'événements (`EventHub`). Fournisseurs : `toggle_provider(id, enabled)` (profil sauvegardé, effet immédiat), `detect_llms()` (Ollama loopback + agents CLI du PATH).
 
 **Invariants**
 - Ne fait ni réseau ni écriture directe (délègue).
@@ -8,5 +8,12 @@
 - Les dossiers `secret` ne sont jamais proposés à un LLM non local ; un contenu `secret` n'y part pas.
 - Refus de sécurité (jail, sensibilité, egress) : jamais retentés automatiquement.
 - Pipelines : `detect, convert, archive, redact, plan, review, apply` obligatoires.
+- `purge(job)` (« Purger ») : annule les écritures du job (`undo`), supprime l'archive brute (`purge_raw_archive`), laisse les notes modifiées depuis (`PurgeReport.kept`) ; job `Cancelled` + `last_error` « purgé… » ; `retry` le refuse.
+- `history.rs` : `history(limit)` (jobs Applied/Failed/Cancelled + fichiers réellement écrits, lus dans le journal d'annulation ; un job purgé n'a plus de fichiers), `history_diff(job, path)`, `obsidian_url_for(job, path)`. Tout `path` doit figurer dans le journal du job (sinon refus) ; lecture seule, l'ouverture du lien est faite par le shell applicatif.
+- Lot D : `classify.rs` (étape `Classify`, artefact `classification`, jamais d'échec du job sauf pause), `actions.rs` (`choose_action`, `stage_distill` par action, estimation avant envoi `estimate` + `Event::CostEstimated`, relecture/vote `review` + `force_review`, `explain_route` sans aucun appel LLM). Artefacts : `classification`, `route_plan`, `action`, `action_output`, `estimate`, `review`, `force_review`. Double garde de sensibilité : `resolve` (vk-llm) puis `ProviderKind::allows` avant chaque appel ; le routage est recalculé avec la sensibilité du dossier choisi par une règle.
+- La pause globale arrête les jobs avant `Classify` (étapes gratuites : jusqu'à `Redact`). `Classify` est optionnelle dans un pipeline.
+- Régulation thermique (Lot E1, `thermal.rs`, voir `docs/architecture/thermal.md`) : `Engine` porte un gouverneur `vk-system` + une sonde (`NullProbe` par défaut ; `set_system_probe`, `thermal_tick_at(ms)` pour les tests, `spawn_thermal` pour l'app et `vk daemon`, **pas** `spawn_daemon`). La pause thermique du LLM local est en mémoire, fusionnée dans `paused_providers()` (jamais persistée, jamais un `PauseScope`) ; les appels en cours finissent, jamais de repli silencieux vers le cloud ; la sortie de `Paused` remet les jobs en file. `LlmRequest.local` (`num_thread`/`num_ctx`) n'est posé que pour un fournisseur local ; le worker du daemon applique `cooldown_ms` / `max_concurrent_jobs`. `thermal_status`, `set_thermal_mode` (persiste `app.thermal_mode`), `Event::SystemChanged`.
+
+- Tray (Lot E2, `tray.rs`) : `tray_summary()` (lecture seule : jobs `Running`/`Queued` limités à 5 + total, tokens du jour tous fournisseurs, mode/régime, pauses globale / par fournisseur / thermique, dernier résultat Applied/NeedsReview/Failed) et fonctions pures `tray_title`, `stage_label`, `mode_label`, `regime_label`, `format_tokens`. Le shell Tauri ne contient aucune logique.
 
 **Tests** : `cargo test -p vk-engine` — bout en bout avec LLM simulé : revue/annulation, règles, injection de prompt, secrets, sensibilité, pause, budget, reprise après crash, export de conversations, plugins, daemon.

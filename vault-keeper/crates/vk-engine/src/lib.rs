@@ -5,9 +5,14 @@
 //! `vk-llm` (réseau), `vk-agents` (sous-process), `vk-vault` (coffres) et
 //! `vk-queue` (base interne).
 
+pub mod actions;
 pub mod budget;
+pub mod classify;
+pub mod history;
 pub mod pipeline;
 pub mod prompts;
+pub mod thermal;
+pub mod tray;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -63,6 +68,10 @@ pub struct ProviderStatus {
     pub kind: ProviderKind,
     pub model: String,
     pub paused: bool,
+    /// `false` = désactivé dans le profil (ignoré par la sélection).
+    pub enabled: bool,
+    /// Plus petit = essayé d'abord, à type égal.
+    pub priority: i32,
     pub has_key: bool,
     pub tokens_today: u64,
     pub cost_today: f64,
@@ -98,7 +107,34 @@ pub struct Engine {
     overrides: RwLock<BTreeMap<String, Arc<dyn Provider>>>,
     cancel_global: RwLock<CancelToken>,
     cancel_provider: Mutex<BTreeMap<String, CancelToken>>,
+    /// Jobs en cours de traitement : jeton d'annulation propre au job + drapeau « purgé ».
+    active: Mutex<BTreeMap<String, ActiveJob>>,
+    /// Sérialise les écritures du pipeline (archive, apply, jardinage) avec `purge` :
+    /// après une purge, plus aucune écriture du job n'est possible.
+    write_gate: Mutex<()>,
     lock_dir: PathBuf,
+    /// Régulation thermique (Lot E1) : gouverneur + sonde, voir `thermal.rs`.
+    pub(crate) thermal: Arc<thermal::Thermal>,
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct ActiveJob {
+    pub token: CancelToken,
+    pub purged: bool,
+}
+
+/// Résultat d'une purge.
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct PurgeReport {
+    /// Écritures du coffre annulées.
+    pub reverted: u32,
+    /// Fichiers modifiés depuis par l'utilisateur : conservés.
+    pub kept: Vec<String>,
+    /// L'archive brute a été supprimée.
+    pub archive_removed: bool,
+    /// Pourquoi l'archive n'a pas été supprimée (partagée, empreinte différente…).
+    pub archive_note: Option<String>,
 }
 
 impl Engine {
@@ -113,6 +149,7 @@ impl Engine {
         let sink: Arc<dyn EgressSink> = Arc::new(AuditSink { queue: queue.clone(), hub: hub.clone() });
         let http = GuardedHttp::new(EgressGuard::from_profile(&profile)?, sink);
         let lock_dir = paths.data_dir.join("locks");
+        let thermal = Arc::new(thermal::Thermal::new(profile.app.thermal_mode));
         let e = Arc::new(Self {
             paths,
             presets_dir,
@@ -126,7 +163,10 @@ impl Engine {
             overrides: RwLock::new(BTreeMap::new()),
             cancel_global: RwLock::new(CancelToken::new()),
             cancel_provider: Mutex::new(BTreeMap::new()),
+            active: Mutex::new(BTreeMap::new()),
+            write_gate: Mutex::new(()),
             lock_dir,
+            thermal,
         });
         if recovered > 0 {
             e.hub.log("info", format!("{recovered} job(s) repris après un arrêt inattendu"));
@@ -140,6 +180,21 @@ impl Engine {
 
     /// Remplace le profil (validé), le sauvegarde et reconstruit la liste blanche réseau.
     pub fn set_profile(&self, p: Profile) -> VkResult<()> {
+        let mode = p.app.thermal_mode;
+        let thermal = {
+            let mut slot = self.profile.write().unwrap_or_else(|x| x.into_inner());
+            self.commit_profile(&mut slot, p)?;
+            // Le mode thermique édité via le profil s'applique sans redémarrage.
+            self.sync_thermal_mode_locked(mode)
+        };
+        match thermal {
+            Some((was_paused, status)) => self.apply_thermal(was_paused, status),
+            None => Ok(()),
+        }
+    }
+
+    /// Valide, sauvegarde et installe `p` ; l'appelant tient le verrou d'écriture du profil.
+    fn commit_profile(&self, slot: &mut Profile, p: Profile) -> VkResult<()> {
         let errs = p.validate();
         if !errs.is_empty() {
             return Err(VkError::Config(errs.join(" ; ")));
@@ -148,7 +203,29 @@ impl Engine {
         p.save(&self.paths.profile())?;
         let sink: Arc<dyn EgressSink> = Arc::new(AuditSink { queue: self.queue.clone(), hub: self.hub.clone() });
         *self.http.write().unwrap_or_else(|x| x.into_inner()) = GuardedHttp::new(guard, sink);
-        *self.profile.write().unwrap_or_else(|x| x.into_inner()) = p;
+        *slot = p;
+        Ok(())
+    }
+
+    /// Active / désactive un fournisseur (profil sauvegardé, effet immédiat :
+    /// la sélection relit le profil à chaque appel).
+    pub fn toggle_provider(&self, id: &str, enabled: bool) -> VkResult<()> {
+        {
+            // Lecture-modification-écriture sous le verrou d'écriture du profil : une sauvegarde
+            // concurrente ne peut pas écraser (ni perdre) cette bascule.
+            let mut slot = self.profile.write().unwrap_or_else(|x| x.into_inner());
+            let mut p = slot.clone();
+            let pc = p.providers.iter_mut().find(|x| x.id == id).ok_or_else(|| VkError::Config(format!("fournisseur inconnu : {id}")))?;
+            pc.enabled = enabled;
+            self.commit_profile(&mut slot, p)?;
+        }
+        if !enabled {
+            // Annule les appels en vol de ce fournisseur (jeton remplacé : les prochains appels, après
+            // une réactivation, repartent d'un jeton neuf).
+            if let Some(t) = self.cancel_provider.lock().unwrap_or_else(|p| p.into_inner()).insert(id.to_string(), CancelToken::new()) {
+                t.cancel();
+            }
+        }
         Ok(())
     }
 
@@ -259,7 +336,7 @@ impl Engine {
 
     fn run_free_stages_once(&self) -> VkResult<Option<JobId>> {
         for job in self.queue.list(Some(JobState::Queued), 200)? {
-            if job.stage < Stage::Route {
+            if job.stage < Stage::Classify {
                 let id = job.id.clone();
                 self.process(job);
                 return Ok(Some(id));
@@ -309,16 +386,21 @@ impl Engine {
             _ => {}
         }
         if !paused {
-            // Les jobs en pause / en attente de budget repartent.
-            for st in [JobState::Paused, JobState::WaitingBudget] {
-                for j in self.queue.list(Some(st), 10_000)? {
-                    if let Some(u) = self.queue.set_state(&j.id, JobState::Queued, None)? {
-                        self.emit_job(&u);
-                    }
+            self.requeue_paused_jobs()?;
+        }
+        self.hub.emit(Event::PauseChanged { scope, paused });
+        Ok(())
+    }
+
+    /// Les jobs en pause / en attente de budget repartent (reprise utilisateur ou thermique).
+    pub(crate) fn requeue_paused_jobs(&self) -> VkResult<()> {
+        for st in [JobState::Paused, JobState::WaitingBudget] {
+            for j in self.queue.list(Some(st), 10_000)? {
+                if let Some(u) = self.queue.set_state(&j.id, JobState::Queued, None)? {
+                    self.emit_job(&u);
                 }
             }
         }
-        self.hub.emit(Event::PauseChanged { scope, paused });
         Ok(())
     }
 
@@ -329,8 +411,37 @@ impl Engine {
         CancelToken::child_of(&[&g, &p])
     }
 
+    /// Jeton d'un appel LLM / outil d'un job : annulé par la pause globale, celle du
+    /// fournisseur, OU l'annulation / la purge du job.
+    pub(crate) fn cancel_token_for_job(&self, job: &str, provider: &str) -> CancelToken {
+        let g = self.cancel_global.read().unwrap_or_else(|p| p.into_inner()).clone();
+        let p = self.cancel_provider.lock().unwrap_or_else(|x| x.into_inner()).entry(provider.into()).or_default().clone();
+        // Pas d'insertion ici : seul `process` enregistre (et retire) les jobs actifs.
+        let j = self.active.lock().unwrap_or_else(|x| x.into_inner()).get(job).map(|a| a.token.clone()).unwrap_or_default();
+        CancelToken::child_of(&[&g, &p, &j])
+    }
+
+    /// Annule les appels en cours d'un job ; `purged` pose le drapeau de purge.
+    fn abort_active(&self, job: &str, purged: bool) {
+        if let Some(a) = self.active.lock().unwrap_or_else(|x| x.into_inner()).get_mut(job) {
+            a.token.cancel();
+            a.purged |= purged;
+        }
+    }
+
+    /// Verrou d'écriture du pipeline ; `Cancelled` si le job a été annulé / purgé entre-temps.
+    pub(crate) fn write_gate(&self, job: &str) -> VkResult<std::sync::MutexGuard<'_, ()>> {
+        let g = self.write_gate.lock().unwrap_or_else(|x| x.into_inner());
+        match self.queue.get(job)? {
+            Some(j) if j.state != JobState::Cancelled => Ok(g),
+            _ => Err(VkError::Cancelled),
+        }
+    }
+
+    /// Fournisseurs en pause : pauses utilisateur (persistées) + fournisseurs locaux
+    /// en pause thermique (en mémoire, voir `thermal.rs`).
     pub fn paused_providers(&self) -> VkResult<BTreeSet<String>> {
-        Ok(self
+        let mut set: BTreeSet<String> = self
             .queue
             .paused_scopes()?
             .into_iter()
@@ -338,7 +449,9 @@ impl Engine {
                 PauseScope::Provider(p) => Some(p),
                 _ => None,
             })
-            .collect())
+            .collect();
+        set.extend(self.thermal_paused_providers());
+        Ok(set)
     }
 
     // ------------------------------------------------------------ fournisseurs
@@ -375,6 +488,8 @@ impl Engine {
             max_output_tokens: 50,
             sensitivity: Sensitivity::Public,
             job_id: None,
+            model: None,
+            local: self.local_hints_for(id),
         };
         let schema =
             serde_json::json!({"type":"object","additionalProperties":false,"required":["ok"],"properties":{"ok":{"type":"boolean"}}});
@@ -385,6 +500,28 @@ impl Engine {
     }
 
     // ------------------------------------------------------------ état
+
+    /// Détecte Ollama (boucle locale uniquement, `GET /api/tags`) et les agents CLI du `PATH`.
+    /// L'URL d'Ollama vient du premier fournisseur `ollama` du profil, sinon le port par défaut.
+    pub fn detect_llms(&self) -> LlmDetection {
+        let p = self.profile();
+        let base = p
+            .providers
+            .iter()
+            .find(|x| x.flavor.as_deref() == Some("ollama"))
+            .and_then(|x| x.base_url.clone())
+            .unwrap_or_else(|| "http://127.0.0.1:11434".into());
+        let ollama = vk_llm::detect::probe_ollama(&base, std::time::Duration::from_millis(800));
+        let agents = vk_agents::detect_agents()
+            .into_iter()
+            .map(|(name, path)| DetectedAgent {
+                adapter: vk_agents::adapters::by_name(&name).name().to_string(),
+                path: path.display().to_string(),
+                name,
+            })
+            .collect();
+        LlmDetection { ollama, agents }
+    }
 
     pub fn status(&self) -> VkResult<Status> {
         let p = self.profile();
@@ -401,6 +538,8 @@ impl Engine {
                 kind: pc.kind,
                 model: pc.model_smart.clone().or(pc.model_fast.clone()).unwrap_or_default(),
                 paused: paused.contains(&PauseScope::Provider(pc.id.clone())),
+                enabled: pc.enabled,
+                priority: pc.priority,
                 has_key: pc.kind != ProviderKind::Api || self.secrets.has(&pc.id),
                 tokens_today: d.tokens,
                 cost_today: d.cost,
@@ -488,6 +627,9 @@ impl Engine {
         if !matches!(j.state, JobState::Failed | JobState::Cancelled | JobState::WaitingBudget | JobState::Paused) {
             return Err(VkError::Other("seul un job échoué, annulé ou bloqué peut être relancé".into()));
         }
+        if self.queue.purge_count(job)? > 0 {
+            return Err(VkError::Other("job purgé : son contenu a été supprimé, redéposez le fichier".into()));
+        }
         j.state = JobState::Queued;
         j.last_error = None;
         let j = self.queue.update(&j)?;
@@ -506,7 +648,52 @@ impl Engine {
         if let Some(j) = self.queue.set_state(job, JobState::Cancelled, Some("annulé par l'utilisateur"))? {
             self.emit_job(&j);
         }
+        // Coupe l'appel LLM / outil en vol (l'état Cancelled n'est plus écrasé par le pipeline).
+        self.abort_active(job, false);
         Ok(())
+    }
+
+    /// « Purger » : annule complètement un job. Coupe l'appel en vol, annule ses
+    /// écritures dans le coffre (sauf notes modifiées depuis : conservées et
+    /// signalées), supprime l'archive brute (empreinte vérifiée), ses artefacts
+    /// et son journal d'annulation, puis trace la purge (sans contenu).
+    pub fn purge(&self, job: &str) -> VkResult<PurgeReport> {
+        let j = self.queue.get(job)?.ok_or_else(|| VkError::Other("job inconnu".into()))?;
+        if let Some(u) = self.queue.set_state(job, JobState::Cancelled, Some("purgé"))? {
+            self.emit_job(&u);
+        }
+        self.abort_active(job, true);
+        // Après ce verrou, aucune écriture du pipeline pour ce job n'est plus possible
+        // (archive / apply / jardinage vérifient l'état sous le même verrou).
+        let _gate = self.write_gate.lock().unwrap_or_else(|x| x.into_inner());
+        let mut report = PurgeReport::default();
+        let (ok, conflicts) = self.revert_entries(self.queue.undo_for_job(job)?)?;
+        report.reverted = ok as u32;
+        report.kept = conflicts;
+        if let Some(rel) = self.queue.get_json::<String>(job, "archive")? {
+            let sha = &j.source.sha256;
+            if self.queue.other_live_job_with_sha(sha, j.vault.as_deref(), job)? {
+                report.archive_note = Some("archive partagée avec un autre job : conservée".into());
+            } else {
+                match j.vault.as_deref().map(|v| self.open_vault(v)).transpose()?.map(|v| v.purge_raw_archive(&rel, sha)) {
+                    Some(Ok(removed)) => report.archive_removed = removed,
+                    Some(Err(e)) => report.archive_note = Some(e.to_string()),
+                    None => {}
+                }
+            }
+        }
+        self.queue.delete_artifacts(job)?;
+        self.queue.delete_undo_for_job(job)?;
+        self.queue.record_purge(job, j.vault.as_deref(), ok, report.kept.len(), report.archive_removed)?;
+        let msg = if report.kept.is_empty() {
+            "purgé".to_string()
+        } else {
+            format!("purgé ({} note(s) modifiée(s) conservée(s))", report.kept.len())
+        };
+        if let Some(u) = self.queue.set_state(job, JobState::Cancelled, Some(&msg))? {
+            self.emit_job(&u);
+        }
+        Ok(report)
     }
 
     fn revert_entries(&self, entries: Vec<(i64, String, String)>) -> VkResult<(usize, Vec<String>)> {

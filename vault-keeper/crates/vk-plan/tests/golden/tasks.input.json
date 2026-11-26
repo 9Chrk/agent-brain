@@ -1,0 +1,9 @@
+{
+  "kind": "tasks",
+  "files": {},
+  "source": "99-Archives/2026/11/abc-todo.md",
+  "original_text": "# TODO\n- [ ] Appeler Paul\n- [x] Fait\n* [ ] Envoyer le rapport\n- [ ] Appeler Paul\n",
+  "title_of_source": "todo.md",
+  "tasks_note": "00-Inbox/Tâches.md",
+  "output": {"tasks": [{"text": "Réserver la salle", "due": "2026-12-01"}, {"text": "appeler paul"}]}
+}

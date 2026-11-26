@@ -1,0 +1,8 @@
+{
+  "kind": "enrich",
+  "files": {"01-Cours/Algèbre.md": "---\ntitle: Algèbre\nupdated: 2026-01-01\n---\n# Algèbre\n\nBase.\n"},
+  "source": "99-Archives/2026/11/abc-extra.pdf",
+  "original_text": "Compléments.",
+  "title_of_source": "extra.pdf",
+  "output": {"target": "01-Cours/Algèbre", "heading": "Compléments", "body": "Les anneaux généralisent les groupes.", "rationale": "complète la note", "confidence": 0.8}
+}

@@ -17,7 +17,7 @@ export function StateTag({ job }: { job: Job }) {
   return <span className={`tag tag-${job.state}`}>{STATE_LABEL[job.state]}</span>;
 }
 
-const STAGES = ["detect", "convert", "archive", "redact", "route", "distill", "plan", "review", "apply", "garden"] as const;
+const STAGES = ["detect", "convert", "archive", "redact", "classify", "route", "distill", "plan", "review", "apply", "garden"] as const;
 
 /** Progression étape par étape (le fil d'activité montre où en est chaque job). */
 export function StageBar({ job }: { job: Job }) {

@@ -105,8 +105,30 @@ id = "a"
 path = "/tmp/a"
 "#;
     let p = Profile::parse(v0).unwrap();
-    assert_eq!(p.version, 1);
+    assert_eq!(p.version, PROFILE_VERSION);
     assert_eq!(p.vaults[0].id, "a");
+}
+
+#[test]
+fn migrates_v1_to_v2_defaults() {
+    let v1 = r#"
+version = 1
+[[vaults]]
+id = "a"
+path = "/tmp/a"
+[[providers]]
+id = "p"
+kind = "local"
+flavor = "ollama"
+base_url = "http://127.0.0.1:11434"
+"#;
+    let p = Profile::parse(v1).unwrap();
+    assert_eq!(p.version, 2);
+    assert!(p.providers[0].enabled);
+    assert_eq!(p.providers[0].priority, 100);
+    let p2 = Profile::parse(&v1.replace("flavor", "priority = 5\nenabled = false\nflavor")).unwrap();
+    assert!(!p2.providers[0].enabled);
+    assert_eq!(p2.providers[0].priority, 5);
 }
 
 #[test]
@@ -130,4 +152,19 @@ fn loopback_detection() {
     assert!(is_loopback_url("http://localhost:11434"));
     assert!(!is_loopback_url("http://127.0.0.1.evil.com"));
     assert!(!is_loopback_url("http://localhost.evil.com"));
+}
+
+#[test]
+fn thermal_mode_roundtrips_and_defaults_to_balanced() {
+    use vk_types::system::ThermalMode;
+    // Ancien profil sans le champ : équilibré.
+    let old = Profile::parse("version = 1\n[app]\nlanguage = \"fr\"\n").unwrap();
+    assert_eq!(old.app.thermal_mode, ThermalMode::Balanced);
+    assert_eq!(Profile::default().app.thermal_mode, ThermalMode::Balanced);
+    // Valeur explicite, puis aller-retour TOML.
+    let p = Profile::parse("version = 1\n[app]\nthermal_mode = \"quiet\"\n").unwrap();
+    assert_eq!(p.app.thermal_mode, ThermalMode::Quiet);
+    let text = toml::to_string(&p).unwrap();
+    assert!(text.contains("thermal_mode = \"quiet\""), "{text}");
+    assert_eq!(Profile::parse(&text).unwrap().app.thermal_mode, ThermalMode::Quiet);
 }

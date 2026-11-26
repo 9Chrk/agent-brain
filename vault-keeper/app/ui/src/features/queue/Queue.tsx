@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { STATE_LABEL, fmtTokens, type JobState } from "../../ipc/api";
 import { useVk } from "../../store";
+import { isPurged, purgeMessage } from "./purge";
 import { Empty, Panel, StageBar, StateTag } from "../../components/ui";
 
 const FILTERS: (JobState | "all")[] = ["all", "queued", "running", "paused", "waiting_budget", "needs_review", "failed", "applied", "skipped", "cancelled"];
@@ -9,11 +10,21 @@ const FILTERS: (JobState | "all")[] = ["all", "queued", "running", "paused", "wa
 export function Queue() {
   const { b, jobs, status, toast, refresh } = useVk();
   const [f, setF] = useState<JobState | "all">("all");
+  const [confirmId, setConfirmId] = useState<string | null>(null);
   const list = jobs.filter((j) => f === "all" || j.state === f);
   const act = async (p: Promise<unknown>, msg: string) => {
     try {
       await p;
       toast(msg, "ok");
+      refresh();
+    } catch (e) {
+      toast(String(e), "error");
+    }
+  };
+  const doPurge = async (id: string) => {
+    setConfirmId(null);
+    try {
+      toast(purgeMessage(await b!.purge(id)), "ok");
       refresh();
     } catch (e) {
       toast(String(e), "error");
@@ -78,6 +89,22 @@ export function Queue() {
                     </button>
                   </>
                 )}
+                {!isPurged(j) &&
+                  (confirmId === j.id ? (
+                    <span className="row" role="alertdialog" aria-label="Confirmer la purge">
+                      <span className="muted">Purger ce job ? Ses écritures dans le coffre seront annulées et son archive brute supprimée.</span>
+                      <button className="btn btn-sm btn-danger" onClick={() => doPurge(j.id)}>
+                        Confirmer
+                      </button>
+                      <button className="btn btn-sm" onClick={() => setConfirmId(null)}>
+                        Annuler
+                      </button>
+                    </span>
+                  ) : (
+                    <button className="btn btn-sm btn-danger" onClick={() => setConfirmId(j.id)}>
+                      Purger
+                    </button>
+                  ))}
                 {j.state === "applied" && (
                   <button
                     className="btn btn-sm btn-danger"

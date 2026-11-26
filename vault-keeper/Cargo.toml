@@ -27,6 +27,7 @@ vk-garden = { path = "crates/vk-garden" }
 vk-onboarding = { path = "crates/vk-onboarding" }
 vk-engine = { path = "crates/vk-engine" }
 vk-plugins = { path = "crates/vk-plugins" }
+vk-system = { path = "crates/vk-system" }
 
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

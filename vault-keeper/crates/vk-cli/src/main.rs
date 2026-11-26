@@ -57,6 +57,12 @@ enum Cmd {
     },
     /// Watchers + worker en continu (service launchd / systemd).
     Daemon,
+    /// Régulation thermique : état courant (JSON) ou changement de profil (`--mode`).
+    Thermal {
+        /// `performance`, `balanced`, `quiet` ou `auto` (persisté dans le profil).
+        #[arg(long)]
+        mode: Option<String>,
+    },
     /// Lister les jobs.
     Queue {
         #[arg(long)]
@@ -73,6 +79,8 @@ enum Cmd {
     Retry { job: String },
     /// Annuler un job (en attente) ou défaire ses écritures (`--undo`).
     Cancel { job: String },
+    /// Purger un job : annule ses écritures dans le coffre et supprime son archive brute.
+    Purge { job: String },
     /// Défaire : un job, ou les N dernières heures.
     Undo {
         job: Option<String>,
@@ -355,6 +363,7 @@ fn main() -> Result<()> {
         Cmd::Daemon => {
             let rx = e.subscribe();
             let _h = e.spawn_daemon()?;
+            let _thermal = e.spawn_thermal(Box::new(vk_system::OsProbe::new()));
             println!("vault-keeper : watchers actifs (Ctrl+C pour arrêter)");
             for ev in rx {
                 match ev {
@@ -364,6 +373,24 @@ fn main() -> Result<()> {
                     _ => {}
                 }
             }
+        }
+        Cmd::Thermal { mode } => {
+            let status = match mode {
+                Some(m) => {
+                    let mode = serde_json::from_value(serde_json::Value::String(m.clone()))
+                        .with_context(|| format!("mode inconnu {m} (performance, balanced, quiet, auto)"))?;
+                    e.set_thermal_mode(mode)?
+                }
+                None => {
+                    // Un processus court n'a pas d'historique : deux mesures espacées (la charge CPU en exige deux).
+                    e.set_system_probe(Box::new(vk_system::OsProbe::new()));
+                    e.thermal_tick()?;
+                    std::thread::sleep(std::time::Duration::from_millis(300));
+                    e.thermal_tick()?;
+                    e.thermal_status()
+                }
+            };
+            println!("{}", serde_json::to_string_pretty(&status)?);
         }
         Cmd::Queue { state, limit } => {
             let st = state.as_deref().map(|s| JobState::parse(s).with_context(|| format!("état inconnu {s}"))).transpose()?;
@@ -395,6 +422,20 @@ fn main() -> Result<()> {
         },
         Cmd::Retry { job } => e.retry(&job)?,
         Cmd::Cancel { job } => e.cancel(&job)?,
+        Cmd::Purge { job } => {
+            let r = e.purge(&job)?;
+            println!(
+                "purgé : {} écriture(s) annulée(s), archive {}",
+                r.reverted,
+                if r.archive_removed { "supprimée" } else { "conservée" }
+            );
+            if let Some(n) = &r.archive_note {
+                println!("note archive : {n}");
+            }
+            for k in &r.kept {
+                println!("conservée (modifiée depuis) : {k}");
+            }
+        }
         Cmd::Undo { job, hours } => {
             let (n, conflicts) = match (job, hours) {
                 (Some(j), _) => e.undo_job(&j)?,

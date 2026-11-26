@@ -21,12 +21,14 @@ vk-onboarding.workspace = true
 vk-secrets.workspace = true
 vk-route.workspace = true
 vk-garden.workspace = true
+vk-system.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 toml.workspace = true
 tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-global-shortcut = "2"
 tauri-plugin-notification = "2"
+tauri-plugin-opener = "2"
 
 [lints]
 workspace = true

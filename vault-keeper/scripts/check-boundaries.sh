@@ -23,6 +23,11 @@ if grep -rn --include=*.rs -E '\bureq::|TcpStream|UdpSocket|TcpListener' crates 
   err "code réseau hors vk-llm"
 fi
 
+# 2b. Seul vk-system interroge l'OS (thermique, CPU, batterie), en lecture seule.
+if grep -rn --include=*.rs -E '\b(sysinfo|objc2_foundation|starship_battery)::' crates app/src-tauri/src | grep -v '^crates/vk-system/' ; then
+  err "sonde système hors vk-system"
+fi
+
 # 3. Seul vk-agents lance des sous-process.
 if grep -rn --include=*.rs 'process::Command' crates | grep -v '^crates/vk-agents/' | grep -v -E '/tests(\.rs|/)' ; then
   err "sous-process hors vk-agents"

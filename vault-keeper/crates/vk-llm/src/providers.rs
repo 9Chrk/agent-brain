@@ -136,11 +136,19 @@ impl HttpProvider {
                 )
             }
             Flavor::Ollama => {
+                let mut options = json!({"temperature": 0, "num_predict": req.max_output_tokens});
+                // Bridage thermique (Lot E1) : seulement si le moteur en demande un.
+                if let Some(n) = req.local.num_thread {
+                    options["num_thread"] = json!(n);
+                }
+                if let Some(n) = req.local.num_ctx {
+                    options["num_ctx"] = json!(n);
+                }
                 let body = json!({
                     "model": model,
                     "stream": false,
                     "format": schema,
-                    "options": {"temperature": 0, "num_predict": req.max_output_tokens},
+                    "options": options,
                     "messages": [{"role": "system", "content": req.system}, {"role": "user", "content": req.prompt}]
                 });
                 let r = self.http.post_json(&self.cfg.id, &format!("{}/api/chat", self.base), &[], &body, self.timeout())?;
@@ -179,6 +187,9 @@ impl Provider for HttpProvider {
         Caps { json_schema: true, max_context: 128_000, local: self.cfg.kind == ProviderKind::Local, measured_usage: true }
     }
     fn model_for(&self, req: &LlmRequest) -> String {
+        if let Some(m) = req.model.as_ref().filter(|m| !m.is_empty()) {
+            return m.clone();
+        }
         let fast = self.cfg.model_fast.clone();
         let smart = self.cfg.model_smart.clone();
         match req.task {

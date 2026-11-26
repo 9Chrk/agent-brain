@@ -1,0 +1,74 @@
+{
+  "job_id": "job-golden",
+  "vault": "main",
+  "ops": [
+    {
+      "op": "create_note",
+      "path": "01-Cours/Groupes.md",
+      "frontmatter": [
+        [
+          "title",
+          "Groupes"
+        ],
+        [
+          "type",
+          "note"
+        ],
+        [
+          "tags",
+          "[maths]"
+        ],
+        [
+          "source",
+          "[[99-Archives/2026/11/abc-doublon.md]]"
+        ],
+        [
+          "created",
+          "2026-11-21"
+        ],
+        [
+          "updated",
+          "2026-11-21"
+        ],
+        [
+          "vk_job",
+          "job-golden"
+        ],
+        [
+          "merged_from",
+          "[[01-Cours/Groupes A]], [[01-Cours/Groupes B]]"
+        ]
+      ],
+      "body": "# Groupes\n\nDéfinitions A et B réunies."
+    },
+    {
+      "op": "append_section",
+      "path": "01-Cours/Groupes A",
+      "heading": "Fusionnée — 2026-11-21",
+      "body": "Contenu fusionné dans [[01-Cours/Groupes]]."
+    },
+    {
+      "op": "append_section",
+      "path": "01-Cours/Groupes B",
+      "heading": "Fusionnée — 2026-11-21",
+      "body": "Contenu fusionné dans [[01-Cours/Groupes]]."
+    }
+  ],
+  "confidence": 0.85,
+  "rationale": "doublons",
+  "provider_usage": [],
+  "base": [
+    [
+      "01-Cours/Groupes.md",
+      null
+    ],
+    [
+      "01-Cours/Groupes A.md",
+      "791ae31989cd1f9e66cd4f2a51557a8ecc068173f6ce28efb8f465007c81f9ef"
+    ],
+    [
+      "01-Cours/Groupes B.md",
+      "7ed69f3cd8abb75d6b1e05a07abadc32e3c52cd22a99d7e732044939d6b02a1b"
+    ]
+  ]
+}

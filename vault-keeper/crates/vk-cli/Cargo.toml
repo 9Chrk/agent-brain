@@ -17,6 +17,7 @@ vk-engine.workspace = true
 vk-onboarding.workspace = true
 vk-garden.workspace = true
 vk-watch.workspace = true
+vk-system.workspace = true
 vk-secrets.workspace = true
 vk-queue.workspace = true
 serde_json.workspace = true

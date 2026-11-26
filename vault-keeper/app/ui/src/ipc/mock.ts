@@ -3,9 +3,12 @@
 
 import type { Backend, ProfileJson, Question, RouteDecision } from "./api";
 import type { Event } from "./generated/Event";
+import type { HistoryEntry } from "./generated/HistoryEntry";
 import type { Job } from "./generated/Job";
 import type { Status } from "./generated/Status";
 import type { Stage } from "./generated/Stage";
+import type { ThermalMode } from "./generated/ThermalMode";
+import type { ThermalStatus } from "./generated/ThermalStatus";
 
 const now = () => new Date().toISOString();
 
@@ -37,7 +40,7 @@ export function mockBackend(): Backend {
   ];
   let paused = false;
   let profile: ProfileJson = {
-    version: 1,
+    version: 2,
     vaults: [
       {
         id: "main",
@@ -59,17 +62,28 @@ export function mockBackend(): Backend {
     llm: { policy: "local_first", routing: { classify: "ollama", distill: "anthropic" }, local_fallback: true, monthly_budget: 5 },
     routing: { rules: [{ pattern: "facture", on: "name", action: "route", vault: "main", folder: "21-Administratif" }] },
     redact: { extra_patterns: [], entropy: true },
-    app: { ascii_background: true, updates: false, language: "fr", default_pipeline: "ingest-default", preview_prompts: true },
+    app: { ascii_background: true, updates: false, language: "fr", default_pipeline: "ingest-default", preview_prompts: true, thermal_mode: "balanced" },
   };
   const emit = (e: Event) => listeners.forEach((l) => l(e));
+  const disabled = new Set<string>();
+  let thermalMode: ThermalMode = "balanced";
+  const thermal = (): ThermalStatus => ({
+    mode: thermalMode,
+    regime: "full",
+    throttle: { max_concurrent_jobs: 1, local_llm_paused: false, local: { num_thread: null, num_ctx: null }, cooldown_ms: 0 },
+    sample: { thermal: "nominal", cpu_load: 12, power: "ac", battery_percent: null, logical_cores: 8 },
+    cpu_load_smoothed: 12,
+    reason: "conditions normales (simulé)",
+    fan_speed_readable: false,
+  });
   const status = (): Status => ({
     counts: { applied: 1, needs_review: 1, running: 1, skipped: 1 },
     pending_jobs: 1,
     pending_tokens: 1800,
     paused: paused ? [{ scope: "global" }] : [],
     providers: [
-      { id: "ollama", kind: "local", model: "qwen2.5:7b", paused: false, has_key: true, tokens_today: 12400, cost_today: 0, tokens_month: 230000, cost_month: 0, calls_today: 9 },
-      { id: "anthropic", kind: "api", model: "modèle-fort", paused: false, has_key: true, tokens_today: 4100, cost_today: 0.03, tokens_month: 61000, cost_month: 0.41, calls_today: 2 },
+      { id: "ollama", kind: "local", model: "qwen2.5:7b", paused: false, enabled: !disabled.has("ollama"), priority: 100, has_key: true, tokens_today: 12400, cost_today: 0, tokens_month: 230000, cost_month: 0, calls_today: 9 },
+      { id: "anthropic", kind: "api", model: "modèle-fort", paused: false, enabled: !disabled.has("anthropic"), priority: 100, has_key: true, tokens_today: 4100, cost_today: 0.03, tokens_month: 61000, cost_month: 0.41, calls_today: 2 },
     ],
     vaults: [["main", "~/Obsidian/Main", true]],
     allowed_hosts: [["anthropic", "https://api.anthropic.com:443"], ["ollama", "http://127.0.0.1:11434"]],
@@ -128,9 +142,54 @@ export function mockBackend(): Backend {
     sendToInbox: async (id) => b.approve(id),
     retry: async () => {},
     cancel: async () => {},
+    purge: async (id) => {
+      const j = jobs.find((x) => x.id === id);
+      const reverted = j?.state === "applied" ? 1 : 0;
+      if (j) {
+        j.state = "cancelled";
+        j.last_error = "purgé";
+        emit({ type: "job_updated", job: j });
+      }
+      return { reverted, kept: [], archive_removed: true, archive_note: null };
+    },
     setPriority: async () => {},
+    history: async () => MOCK_HISTORY,
+    historyDiff: async (_job, path) =>
+      path.startsWith("01-Cours/Algèbre")
+        ? { path, kind: "created", before: null, after: "# Algèbre — chapitre 3\n\n## Définitions\n- Un sous-groupe…", changed_since: false }
+        : { path, kind: "modified", before: "# Groupes\n", after: "# Groupes\n\nVoir [[Algèbre — chapitre 3]].\n", changed_since: false },
+    openInObsidian: async () => {},
     undoJob: async () => [1, []],
     undoHours: async () => [3, []],
+    explainRoute: async (fileName, text) => ({
+      classification: { kind: /\.(rs|py|ts)$/.test(fileName) ? "code" : "cours", lang: "fr", sensitivity: "public", length: text.length > 20000 ? "long" : text.length > 2000 ? "medium" : "short", has_code: false, has_math: false, source: "heuristic" },
+      route: null,
+      provider: "local",
+      model: null,
+      action: "create",
+      reviewer: null,
+      notes: ["simulé"],
+      est_input_tokens: Math.ceil(text.length / 4),
+      est_output_tokens: 2000,
+      est_cost_usd: 0,
+    }),
+    detectLlms: async () => ({
+      ollama: { base_url: "http://127.0.0.1:11434", reachable: true, models: ["qwen3:4b", "qwen2.5:7b"], error: null },
+      agents: [{ name: "claude", adapter: "claude-code", path: "/usr/local/bin/claude" }],
+    }),
+    thermalStatus: async () => thermal(),
+    setThermalMode: async (mode) => {
+      thermalMode = mode;
+      profile = { ...profile, app: { ...profile.app, thermal_mode: mode } };
+      const status = thermal();
+      emit({ type: "system_changed", status });
+      return status;
+    },
+    toggleProvider: async (id, enabled) => {
+      if (!profile.providers.some((x) => x.id === id)) throw new Error(`fournisseur inconnu : ${id}`);
+      if (enabled) disabled.delete(id);
+      else disabled.add(id);
+    },
     setPause: async (scope, p) => {
       if ("scope" in scope && scope.scope === "global") paused = p;
       emit({ type: "pause_changed", scope, paused: p });
@@ -161,3 +220,29 @@ export function mockBackend(): Backend {
   };
   return b;
 }
+
+const MOCK_HISTORY: HistoryEntry[] = [
+  {
+    job_id: "h1",
+    source_name: "algebre-ch3.pdf",
+    state: "applied",
+    updated_at: "2026-11-25T18:02:00Z",
+    vault_name: "Coffre",
+    vault_id: "main",
+    last_error: null,
+    files: [
+      { path: "01-Cours/Algèbre — chapitre 3.md", kind: "created", reverted: false },
+      { path: "01-Cours/Groupes.md", kind: "modified", reverted: false },
+    ],
+  },
+  {
+    job_id: "h2",
+    source_name: "facture-edf.pdf",
+    state: "applied",
+    updated_at: "2026-11-24T09:15:00Z",
+    vault_name: "Coffre",
+    vault_id: "main",
+    last_error: null,
+    files: [{ path: "04-Admin/Facture EDF.md", kind: "created", reverted: true }],
+  },
+];

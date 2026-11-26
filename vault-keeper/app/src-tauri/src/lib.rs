@@ -8,19 +8,22 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use tauri::menu::{Menu, MenuItem};
-use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 use tauri_plugin_notification::NotificationExt;
+use tauri_plugin_opener::OpenerExt;
 use vk_config::{AppPaths, Profile};
-use vk_engine::{Engine, Status};
+use vk_engine::{Engine, PurgeReport, Status};
 use vk_onboarding::{Answer, Questionnaire};
 use vk_types::*;
+
+mod tray;
 
 struct AppState {
     engine: Arc<Engine>,
     daemon: Mutex<Option<vk_engine::vk_watch_handle::Handle>>,
+    /// Fil d'échantillonnage thermique : arrêté à la destruction de l'état de l'app.
+    _thermal: vk_engine::thermal::ThermalHandle,
 }
 
 type R<T> = Result<T, String>;
@@ -110,6 +113,37 @@ fn cancel(s: State<'_, AppState>, job: String) -> R<()> {
 }
 
 #[tauri::command]
+async fn purge(s: State<'_, AppState>, job: String) -> R<PurgeReport> {
+    // Hors du fil principal : la purge attend le verrou d'écriture du pipeline.
+    let eng = s.engine.clone();
+    tauri::async_runtime::spawn_blocking(move || eng.purge(&job)).await.map_err(e)?.map_err(e)
+}
+
+#[tauri::command]
+async fn history(s: State<'_, AppState>, limit: Option<usize>) -> R<Vec<HistoryEntry>> {
+    let eng = s.engine.clone();
+    tauri::async_runtime::spawn_blocking(move || eng.history(limit.unwrap_or(50).clamp(1, 500))).await.map_err(e)?.map_err(e)
+}
+
+#[tauri::command]
+async fn history_diff(s: State<'_, AppState>, job: String, path: String) -> R<HistoryDiff> {
+    let eng = s.engine.clone();
+    tauri::async_runtime::spawn_blocking(move || eng.history_diff(&job, &path)).await.map_err(e)?.map_err(e)
+}
+
+/// Ouvre une note écrite par `job` dans Obsidian. Le chemin est validé contre le journal du job
+/// (par le moteur) et l'URL doit être un `obsidian://open?` ; l'ouverture est faite côté Rust
+/// uniquement (aucune permission `opener:*` n'est donnée à la fenêtre).
+#[tauri::command]
+fn open_in_obsidian(app: AppHandle, s: State<'_, AppState>, job: String, path: String) -> R<()> {
+    let url = s.engine.obsidian_url_for(&job, &path).map_err(e)?;
+    if !url.starts_with("obsidian://open?") {
+        return Err("URL Obsidian invalide".into());
+    }
+    app.opener().open_url(url, None::<&str>).map_err(e)
+}
+
+#[tauri::command]
 fn set_priority(s: State<'_, AppState>, job: String, priority: i32) -> R<()> {
     s.engine.set_priority(&job, priority).map_err(e)
 }
@@ -127,6 +161,37 @@ fn undo_hours(s: State<'_, AppState>, hours: i64) -> R<(usize, Vec<String>)> {
 #[tauri::command]
 fn set_pause(s: State<'_, AppState>, scope: PauseScope, paused: bool) -> R<()> {
     s.engine.set_pause(scope, paused).map_err(e)
+}
+
+#[tauri::command]
+fn toggle_provider(s: State<'_, AppState>, id: String, enabled: bool) -> R<()> {
+    s.engine.toggle_provider(&id, enabled).map_err(e)
+}
+
+#[tauri::command]
+fn thermal_status(s: State<'_, AppState>) -> system::ThermalStatus {
+    s.engine.thermal_status()
+}
+
+#[tauri::command]
+fn set_thermal_mode(s: State<'_, AppState>, mode: system::ThermalMode) -> R<system::ThermalStatus> {
+    s.engine.set_thermal_mode(mode).map_err(e)
+}
+
+/// Explique le routage d'un texte (classification, route, action, coût estimé) : aucun appel LLM.
+#[tauri::command]
+fn explain_route(
+    s: State<'_, AppState>,
+    file_name: String,
+    text: String,
+    vault: Option<String>,
+) -> R<vk_engine::actions::RouteExplanation> {
+    s.engine.explain_route(&file_name, &text, vault.as_deref()).map_err(e)
+}
+
+#[tauri::command]
+fn detect_llms(s: State<'_, AppState>) -> LlmDetection {
+    s.engine.detect_llms()
 }
 
 #[tauri::command]
@@ -238,13 +303,13 @@ fn presets_dir(app: &AppHandle) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../presets")
 }
 
-fn toggle_pause(engine: &Engine) {
+pub(crate) fn toggle_pause(engine: &Engine) {
     let paused = engine.queue.is_paused(&PauseScope::Global).unwrap_or(false);
     let _ = engine.set_pause(PauseScope::Global, !paused);
 }
 
 /// Événements du cœur → UI, et notifications natives discrètes (au plus une toutes les 30 s).
-fn bridge_events(app: AppHandle, engine: Arc<Engine>) {
+fn bridge_events(app: AppHandle, engine: Arc<Engine>, tray: tray::TrayRefresh) {
     let rx = engine.subscribe();
     std::thread::spawn(move || {
         let mut last_notif = Instant::now() - Duration::from_secs(60);
@@ -263,6 +328,13 @@ fn bridge_events(app: AppHandle, engine: Arc<Engine>) {
                     let _ = app.notification().builder().title("Vault Keeper").body(body).show();
                 }
             }
+            // Tray : rafraîchi par événement (fusionné côté fil dédié), jamais par sondage.
+            if matches!(
+                ev,
+                Event::JobUpdated { .. } | Event::UsageRecorded { .. } | Event::PauseChanged { .. } | Event::SystemChanged { .. }
+            ) {
+                tray.request();
+            }
             let _ = app.emit("vk-event", ev);
         }
     });
@@ -273,6 +345,7 @@ pub fn run() {
     let shortcut: Shortcut = "CmdOrCtrl+Shift+P".parse().expect("raccourci");
     tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_opener::init())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(move |app, sc, ev| {
@@ -288,36 +361,13 @@ pub fn run() {
             let paths = AppPaths::resolve()?;
             let secrets: Arc<dyn vk_secrets::SecretStore> = Arc::from(vk_secrets::default_store());
             let engine = Engine::open(paths, presets_dir(app.handle()), secrets)?;
-            bridge_events(app.handle().clone(), engine.clone());
+            let refresh = tray::install(app.handle(), engine.clone())?;
+            bridge_events(app.handle().clone(), engine.clone(), refresh);
             let daemon = if engine.profile().vaults.is_empty() { None } else { engine.spawn_daemon().ok() };
-            app.manage(AppState { engine: engine.clone(), daemon: Mutex::new(daemon) });
+            let thermal = engine.spawn_thermal(Box::new(vk_system::OsProbe::new()));
+            app.manage(AppState { engine: engine.clone(), daemon: Mutex::new(daemon), _thermal: thermal });
             let _ = app.global_shortcut().register(shortcut);
 
-            // Tray : pause, état, ouvrir, quitter.
-            let open = MenuItem::with_id(app, "open", "Ouvrir Vault Keeper", true, None::<&str>)?;
-            let pause = MenuItem::with_id(app, "pause", "Pause / Reprendre (⌘/Ctrl+Shift+P)", true, None::<&str>)?;
-            let quit = MenuItem::with_id(app, "quit", "Quitter", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&open, &pause, &quit])?;
-            let mut tray =
-                TrayIconBuilder::new().menu(&menu).tooltip("Vault Keeper").on_menu_event(move |app, ev| match ev.id().as_ref() {
-                    "open" => {
-                        if let Some(w) = app.get_webview_window("main") {
-                            let _ = w.show();
-                            let _ = w.set_focus();
-                        }
-                    }
-                    "pause" => {
-                        if let Some(s) = app.try_state::<AppState>() {
-                            toggle_pause(&s.engine);
-                        }
-                    }
-                    "quit" => app.exit(0),
-                    _ => {}
-                });
-            if let Some(icon) = app.default_window_icon() {
-                tray = tray.icon(icon.clone());
-            }
-            tray.build(app)?;
             Ok(())
         })
         .on_window_event(|w, ev| {
@@ -340,10 +390,19 @@ pub fn run() {
             send_to_inbox,
             retry,
             cancel,
+            purge,
+            history,
+            history_diff,
+            open_in_obsidian,
             set_priority,
             undo_job,
             undo_hours,
             set_pause,
+            toggle_provider,
+            thermal_status,
+            set_thermal_mode,
+            explain_route,
+            detect_llms,
             get_profile,
             save_profile,
             profile_json,

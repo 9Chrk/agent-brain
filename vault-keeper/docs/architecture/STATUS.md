@@ -42,3 +42,25 @@ Légende : ✅ fait et testé · 🟡 fait, à valider en conditions réelles ·
 | 13 | Démarrage auto (login item) | ⏳ | non inclus (plugin autostart à ajouter si souhaité) ; `vk daemon` utilisable en service |
 | 14 | Migration `kb` | ✅ | `vk import-kb-config` ; hooks `kb` peuvent appeler `vk text` |
 | 15 | M0–M7 | ✅ (code) / ⏳ (M6 distribution signée) | |
+| 15 | « Purger » un job (annule écritures + supprime archive brute) | ✅ | `Engine::purge`, `vk purge`, commande IPC `purge`, bouton file |
+| 15 | Écran « Historique » (fichiers écrits par job, diff, ouvrir dans Obsidian) | ✅ (code) / 🟡 | `Engine::history*`, IPC `history`/`history_diff`/`open_in_obsidian` ; build app et clic réel dans Obsidian à vérifier à la main |
+
+## Lot D (v0.2) — routage LLM par contenu et actions
+
+| § | Élément | État | Où / preuve |
+|---|---|---|---|
+| D1 | Fournisseurs `enabled` / `priority`, `toggle_provider` | ✅ | `vk-llm::select`, test `disabled_provider_is_not_used_by_routes` |
+| D2 | Étape `classify` (heuristique + classeur LLM, repli sur erreur) | ✅ | `vk-engine/classify.rs`, tests `llm_classifier_cannot_lower_sensitivity`, `garbage_classifier_*` |
+| D2 | Table `[[llm.routes]]` + `resolve` branchés au moteur (`route_plan`) | ✅ | `pipeline.rs` (Route), test `secret_content_never_reaches_api_route` |
+| D2 | Relecture / vote multi-modèles, revue forcée en cas de désaccord | ✅ | `vk-engine/actions.rs`, tests `reviewer_output_replaces_draft`, `vote_disagreement_*` |
+| D2 | Coût estimé avant envoi (`estimate`, `Event::CostEstimated`), `explain_route` / IPC | ✅ | tests `cost_estimated_is_emitted_before_usage`, `explain_route_makes_no_provider_call` |
+| D4 | Actions `create/enrich/split/merge/tag_link/journal/tasks` de bout en bout | ✅ | tests `split_action_*`, `tasks_action_*`, `watcher_write_action_journal` |
+| D3/D5 | Agent `qwen-code`, détection Ollama / CLI | 🟡 | testés avec faux binaires / faux serveurs ; à valider avec de vrais modèles |
+
+## Lot E1 (v0.2) — régulation thermique
+
+| § | Élément | État | Où / preuve |
+|---|---|---|---|
+| E1-a | Sondes en lecture seule + gouverneur pur à hystérésis | ✅ | `crates/vk-system`, `docs/architecture/thermal.md` |
+| E1-b | Intégration moteur : pause thermique du LLM local (mémoire), bridage Ollama (`num_thread` / `num_ctx`), pause entre jobs du worker, `Event::SystemChanged`, `app.thermal_mode`, `vk thermal`, IPC `thermal_status` / `set_thermal_mode` | ✅ (code) / 🟡 | `vk-engine/src/thermal.rs`, tests `tests/thermal.rs` (sonde simulée) ; sondes OS réelles à valider sur macOS / Windows ; aucun écran UI |
+| E2 | Tray dynamique : titre `⟡ N`, jobs + étape, tokens du jour, mode thermique (4 cases) + régime, pause globale / par fournisseur, dernier résultat, animation discrète, mise à jour par événements | ✅ (code) / 🟡 | `vk-engine/src/tray.rs` + `tests/tray.rs` ; `app/src-tauri/src/tray.rs` ; recette manuelle dans `thermal.md` (non testé sur macOS réel) |

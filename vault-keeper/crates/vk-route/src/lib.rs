@@ -2,6 +2,8 @@
 //! LLM seulement si aucune règle ne tranche (décision `NeedsLlm`, résolue par
 //! l'étape `Distill` qui choisit le dossier parmi la liste autorisée).
 
+pub mod classify;
+
 use regex::{Regex, RegexBuilder};
 use serde::{Deserialize, Serialize};
 use vk_config::{Profile, RoutingRule};

@@ -25,6 +25,7 @@ toml.workspace = true
 sha2.workspace = true
 hex.workspace = true
 vk-watch.workspace = true
+vk-system.workspace = true
 regex.workspace = true
 ts-rs = { version = "10", optional = true }
 

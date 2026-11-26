@@ -56,6 +56,47 @@ fn select_respects_routing_policy_and_sensitivity() {
 }
 
 #[test]
+fn disabled_provider_is_skipped_by_policy() {
+    let mut p = profile("");
+    p.providers.iter_mut().find(|x| x.id == "local").unwrap().enabled = false;
+    // local_first mais local désactivé ⇒ cloud (api) par l'ordre de la politique
+    assert_eq!(select(&p, LlmTask::Distill, Sensitivity::Private, &none()).unwrap(), "cloud");
+    // secret ⇒ plus aucun local disponible
+    assert!(matches!(select(&p, LlmTask::Distill, Sensitivity::Secret, &none()), Err(VkError::Sensitivity(_))));
+}
+
+#[test]
+fn routed_but_disabled_behaves_like_paused() {
+    let mut p = profile("");
+    p.llm.routing.insert("distill".into(), "cloud".into());
+    p.providers.iter_mut().find(|x| x.id == "cloud").unwrap().enabled = false;
+    // repli local
+    assert_eq!(select(&p, LlmTask::Distill, Sensitivity::Private, &none()).unwrap(), "local");
+    // sans repli ⇒ erreur de config claire, pas de bascule cloud
+    p.llm.local_fallback = false;
+    match select(&p, LlmTask::Distill, Sensitivity::Private, &none()) {
+        Err(VkError::Config(m)) => assert!(m.contains("désactivé"), "{m}"),
+        other => panic!("attendu Config, obtenu {other:?}"),
+    }
+}
+
+#[test]
+fn priority_then_declaration_order_within_kind() {
+    let mut p = profile("");
+    let mut second = p.providers[0].clone();
+    second.id = "local2".into();
+    p.providers.insert(1, second.clone());
+    // à priorité égale : ordre de déclaration
+    assert_eq!(select(&p, LlmTask::Distill, Sensitivity::Private, &none()).unwrap(), "local");
+    // priorité plus petite = d'abord
+    p.providers.iter_mut().find(|x| x.id == "local2").unwrap().priority = 10;
+    assert_eq!(select(&p, LlmTask::Distill, Sensitivity::Private, &none()).unwrap(), "local2");
+    // local2 désactivé ⇒ retour à local
+    p.providers.iter_mut().find(|x| x.id == "local2").unwrap().enabled = false;
+    assert_eq!(select(&p, LlmTask::Distill, Sensitivity::Private, &none()).unwrap(), "local");
+}
+
+#[test]
 fn local_only_never_goes_to_cloud() {
     let mut p = profile("");
     p.llm.policy = vk_config::LlmPolicy::LocalOnly;
@@ -152,6 +193,8 @@ fn req() -> LlmRequest {
         max_output_tokens: 100,
         sensitivity: Sensitivity::Secret,
         job_id: Some("j1".into()),
+        model: None,
+        local: Default::default(),
     }
 }
 
@@ -251,4 +294,37 @@ fn cancelled_call_returns_immediately() {
     let t = std::time::Instant::now();
     assert!(matches!(prov.call_json(&req(), &serde_json::json!({}), &c), Err(VkError::Cancelled)));
     assert!(t.elapsed() < Duration::from_secs(1), "pause < 1 s");
+}
+
+#[test]
+fn request_model_overrides_provider_model() {
+    let s = spy(200, "", r#"{"message":{"content":"{\"a\":1}"},"prompt_eval_count":1,"eval_count":1}"#);
+    let (p, cfg) = local_provider(s.port, "ollama");
+    let http = GuardedHttp::new(EgressGuard::from_profile(&p).unwrap(), Arc::new(NullSink));
+    let prov = providers::build(&cfg, http, None, Arc::new(Pricing::default())).unwrap();
+    let mut r = req();
+    r.model = Some("modele-impose".into());
+    prov.call_json(&r, &serde_json::json!({"type":"object"}), &CancelToken::new()).unwrap();
+    assert!(s.bodies.lock().unwrap()[0].contains("modele-impose"));
+    assert_eq!(prov.model_for(&r), "modele-impose");
+}
+
+#[test]
+fn ollama_options_carry_thermal_hints_only_when_set() {
+    let s = spy(200, "", r#"{"message":{"content":"{\"a\":1}"},"prompt_eval_count":1,"eval_count":1}"#);
+    let (p, cfg) = local_provider(s.port, "ollama");
+    let http = GuardedHttp::new(EgressGuard::from_profile(&p).unwrap(), Arc::new(NullSink));
+    let prov = providers::build(&cfg, http, None, Arc::new(Pricing::default())).unwrap();
+    let schema = serde_json::json!({"type":"object"});
+    // Sans bridage : ni num_thread ni num_ctx.
+    prov.call_json(&req(), &schema, &CancelToken::new()).unwrap();
+    let mut r = req();
+    r.local = vk_types::system::LocalHints { num_thread: Some(3), num_ctx: Some(2048) };
+    prov.call_json(&r, &schema, &CancelToken::new()).unwrap();
+    let bodies = s.bodies.lock().unwrap();
+    let v0: serde_json::Value = serde_json::from_str(&bodies[0]).unwrap();
+    assert!(v0["options"].get("num_thread").is_none() && v0["options"].get("num_ctx").is_none());
+    let v1: serde_json::Value = serde_json::from_str(&bodies[1]).unwrap();
+    assert_eq!(v1["options"]["num_thread"], 3);
+    assert_eq!(v1["options"]["num_ctx"], 2048);
 }
