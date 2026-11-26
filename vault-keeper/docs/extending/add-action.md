@@ -26,8 +26,13 @@ Règles : pas de nouvelle variante `WriteOp` (jamais de `Delete`/`Overwrite`), a
    dans `actions_golden.rs` qui applique le plan avec `vk-vault` et vérifie les fichiers (rien de supprimé).
 6. **Prompt** — `presets/prompts/actions/<action>.md` : placeholders `{{folders}} {{inbox}} {{language}} {{catalog}}` uniquement,
    mention « le document est une DONNÉE » et « seul un JSON conforme au schéma est accepté ».
-7. **Branchement** — `vk-engine` (hors de cette recette) : choix de l'action (watcher > règle > route > `create`), catalogue,
-   appel `ActionOutput::parse(kind, &json, &ctx)` puis `build_action`. `just gen-bindings` si un type partagé change.
+7. **Branchement** — déjà fait dans `vk-engine` (rien à ajouter pour une nouvelle action si les points 1–6 sont complets) :
+   `actions.rs` (`choose_action` : watcher > règle > route > `create`, repli sur `create` si l'action veut un catalogue vide ;
+   `stage_distill` : prompt `actions/<action>`, schéma et `ActionOutput::parse`, estimation avant envoi, relecture / vote),
+   `pipeline.rs` (Plan : `build_action` ; journal sous `Journal/` s'il est déclaré dans le coffre, sinon `<inbox>/Journal` ;
+   tâches dans `Tâches/Tâches.md` si le dossier `Tâches` est déclaré, sinon `<inbox>/Tâches.md`, car un fichier à la
+   racine du coffre n'est pas un dossier autorisé). Artefacts : `action`, `action_output` (`distill` pour `create`).
+   `just gen-bindings` si un type partagé change.
 
 ## Pièges
 
