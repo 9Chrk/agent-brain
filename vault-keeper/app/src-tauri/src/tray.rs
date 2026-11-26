@@ -82,7 +82,8 @@ fn build_menu(app: &AppHandle, s: &TraySummary) -> tauri::Result<Menu<Wry>> {
             app,
             format!("pause:provider:{}", p.id),
             label,
-            true,
+            // En pause thermique seule, la case n'est pas cliquable : la reprise est automatique.
+            !(p.thermal_paused && !p.paused),
             p.paused || p.thermal_paused,
             None::<&str>,
         )?));
@@ -126,7 +127,13 @@ fn on_menu(app: &AppHandle, id: &str) {
         return;
     }
     let Some(s) = app.try_state::<crate::AppState>() else { return };
-    let engine = &s.engine;
+    let engine = s.engine.clone();
+    let id = id.to_string();
+    // Hors du thread principal : sauvegarde du profil et remise en file peuvent prendre du temps.
+    std::thread::spawn(move || apply_menu_action(&engine, &id));
+}
+
+fn apply_menu_action(engine: &Engine, id: &str) {
     if let Some((_, m)) = MODES.iter().find(|(i, _)| *i == id) {
         let _ = engine.set_thermal_mode(*m);
     } else if id == "pause:global" {

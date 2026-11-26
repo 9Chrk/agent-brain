@@ -219,6 +219,7 @@ impl Engine {
         if self.queue.is_paused(&PauseScope::Global)? {
             return Err(VkError::Paused("pause globale".into()));
         }
+        self.thermal_gate()?;
         let profile = self.profile();
         let vault_id = job.vault.clone().unwrap_or_default();
         let vcfg = profile.vault(&vault_id).ok_or_else(|| VkError::Config("coffre inconnu".into()))?.clone();

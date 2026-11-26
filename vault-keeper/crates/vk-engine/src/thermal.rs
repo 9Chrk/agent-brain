@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 use vk_system::{Governor, NullProbe, SystemProbe, SAMPLE_PERIOD_AC_MS, SAMPLE_PERIOD_BATTERY_MS};
 use vk_types::system::{LocalHints, PowerSource, ThermalMode, ThermalStatus, Throttle};
-use vk_types::{Event, ProviderKind, VkResult};
+use vk_types::{Event, ProviderKind, VkError, VkResult};
 
 /// Plus grande tranche de sommeil : l'arrêt (drop du handle) reste rapide.
 const SLEEP_SLICE_MS: u64 = 250;
@@ -99,35 +99,45 @@ impl Engine {
 
     /// Change le profil thermique : persisté dans `app.thermal_mode`, appliqué immédiatement.
     pub fn set_thermal_mode(&self, mode: ThermalMode) -> VkResult<ThermalStatus> {
-        {
+        let (was_paused, status) = {
+            // Profil et gouverneur changent sous le même verrou d'écriture : une sauvegarde
+            // concurrente ne peut pas les désaligner. Les effets (événements) partent après.
             let mut slot = self.profile.write().unwrap_or_else(|x| x.into_inner());
             let mut p = slot.clone();
             p.app.thermal_mode = mode;
             self.commit_profile(&mut slot, p)?;
-        }
-        let (was_paused, status) = {
-            let mut g = self.thermal.gov();
-            let was_paused = g.throttle().local_llm_paused;
-            g.set_mode(mode, self.thermal.now_ms());
-            (was_paused, g.status())
+            self.gov_set_mode(mode)
         };
         // Le mode a changé : l'événement part toujours, même si le régime reste identique.
         self.apply_thermal(was_paused, status.clone())?;
         Ok(status)
     }
 
-    /// Aligne le gouverneur sur `mode` s'il diffère (profil sauvegardé en bloc) ; sinon ne fait rien.
-    pub(crate) fn sync_thermal_mode(&self, mode: ThermalMode) -> VkResult<()> {
-        let (was_paused, status) = {
-            let mut g = self.thermal.gov();
-            if g.mode() == mode {
-                return Ok(());
-            }
-            let was_paused = g.throttle().local_llm_paused;
-            g.set_mode(mode, self.thermal.now_ms());
-            (was_paused, g.status())
-        };
-        self.apply_thermal(was_paused, status)
+    /// Refuse d'entrer dans une étape LLM tant que le LLM local est en pause thermique
+    /// (le job passe `Paused` et sera remis en file à la reprise).
+    pub(crate) fn thermal_gate(&self) -> VkResult<()> {
+        if self.thermal_throttle().local_llm_paused {
+            return Err(VkError::Paused("pause thermique".into()));
+        }
+        Ok(())
+    }
+
+    /// Applique `mode` au gouverneur ; renvoie (LLM local en pause avant, nouveau statut).
+    /// À appeler sous le verrou d'écriture du profil, puis `apply_thermal` après l'avoir relâché.
+    fn gov_set_mode(&self, mode: ThermalMode) -> (bool, ThermalStatus) {
+        let mut g = self.thermal.gov();
+        let was_paused = g.throttle().local_llm_paused;
+        g.set_mode(mode, self.thermal.now_ms());
+        (was_paused, g.status())
+    }
+
+    /// Profil sauvegardé en bloc (`set_profile`, verrou tenu) : aligne le gouverneur si le mode
+    /// diffère. Renvoie les effets à appliquer après avoir relâché le verrou.
+    pub(crate) fn sync_thermal_mode_locked(&self, mode: ThermalMode) -> Option<(bool, ThermalStatus)> {
+        if self.thermal.gov().mode() == mode {
+            return None;
+        }
+        Some(self.gov_set_mode(mode))
     }
 
     /// Lance le fil d'échantillonnage (app, `vk daemon`). Pas lancé par `spawn_daemon`.
@@ -150,7 +160,7 @@ impl Engine {
 
     /// Effets d'un changement de régime ou de mode : événement, puis reprise des jobs
     /// si le LLM local sort de la pause thermique.
-    fn apply_thermal(&self, was_paused: bool, status: ThermalStatus) -> VkResult<()> {
+    pub(crate) fn apply_thermal(&self, was_paused: bool, status: ThermalStatus) -> VkResult<()> {
         let resumed = was_paused && !status.throttle.local_llm_paused;
         self.hub.emit(Event::SystemChanged { status });
         if resumed {

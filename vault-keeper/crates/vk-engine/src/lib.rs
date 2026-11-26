@@ -181,12 +181,16 @@ impl Engine {
     /// Remplace le profil (validé), le sauvegarde et reconstruit la liste blanche réseau.
     pub fn set_profile(&self, p: Profile) -> VkResult<()> {
         let mode = p.app.thermal_mode;
-        {
+        let thermal = {
             let mut slot = self.profile.write().unwrap_or_else(|x| x.into_inner());
             self.commit_profile(&mut slot, p)?;
+            // Le mode thermique édité via le profil s'applique sans redémarrage.
+            self.sync_thermal_mode_locked(mode)
+        };
+        match thermal {
+            Some((was_paused, status)) => self.apply_thermal(was_paused, status),
+            None => Ok(()),
         }
-        // Le mode thermique édité via le profil s'applique sans redémarrage.
-        self.sync_thermal_mode(mode)
     }
 
     /// Valide, sauvegarde et installe `p` ; l'appelant tient le verrou d'écriture du profil.

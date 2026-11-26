@@ -172,3 +172,20 @@ fn profile_save_syncs_running_governor() {
     env.e.set_profile(p).unwrap();
     assert_eq!(count_system_changed(&rx), 0);
 }
+
+#[test]
+fn local_first_without_routing_waits_instead_of_using_cloud() {
+    // Revue : sans routage explicite, `LocalFirst` passerait au cloud si le local était
+    // seulement exclu de la sélection. La porte thermique arrête le job avant.
+    let (env, cloud, local) = routed_to_local();
+    let mut p = env.e.profile();
+    p.llm.routing.clear();
+    p.llm.policy = vk_config::LlmPolicy::LocalFirst;
+    env.e.set_profile(p).unwrap();
+    env.e.set_system_probe(probe(&[ThermalLevel::Critical]));
+    env.e.thermal_tick_at(0).unwrap();
+    let j = drop_file(&env, "t.md", "texte court");
+    env.e.run_until_idle(10).unwrap();
+    assert_eq!(job(&env, &j.id).state, JobState::Paused);
+    assert_eq!((cloud.calls(), local.calls()), (0, 0));
+}

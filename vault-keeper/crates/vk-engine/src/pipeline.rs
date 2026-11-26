@@ -319,6 +319,9 @@ impl Engine {
                 if self.queue.is_paused(&PauseScope::Global)? {
                     return Err(VkError::Paused("pause globale".into()));
                 }
+                // Pause thermique : on n'atteint pas la sélection, sinon `LocalFirst` pourrait
+                // passer au cloud pendant que le LLM local est bridé (jamais de bascule silencieuse).
+                self.thermal_gate()?;
                 if self.source_paused(job)? {
                     return Err(VkError::Paused("source en pause".into()));
                 }

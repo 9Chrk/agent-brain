@@ -33,6 +33,7 @@ impl Engine {
         if self.queue.is_paused(&PauseScope::Global)? {
             return Err(VkError::Paused("pause globale".into()));
         }
+        self.thermal_gate()?;
         if self.source_paused(job)? {
             return Err(VkError::Paused("source en pause".into()));
         }

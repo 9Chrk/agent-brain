@@ -85,7 +85,14 @@ Lissage CPU : moyenne mobile exponentielle, α = 0,3 par échantillon.
   cours se termine, le suivant attend. Jamais de bascule silencieuse vers le cloud. À la
   reprise, les jobs `Paused` sont remis en file.
 * Ollama reçoit `LlmRequest.local` (`num_thread`, `num_ctx`) ajoutés à `options` si présents.
-* Le worker du daemon applique `cooldown_ms` entre deux jobs et s'arrête si `max_concurrent_jobs = 0`.
+* Le worker du daemon applique `cooldown_ms` après chaque **pas** de traitement (un job à plusieurs
+  étapes attend donc plusieurs fois : bridage volontairement plus fort) et ne démarre aucun job si
+  `max_concurrent_jobs = 0`.
+* Porte thermique : les étapes LLM (Route, Classify, Distill) refusent d'entrer tant que le LLM local
+  est en pause thermique (`VkError::Paused`), même sans routage explicite, pour qu'aucune politique
+  (`LocalFirst`…) ne bascule vers le cloud pendant la pause.
+* Limite connue : à la reprise thermique, tous les jobs `Paused` sont remis en file ; ceux qu'une pause
+  utilisateur retient y retournent aussitôt (bruit d'événements, pas d'effet sur le résultat).
 * `Event::SystemChanged { status }` : émis seulement si le régime ou le mode change.
 * API : `thermal_status()`, `set_thermal_mode(mode)` (persiste `app.thermal_mode`).
 * IPC : `thermal_status`, `set_thermal_mode`.
