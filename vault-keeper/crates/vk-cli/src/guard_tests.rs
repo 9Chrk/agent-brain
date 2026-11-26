@@ -106,6 +106,16 @@ const CORPUS: &[(&str, i32)] = &[
     (r#"{"tool_name":"Bash","tool_input":{"command":"git push\n","pattern":"-f"}}"#, 0),
     (r#"{"tool_name":"Read","tool_input":{"file_path":"id_rsa\n"}}"#, 2),
     (r#"{"tool_input":{"command":"rm -rf /"}}"#, 2),
+    // Surrogates isolés et nombres hors bornes : acceptés par json.loads, refusés par serde_json.
+    (r#"{"tool_input":{"command":"cat .env #\ud800"}}"#, 2),
+    (r#"{"tool_input":{"command":"cat .env #\udc00x"}}"#, 2),
+    (r#"{"tool_input":{"command":"ls #\ud800"}}"#, 0),
+    (r#"{"tool_input":{"command":"cat .env #😀"}}"#, 2),
+    (r#"{"tool_input":{"command":"echo \\ud800 .env"}}"#, 2),
+    (r#"{"x":1e400,"tool_input":{"command":"cat .env"}}"#, 2),
+    (r#"{"x":1e400,"tool_name":"Bash","tool_input":{"command":"git reset --hard"}}"#, 2),
+    (r#"{"x":1e400,"tool_input":{"command":"ls"}}"#, 0),
+    (r#"{"tool_name":"Read","x":1e400,"tool_input":{"file_path":"/a/id_rsa"}}"#, 2),
 ];
 
 #[test]

@@ -163,7 +163,13 @@ fn py_repr(v: &Value) -> String {
 
 /// Analyse le JSON du hook. `Some(message)` = bloquer (code 2), `None` = autoriser.
 pub fn check(json: &str) -> Option<String> {
-    let data: Value = serde_json::from_str(if json.is_empty() { "{}" } else { json }).ok()?;
+    let json = if json.is_empty() { "{}" } else { json };
+    let nettoye = remplacer_surrogates_isoles(json);
+    let Ok(data) = serde_json::from_str::<Value>(&nettoye) else {
+        // `json.loads` de Python accepte ce que serde_json refuse (nombres hors bornes…) :
+        // sur une entrée non vide illisible, on échoue fermé en analysant le texte brut.
+        return check_brut(json);
+    };
     let data = data.as_object()?;
     let tool = data.get("tool_name").map(py_str).unwrap_or_default();
     let tinput = match data.get("tool_input") {
@@ -192,6 +198,72 @@ pub fn check(json: &str) -> Option<String> {
         return Some(format!(
             "[BLOQUÉ par vk guard] Commande destructive ({tool}). Demande d'abord une confirmation explicite à l'utilisateur."
         ));
+    }
+    None
+}
+
+/// Remplace par `\uFFFD` les échappements `\uD800`–`\uDFFF` qui ne forment pas une paire
+/// haut + bas valide : `json.loads` de Python les accepte, serde_json les refuse (contournement).
+fn remplacer_surrogates_isoles(json: &str) -> String {
+    let b = json.as_bytes();
+    let hex4 = |i: usize| -> Option<u32> {
+        let h = json.get(i..i + 4)?;
+        if h.bytes().all(|c| c.is_ascii_hexdigit()) {
+            u32::from_str_radix(h, 16).ok()
+        } else {
+            None
+        }
+    };
+    let mut out = String::with_capacity(json.len());
+    let (mut i, mut copie) = (0, 0);
+    while i < b.len() {
+        if b[i] != b'\\' {
+            i += 1;
+            continue;
+        }
+        // Séquence d'échappement : `\\` et `\"` consomment 2 octets, jamais un `\u` factice.
+        if b.get(i + 1) == Some(&b'u') {
+            if let Some(cu) = hex4(i + 2) {
+                let paire = (0xD800..0xDC00).contains(&cu)
+                    && b.get(i + 6) == Some(&b'\\')
+                    && b.get(i + 7) == Some(&b'u')
+                    && hex4(i + 8).is_some_and(|lo| (0xDC00..0xE000).contains(&lo));
+                if paire {
+                    i += 12;
+                    continue;
+                }
+                if (0xD800..0xE000).contains(&cu) {
+                    out.push_str(&json[copie..i]);
+                    out.push_str("\\uFFFD");
+                    i += 6;
+                    copie = i;
+                    continue;
+                }
+            }
+        }
+        i += 2;
+    }
+    out.push_str(&json[copie..]);
+    out
+}
+
+/// Repli quand le JSON est illisible : mêmes contrôles sur le texte brut. Le contrôle
+/// destructif ne s'applique que si l'entrée ressemble à une commande (Bash / `command`).
+fn check_brut(brut: &str) -> Option<String> {
+    if brut.trim().is_empty() {
+        return None;
+    }
+    if is_secret(brut) {
+        return Some(
+            "[BLOQUÉ par vk guard] Accès à un fichier sensible refusé (entrée illisible). Les .env, clés privées et tokens ne doivent jamais être lus ni affichés.".into(),
+        );
+    }
+    let commande = brut.contains("\"command\"") || brut.contains("Bash") || brut.contains("run_in_terminal");
+    if commande && is_destructive(brut) {
+        return Some(
+            "[BLOQUÉ par vk guard] Commande destructive (entrée illisible). Demande d'abord une confirmation explicite à l'utilisateur."
+                .into(),
+        );
     }
     None
 }
