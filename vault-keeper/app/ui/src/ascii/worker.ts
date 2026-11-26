@@ -1,8 +1,10 @@
 // Web Worker : rend le fond ASCII dans un OffscreenCanvas (le thread UI reste fluide).
-// Champ de base (engine.ts) + effets réactifs (fx.ts) : sillage, ondes, aura, balayage, flux.
+// Champ de base (engine.ts) + effets réactifs (fx.ts) + masque de lisibilité (mask.ts).
+// Coût : voir docs/extending/ascii.md (chiffres avant / après, méthode de mesure).
 /// <reference lib="webworker" />
-import { cell, glyph, DEFAULT_STATE, frameInterval, type SceneState } from "./engine";
-import { EMPTY_FX, alienGlyph, fxActive, fxAt, pruneRipples, pushTrail, type Fx, type RippleKind } from "./fx";
+import { cellP, params, RAMP, DEFAULT_STATE, frameInterval, type SceneState } from "./engine";
+import { ALIEN, EMPTY_FX, alienGlyph, fxActive, fxAt, pruneRipples, pushTrail, type Fx, type FxCell, type RippleKind } from "./fx";
+import { buildMask, type Rect } from "./mask";
 
 type Msg =
   | { type: "init"; canvas: OffscreenCanvas; width: number; height: number; dpr: number; color: string; hot: string; hot2: string; font: string }
@@ -13,79 +15,149 @@ type Msg =
   | { type: "pointer"; x: number; y: number }
   | { type: "ripple"; x: number; y: number; kind: RippleKind }
   | { type: "focus"; rect: { x0: number; y0: number; x1: number; y1: number } | null }
-  | { type: "sweep" };
+  | { type: "mask"; rects: Rect[] }
+  | { type: "sweep" }
+  | { type: "stats" };
 
 let ctx: OffscreenCanvasRenderingContext2D | null = null;
 let canvas: OffscreenCanvas | null = null;
 let W = 0, H = 0, DPR = 1, color = "#888", hot = "#a8f", hot2 = "#fff", font = "monospace";
 let state: SceneState = { ...DEFAULT_STATE };
-let fx: Fx = { ...EMPTY_FX };
+const fx: Fx = { ...EMPTY_FX, trail: [], ripples: [] };
 let visible = true, reduced = false, battery = false;
 let last = 0;
+let fxWasLive = false;
 const t0 = performance.now();
 const CELL_W = 9, CELL_H = 16;
+/** Intensité globale du champ de base (le fond est un décor, pas un sujet). */
+const INTENSITY = 0.8;
+const THRESHOLD = 0.09;
 const now = () => (performance.now() - t0) / 1000;
 
-// tampons réutilisés (pas d'allocation par image)
-const tiers: { g: string[]; x: number[]; y: number[] }[] = [0, 1, 2].map(() => ({ g: [], x: [], y: [] }));
+// ---- grille, masque et tampons (réalloués seulement au redimensionnement)
+let cols = 0, rows = 0;
+let rects: Rect[] = [];
+let mask: Float32Array | null = null;
+const tierPos: Int32Array[] = [new Int32Array(0), new Int32Array(0), new Int32Array(0)];
+const tierGlyph: Uint8Array[] = [new Uint8Array(0), new Uint8Array(0), new Uint8Array(0)];
+const tierLen = [0, 0, 0];
+const scratch: FxCell = { v: 0, e: 0, alien: false };
 
-function draw(ms: number) {
+function layout() {
+  cols = Math.ceil(W / CELL_W);
+  rows = Math.ceil(H / CELL_H);
+  const n = cols * rows;
+  for (let i = 0; i < 3; i++) {
+    if (tierPos[i].length < n) {
+      tierPos[i] = new Int32Array(n);
+      tierGlyph[i] = new Uint8Array(n);
+    }
+  }
+  mask = rects.length ? buildMask(cols, rows, CELL_W, CELL_H, rects, undefined, mask ?? undefined) : null;
+}
+
+// ---- atlas de glyphes : chaque glyphe × couleur pré-rendu une fois → drawImage (bien moins
+// cher que fillText, qui remet en forme le texte à chaque appel).
+const CHARS = RAMP.slice(1) + ALIEN; // l'espace n'est jamais dessiné
+const GI = new Map<string, number>([...CHARS].map((c, i) => [c, i]));
+const SPRITE_W = 12, SPRITE_H = CELL_H; // marge : certains glyphes débordent de 9 px
+let atlas: OffscreenCanvas | null = null;
+
+function buildAtlas() {
+  const n = CHARS.length;
+  atlas = new OffscreenCanvas(Math.ceil(n * SPRITE_W * DPR), Math.ceil(3 * SPRITE_H * DPR));
+  const a = atlas.getContext("2d");
+  if (!a) return;
+  a.setTransform(DPR, 0, 0, DPR, 0, 0);
+  a.font = `12px ${font}`;
+  a.textBaseline = "top";
+  const fills = [color, hot, hot2];
+  for (let tier = 0; tier < 3; tier++) {
+    a.fillStyle = fills[tier];
+    for (let i = 0; i < n; i++) a.fillText(CHARS[i], i * SPRITE_W, tier * SPRITE_H);
+  }
+}
+
+const RAMP_IDX = [...RAMP].map((c) => (c === " " ? -1 : GI.get(c)!));
+const glyphIndex = (v: number) => RAMP_IDX[Math.min(RAMP.length - 1, Math.floor(v * RAMP.length))];
+
+const perf: number[] = [];
+
+function draw(ms: number, fxLive: boolean) {
   if (!ctx || !canvas) return;
+  const s0 = performance.now();
   const t = (ms - t0) / 1000;
-  const cols = Math.ceil(W / CELL_W), rows = Math.ceil(H / CELL_H);
   fx.w = W;
   fx.h = H;
   fx.stream = state.mode === "llm" ? Math.max(1, Math.min(state.tokensPerSec / 40, 4)) : 0;
-  const withFx = !reduced;
-  for (const tr of tiers) tr.g.length = tr.x.length = tr.y.length = 0;
+  const p = params(state);
+  tierLen[0] = tierLen[1] = tierLen[2] = 0;
 
   for (let r = 0; r < rows; r++) {
     const py = r * CELL_H + CELL_H / 2;
+    const rowBase = r * cols;
     for (let c = 0; c < cols; c++) {
-      let v = cell(c, r, cols, rows, t, state);
+      const m = mask ? mask[rowBase + c] : 1;
+      if (m === 0) continue; // sous le contenu : rien à calculer
+      let v = cellP(c, r, cols, rows, t, state, p) * INTENSITY;
       let e = 0;
-      let g: string;
-      if (withFx) {
-        const f = fxAt(c * CELL_W + CELL_W / 2, py, c, r, t, fx);
-        v = Math.min(1, v + f.v);
-        e = f.e;
-        if (v < 0.09) continue;
-        g = f.alien ? alienGlyph(c, r, t) : glyph(v);
+      let gi: number;
+      if (fxLive) {
+        const f = fxAt(c * CELL_W + CELL_W / 2, py, c, r, t, fx, scratch);
+        v = Math.min(1, v + f.v) * m;
+        e = f.e * m;
+        if (v < THRESHOLD) continue;
+        gi = f.alien ? GI.get(alienGlyph(c, r, t))! : glyphIndex(v);
       } else {
-        if (v < 0.09) continue;
-        g = glyph(v);
+        v *= m;
+        if (v < THRESHOLD) continue;
+        gi = glyphIndex(v);
       }
-      const tier = e > 0.55 ? 2 : e > 0.18 || v > 0.82 ? 1 : 0;
-      const tr = tiers[tier];
-      tr.g.push(g);
-      tr.x.push(c * CELL_W);
-      tr.y.push(r * CELL_H);
+      if (gi < 0) continue;
+      const tier = e > 0.55 ? 2 : e > 0.18 || v > 0.85 ? 1 : 0;
+      const k = tierLen[tier]++;
+      tierPos[tier][k] = rowBase + c;
+      tierGlyph[tier][k] = gi;
     }
   }
 
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   ctx.clearRect(0, 0, W, H);
-  ctx.font = `12px ${font}`;
-  ctx.textBaseline = "top";
-  const fills = [color, hot, hot2];
-  for (let i = 0; i < 3; i++) {
-    const tr = tiers[i];
-    ctx.fillStyle = fills[i];
-    for (let k = 0; k < tr.g.length; k++) ctx.fillText(tr.g[k], tr.x[k], tr.y[k]);
+  if (atlas) {
+    const sw = SPRITE_W * DPR, sh = SPRITE_H * DPR;
+    for (let tier = 0; tier < 3; tier++) {
+      const pos = tierPos[tier], gl = tierGlyph[tier], sy = tier * sh;
+      for (let k = 0, n = tierLen[tier]; k < n; k++) {
+        const i = pos[k];
+        const row = (i / cols) | 0;
+        ctx.drawImage(atlas, gl[k] * sw, sy, sw, sh, (i - row * cols) * CELL_W, row * CELL_H, SPRITE_W, SPRITE_H);
+      }
+    }
   }
+  perf.push(performance.now() - s0);
+  if (perf.length > 240) perf.shift();
 }
 
 function loop(ms: number) {
   const t = (ms - t0) / 1000;
-  let interval = frameInterval(state.mode, reduced, battery);
-  // champ figé (pause) : les effets de la souris restent vivants
-  if (interval === Infinity && !reduced && fxActive(fx, t)) interval = 1000 / 30;
-  if (visible && interval !== Infinity && ms - last >= interval) {
+  const fxLive = !reduced && fxActive(fx, t);
+  const interval = frameInterval(state.mode, reduced, battery, fxLive);
+  // tolérance de 4 ms : sinon à 60 Hz on rate une image sur deux et 30 fps tombent à 20
+  if (visible && ms - last >= interval - 4) {
     last = ms;
     fx.ripples = pruneRipples(fx.ripples, t);
-    draw(ms);
+    draw(ms, fxLive);
+  } else if (visible && fxWasLive && !fxLive) {
+    // dernier effet éteint en champ figé : une image propre, puis plus rien
+    draw(ms, false);
   }
+  fxWasLive = fxLive;
   requestAnimationFrame(loop);
+}
+
+function redraw() {
+  const ms = performance.now();
+  draw(ms, !reduced && fxActive(fx, (ms - t0) / 1000));
 }
 
 function size(w: number, h: number, dpr: number) {
@@ -96,6 +168,8 @@ function size(w: number, h: number, dpr: number) {
     canvas.width = W * DPR;
     canvas.height = H * DPR;
   }
+  layout();
+  buildAtlas();
 }
 
 self.onmessage = (e: MessageEvent<Msg>) => {
@@ -104,22 +178,28 @@ self.onmessage = (e: MessageEvent<Msg>) => {
     case "init":
       canvas = m.canvas;
       ({ color, hot, hot2, font } = m);
-      size(m.width, m.height, m.dpr);
       ctx = canvas.getContext("2d");
-      draw(performance.now());
+      size(m.width, m.height, m.dpr);
+      redraw();
       requestAnimationFrame(loop);
       break;
     case "resize":
       size(m.width, m.height, m.dpr);
-      draw(performance.now());
+      redraw();
       break;
     case "state":
       state = { ...state, ...m.state };
-      draw(performance.now()); // une image immédiate (utile en pause / mouvement réduit)
+      redraw(); // une image immédiate (utile en pause / mouvement réduit)
       break;
     case "theme":
       ({ color, hot, hot2 } = m);
-      draw(performance.now());
+      buildAtlas();
+      redraw();
+      break;
+    case "mask":
+      rects = m.rects;
+      mask = rects.length ? buildMask(cols, rows, CELL_W, CELL_H, rects, undefined, mask ?? undefined) : null;
+      redraw();
       break;
     case "visibility":
       visible = m.visible;
@@ -138,5 +218,11 @@ self.onmessage = (e: MessageEvent<Msg>) => {
     case "sweep":
       fx.sweepAt = now();
       break;
+    case "stats": {
+      const v = [...perf].sort((a, b) => a - b);
+      perf.length = 0; // fenêtre suivante
+      self.postMessage({ type: "stats", frames: v.length, median: v[v.length >> 1] ?? 0, p95: v[Math.floor(v.length * 0.95)] ?? 0, cells: cols * rows });
+      break;
+    }
   }
 };

@@ -4,23 +4,29 @@ import { useVk, type FeedItem } from "../store";
 const GLYPH: Record<FeedItem["level"], string> = { ok: "◆", error: "×", warn: "!", info: "·" };
 const hhmm = (at: number) => new Date(at).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
 
-/** Ticker du journal en pied d'écran : l'app « respire » même quand on ne la regarde pas. */
+/** Durée d'un tour du ticker (s) : lent et lisible, ~14 s par entrée, jamais moins de 90 s. */
+export const tickerDuration = (n: number) => Math.max(90, n * 14);
+
+/**
+ * Ticker du journal en pied d'écran : l'app « respire » même quand on ne la regarde pas.
+ * Monochrome et atténué (lot B2) : aucune couleur de niveau, les toasts portent les alertes.
+ */
 export function Ticker() {
   const { feed, status } = useVk();
   const items = feed.slice(0, 14);
   const idle = items.length === 0;
   return (
     <footer className="ticker" aria-label="Journal en direct">
-      <div className="ticker-track" style={{ ["--ticker-dur" as string]: `${Math.max(30, items.length * 7)}s` }}>
+      <div className="ticker-track" style={{ ["--ticker-dur" as string]: `${tickerDuration(items.length)}s` }}>
         {idle ? (
           <span>
-            <b>♦</b>
+            <b>·</b>
             {status ? `veille · ${status.vaults.length} coffre(s) · ${status.providers.length} modèle(s) · rien en cours` : "connexion au cœur…"}
           </span>
         ) : (
           items.map((f) => (
-            <span key={f.at + f.text} className={f.level}>
-              <b>♦</b>
+            <span key={f.at + f.text}>
+              <b>·</b>
               {hhmm(f.at)} {f.text}
             </span>
           ))
