@@ -169,6 +169,11 @@ impl Engine {
         Ok(rep)
     }
 
+    /// Politique de revue effective d'un coffre (défaut si inconnu).
+    fn vault_policy(&self, vault: &str) -> ReviewPolicy {
+        self.profile().vault(vault).map(|v| v.policy).unwrap_or_default()
+    }
+
     /// Met en file un job dérivé démarrant à `Review` avec ce plan (autre coffre que le job d'origine).
     /// Le job passe ensuite par Review → Apply normalement (politique du coffre, undo par job).
     pub fn submit_plan(&self, plan: WritePlan, origin_job: &str) -> VkResult<(Job, bool)> {
@@ -193,6 +198,10 @@ impl Engine {
         let mut plan = plan;
         plan.job_id = job.id.clone();
         self.queue.put_json(&job.id, "plan", &plan)?;
+        // Plan issu d'un LLM : jamais appliqué automatiquement dans un coffre `never_llm`.
+        if self.vault_policy(&plan.vault) == ReviewPolicy::NeverLlm {
+            self.queue.put_json(&job.id, "force_review", &true)?;
+        }
         let job = self.queue.set_state(&job.id, JobState::Queued, None)?.unwrap_or(job);
         self.hub.emit(Event::JobUpdated { job: job.clone() });
         Ok((job, true))
@@ -305,6 +314,9 @@ impl Engine {
         for p in plans {
             if p.vault == memory.id {
                 own = Some(p);
+            } else if self.vault_policy(&p.vault) == ReviewPolicy::NeverLlm {
+                // Le LLM ne doit rien écrire dans un coffre `never_llm`, même via un job dérivé.
+                self.hub.log("warn", format!("capture : plan pour le coffre « {} » ignoré (politique never_llm)", p.vault));
             } else {
                 self.submit_plan(p, &id)?;
                 derived.push(());

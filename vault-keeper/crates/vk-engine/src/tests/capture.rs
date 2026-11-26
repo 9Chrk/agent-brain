@@ -212,3 +212,49 @@ fn prompt_injection_cannot_write_outside_allowed_folders() {
     }
     assert!(!root.join("etc").exists());
 }
+
+fn set_policy(c: &Cap, vault: &str, pol: ReviewPolicy) {
+    let mut p = c.e.profile();
+    p.vaults.iter_mut().find(|v| v.id == vault).unwrap().policy = pol;
+    c.e.set_profile(p).unwrap();
+}
+
+fn derived_plan(vault: &str) -> WritePlan {
+    WritePlan {
+        job_id: String::new(),
+        vault: vault.into(),
+        ops: vec![WriteOp::CreateNote { path: "03-Ressources/x.md".into(), frontmatter: vec![], body: "# x\n".into() }],
+        confidence: 0.99,
+        rationale: "test".into(),
+        provider_usage: vec![],
+        base: vec![],
+    }
+}
+
+#[test]
+fn derived_plan_dropped_for_never_llm_vault() {
+    let c = cap_env("auto");
+    set_policy(&c, "prefs", ReviewPolicy::NeverLlm);
+    let cloud = Mock::new("cloud", ProviderKind::Api, reply());
+    c.e.set_provider_override("cloud", cloud);
+    write_transcript(&c, &[]);
+    let id = c.e.capture(&request(&c, "SessionEnd")).unwrap().queued.unwrap();
+    c.e.run_until_idle(20).unwrap();
+    assert_eq!(c.e.queue.get(&id).unwrap().unwrap().state, JobState::Applied);
+    assert!(!std::fs::read_to_string(c.prefs.join("03-Ressources/profil-et-preferences.md")).unwrap().contains("Commits courts"));
+    assert!(c.e.queue.list(None, 50).unwrap().iter().all(|j| j.vault.as_deref() != Some("prefs")), "aucun job dérivé");
+}
+
+#[test]
+fn submit_plan_never_auto_applies_into_never_llm_vault() {
+    let c = cap_env("auto");
+    write_transcript(&c, &[]);
+    let origin = c.e.capture(&request(&c, "SessionEnd")).unwrap().queued.unwrap();
+    set_policy(&c, "prefs", ReviewPolicy::NeverLlm);
+    let (j, created) = c.e.submit_plan(derived_plan("prefs"), &origin).unwrap();
+    assert!(created);
+    c.e.run_until_idle(20).unwrap();
+    let j = c.e.queue.get(&j.id).unwrap().unwrap();
+    assert_eq!(j.state, JobState::NeedsReview, "{:?}", j.last_error);
+    assert!(!c.prefs.join("03-Ressources/x.md").exists());
+}
