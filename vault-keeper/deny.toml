@@ -45,9 +45,9 @@ deny = [
   # Surveillance FS : uniquement vk-watch.
   { crate = "notify", wrappers = ["vk-watch", "notify-debouncer-mini"] },
   { crate = "notify-debouncer-mini", wrappers = ["vk-watch"] },
-  # Sondes système (thermique, CPU, batterie) : uniquement vk-system, en lecture seule.
+  # Sondes système (CPU, batterie) : uniquement vk-system, en lecture seule. `objc2-foundation`
+  # est déjà tiré par Tauri : sa frontière est vérifiée dans le code (check-boundaries.sh).
   { crate = "sysinfo", wrappers = ["vk-system"] },
-  { crate = "objc2-foundation", wrappers = ["vk-system"] },
   { crate = "starship-battery", wrappers = ["vk-system"] },
   # Télémétrie : jamais.
   { crate = "sentry" },
