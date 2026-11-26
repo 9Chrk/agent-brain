@@ -15,7 +15,9 @@ pub struct CaptureCfg {
     pub min_new_chars: usize,
     /// Tours utilisateur minimum (au total) pour produire un récap en fin de session.
     pub recap_min_user_turns: usize,
-    /// Réservé : seuil de confiance (les faits ne portent plus de confiance, le statut tranche).
+    /// **Inutilisé** (conservé pour l'import de `kb/config.json` et la compatibilité du profil) :
+    /// les faits capturés ne portent pas de confiance, c'est leur `status` (`confirmed` /
+    /// `hypothesis`) qui tranche — les hypothèses vont dans `<inbox>/a-valider`.
     pub min_confidence: f32,
     /// Sous-chaînes d'outils signalant un jalon (commit, push, déploiement…).
     pub milestone_patterns: Vec<String>,

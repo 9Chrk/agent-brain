@@ -240,7 +240,7 @@ pub fn from_kb_json_report(text: &str) -> VkResult<KbImport> {
         }
     }
     if let Some(cap) = v.get("capture") {
-        import_capture(&mut p, cap);
+        import_capture(&mut p, cap, &mut notes);
         if cap.get("backend").and_then(|x| x.as_str()) == Some("ollama") {
             p.providers.push(ProviderCfg {
                 id: "ollama".into(),
@@ -288,7 +288,7 @@ pub fn from_kb_json_report(text: &str) -> VkResult<KbImport> {
 }
 
 /// Seuils de `capture.*` + coffres de mémoire (`AgentMemory` / `PersonalVault` s'ils existent).
-fn import_capture(p: &mut Profile, cap: &serde_json::Value) {
+fn import_capture(p: &mut Profile, cap: &serde_json::Value, notes: &mut Vec<String>) {
     let num = |k: &str| cap.get(k).and_then(|x| x.as_u64()).map(|n| n as usize);
     let has = |id: &str| p.vaults.iter().any(|v| v.id == id);
     let (mem, prefs) = (has("AgentMemory"), has("PersonalVault"));
@@ -302,6 +302,9 @@ fn import_capture(p: &mut Profile, cap: &serde_json::Value) {
     c.max_transcript_chars = num("max_transcript_chars").unwrap_or(c.max_transcript_chars);
     if let Some(f) = cap.get("min_confidence").and_then(|x| x.as_f64()) {
         c.min_confidence = f as f32;
+        notes.push(format!(
+            "capture.min_confidence ({f}) importé mais inutilisé : vk filtre les faits par `status` (confirmed / hypothesis), les hypothèses vont dans 00-Inbox/a-valider"
+        ));
     }
     if let Some(m) = cap.get("milestone_patterns").and_then(|x| x.as_array()) {
         c.milestone_patterns = m.iter().filter_map(|x| x.as_str()).map(String::from).collect();
@@ -336,7 +339,7 @@ mod tests {
              {"pattern": "y", "action": "inconnue"}
           ]},
           "capture": {"backend": "ollama", "ollama_model": "qwen2.5:7b", "min_new_user_turns": 5, "min_new_chars": 4000,
-                      "milestone_patterns": ["git tag"], "max_transcript_chars": 9000},
+                      "milestone_patterns": ["git tag"], "max_transcript_chars": 9000, "min_confidence": 0.6},
           "secrets_regex": ["AKIA[0-9A-Z]{16}", "(?<=a)b"]
         }"##;
         let r = from_kb_json_report(j).unwrap();
@@ -346,6 +349,8 @@ mod tests {
         assert_eq!(p.capture.min_new_chars, 4000);
         assert_eq!(p.capture.milestone_patterns, vec!["git tag".to_string()]);
         assert_eq!(p.capture.max_transcript_chars, 9000);
+        assert!(r.notes.iter().any(|n| n.contains("min_confidence") && n.contains("status")), "min_confidence : info, pas avertissement");
+        assert!(!warns.iter().any(|w| w.contains("min_confidence")));
         assert_eq!(p.capture.vault.as_deref(), Some("AgentMemory"));
         assert_eq!(p.capture.prefs_vault.as_deref(), Some("PersonalVault"));
         let pv = p.vault("PersonalVault").unwrap();

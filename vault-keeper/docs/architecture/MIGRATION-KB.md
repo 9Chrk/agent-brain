@@ -131,7 +131,8 @@ Légende du statut : ✅ existe déjà en Rust · 🆕 porté dans ce lot · ✂
 2. **Les hypothèses de la capture** ne sont plus jetées : elles atterrissent dans `00-Inbox/a-valider` (coffre mémoire).
 3. **Tout passe par la file** : pause, budgets, revue (`vk review`) et annulation (`vk undo`) s'appliquent aussi à la capture et aux cours.
 4. **Push git opt-in** : `vk backup` ne pousse que les coffres marqués `git_push = true` (l'ancien script poussait dès qu'un `origin` existait). Après import, mettez `git_backup = true` / `git_push = true` sur AgentMemory et PersonalVault pour retrouver le comportement d'avant.
-5. Plus de dépendance macOS (Swift/PDFKit, `textutil`, launchd) : Linux et Windows fonctionnent aussi.
+5. **`capture.min_confidence` n'est plus utilisé** : l'import le conserve (note d'information) mais vk ne filtre pas sur une confiance ; il se fie au `status` de chaque fait (`confirmed` écrit, `hypothesis` → `00-Inbox/a-valider`).
+6. Plus de dépendance macOS (Swift/PDFKit, `textutil`, launchd) : Linux et Windows fonctionnent aussi.
 
 ## 4. Bancs de performance (F4)
 
