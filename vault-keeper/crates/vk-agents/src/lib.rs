@@ -1,6 +1,6 @@
 //! **SEUL** crate autorisé à lancer des sous-process.
 //!
-//! * [`AgentProvider`] : un agent CLI (claude, codex, gemini, générique)
+//! * [`AgentProvider`] : un agent CLI (claude, codex, gemini, qwen-code, générique)
 //!   utilisé comme moteur LLM, dans un bac à sable : outils désactivés,
 //!   `cwd` = dossier temporaire vide, environnement réduit à une liste
 //!   blanche, timeout, arbre de processus tué à l'annulation. L'agent ne
@@ -187,7 +187,7 @@ pub fn which(name: &str) -> Option<PathBuf> {
 
 /// Agents CLI connus détectés sur la machine (pour l'onboarding).
 pub fn detect_agents() -> Vec<(String, PathBuf)> {
-    ["claude", "codex", "gemini"].iter().filter_map(|n| which(n).map(|p| (n.to_string(), p))).collect()
+    ["claude", "codex", "gemini", "qwen"].iter().filter_map(|n| which(n).map(|p| (n.to_string(), p))).collect()
 }
 
 /// Agent CLI comme fournisseur LLM.

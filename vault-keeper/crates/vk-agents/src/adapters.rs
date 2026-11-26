@@ -185,6 +185,53 @@ impl AgentAdapter for Gemini {
     }
 }
 
+// ------------------------------------------------------------------ Qwen Code
+
+/// Qwen Code (`qwen`) est un fork de Gemini CLI : même format de sortie JSON
+/// (`response` + `stats`), prompt sur stdin.
+///
+/// ⚠ Les drapeaux exacts (`--output-format json`, `--approval-mode plan`, `--model`)
+/// sont déduits de Gemini CLI et DOIVENT être vérifiés contre un vrai binaire `qwen`
+/// (`qwen --help`) avant d'être considérés comme fiables. `--approval-mode plan` vise
+/// le mode lecture seule / sans outils ; le bac à sable (`run_sandboxed`) reste la
+/// vraie barrière.
+pub struct QwenCode;
+impl AgentAdapter for QwenCode {
+    fn name(&self) -> &'static str {
+        "qwen-code"
+    }
+    fn env_passthrough(&self) -> &'static [&'static str] {
+        &["DASHSCOPE_API_KEY", "OPENAI_API_KEY", "OPENAI_BASE_URL", "OPENAI_MODEL"]
+    }
+    fn reports_usage(&self) -> bool {
+        true
+    }
+    fn invocation(&self, req: &LlmRequest, schema: &Value, model: Option<&str>) -> Invocation {
+        let mut args: Vec<String> = vec!["--output-format".into(), "json".into(), "--approval-mode".into(), "plan".into()];
+        if let Some(m) = model {
+            args.push("--model".into());
+            args.push(m.into());
+        }
+        Invocation { args, stdin: wrap_prompt(req, schema) }
+    }
+    fn parse(&self, out: &RunOutput) -> VkResult<Parsed> {
+        fail_if_bad_status(out, "qwen")?;
+        let v: Value = extract_json_object(&out.stdout)?;
+        let resp = v.get("response").and_then(|r| r.as_str()).map(extract_json_object).transpose()?.unwrap_or(v.clone());
+        let sum = |key: &str| -> Option<u64> {
+            let models = v.pointer("/stats/models")?.as_object()?;
+            Some(models.values().filter_map(|m| m.pointer(&format!("/tokens/{key}")).and_then(|x| x.as_u64())).sum())
+        };
+        Ok(Parsed {
+            value: resp,
+            input_tokens: sum("prompt"),
+            output_tokens: sum("candidates"),
+            cached_tokens: sum("cached"),
+            cost_usd: None,
+        })
+    }
+}
+
 // ------------------------------------------------------------------ Générique
 
 /// N'importe quelle commande qui lit le prompt sur stdin et écrit du JSON sur stdout.
@@ -208,6 +255,7 @@ pub fn by_name(name: &str) -> Box<dyn AgentAdapter> {
         "claude" | "claude-code" => Box::new(ClaudeCode),
         "codex" => Box::new(Codex),
         "gemini" => Box::new(Gemini),
+        "qwen" | "qwen-code" => Box::new(QwenCode),
         _ => Box::new(Generic),
     }
 }

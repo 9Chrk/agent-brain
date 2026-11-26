@@ -1,0 +1,17 @@
+# Qwen Code est un agent de CODE (fork de Gemini CLI). Pour classer / résumer,
+# un modèle local d'instruction (preset `ollama-qwen3`) est meilleur et gratuit.
+# Vérifier les drapeaux contre un vrai binaire `qwen` (voir add-agent-adapter.md).
+[[providers]]
+id = "qwen-code-cli"
+kind = "agent"
+command = "qwen"
+adapter = "qwen-code"
+timeout_s = 300
+
+[llm]
+policy = "cloud_first"
+
+[llm.routing]
+classify = "qwen-code-cli"
+distill = "qwen-code-cli"
+recap = "qwen-code-cli"

@@ -1,0 +1,13 @@
+# Modèle local Qwen3 via Ollama : recommandé pour classer et résumer (gratuit).
+# Prérequis : `ollama pull qwen3:4b` (et `qwen3:14b` pour les tâches plus lourdes).
+[[providers]]
+id = "ollama-qwen3"
+kind = "local"
+flavor = "ollama"
+base_url = "http://127.0.0.1:11434"
+model_fast = "qwen3:4b"
+model_smart = "qwen3:14b"
+timeout_s = 180
+
+[llm.routing]
+classify = "ollama-qwen3"
