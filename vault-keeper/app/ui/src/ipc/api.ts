@@ -16,6 +16,7 @@ import type { Usage } from "./generated/Usage";
 import type { WritePlan } from "./generated/WritePlan";
 import type { PauseScope } from "./generated/PauseScope";
 import type { LlmDetection } from "./generated/LlmDetection";
+import type { RouteExplanation } from "./generated/RouteExplanation";
 import { mockBackend } from "./mock";
 
 export type { Event, FileChangeKind, HistoryDiff, HistoryEntry, Job, JobState, OpPreview, EgressRecord, Status, Usage, WritePlan, PauseScope, LlmDetection };
@@ -141,6 +142,7 @@ export interface Backend {
   undoHours(hours: number): Promise<[number, string[]]>;
   setPause(scope: PauseScope, paused: boolean): Promise<void>;
   toggleProvider(id: string, enabled: boolean): Promise<void>;
+  explainRoute(fileName: string, text: string, vault?: string): Promise<RouteExplanation>;
   detectLlms(): Promise<LlmDetection>;
   getProfile(): Promise<string>;
   saveProfile(toml: string): Promise<void>;
@@ -185,6 +187,7 @@ function tauriBackend(invoke: Invoke, listen: (cb: (e: Event) => void) => Promis
     undoHours: (hours) => invoke("undo_hours", { hours }),
     setPause: (scope, paused) => invoke("set_pause", { scope, paused }),
     toggleProvider: (id, enabled) => invoke("toggle_provider", { id, enabled }),
+    explainRoute: (fileName, text, vault) => invoke("explain_route", { fileName, text, vault: vault ?? null }),
     detectLlms: () => invoke("detect_llms"),
     getProfile: () => invoke("get_profile"),
     saveProfile: (toml) => invoke("save_profile", { toml }),

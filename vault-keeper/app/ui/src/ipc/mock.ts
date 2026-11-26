@@ -149,6 +149,18 @@ export function mockBackend(): Backend {
     openInObsidian: async () => {},
     undoJob: async () => [1, []],
     undoHours: async () => [3, []],
+    explainRoute: async (fileName, text) => ({
+      classification: { kind: /\.(rs|py|ts)$/.test(fileName) ? "code" : "cours", lang: "fr", sensitivity: "public", length: text.length > 20000 ? "long" : text.length > 2000 ? "medium" : "short", has_code: false, has_math: false, source: "heuristic" },
+      route: null,
+      provider: "local",
+      model: null,
+      action: "create",
+      reviewer: null,
+      notes: ["simulé"],
+      est_input_tokens: Math.ceil(text.length / 4),
+      est_output_tokens: 2000,
+      est_cost_usd: 0,
+    }),
     detectLlms: async () => ({
       ollama: { base_url: "http://127.0.0.1:11434", reachable: true, models: ["qwen3:4b", "qwen2.5:7b"], error: null },
       agents: [{ name: "claude", adapter: "claude-code", path: "/usr/local/bin/claude" }],
