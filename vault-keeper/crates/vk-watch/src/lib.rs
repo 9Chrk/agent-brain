@@ -128,6 +128,7 @@ mod tests {
             policy: None,
             sensitivity: None,
             folder: None,
+            write_action: None,
             include: vec!["*.md".into(), "*.pdf".into()],
             exclude: vec!["brouillon*".into()],
             paused: false,
