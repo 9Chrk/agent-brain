@@ -188,11 +188,19 @@ fn mentions(hay: &str, needle: &str) -> bool {
         return false;
     }
     let word = |c: char| c.is_alphanumeric() || c == '_';
-    hay.match_indices(needle).any(|(i, m)| {
+    // Boucle explicite : `match_indices` saute les occurrences qui se chevauchent
+    // (`a-a` dans `xa-a-a`) ; après un candidat refusé on avance d'un seul caractère.
+    let mut start = 0;
+    while let Some(off) = hay[start..].find(needle) {
+        let i = start + off;
         let before = hay[..i].chars().next_back().is_none_or(|c| !word(c));
-        let after = hay[i + m.len()..].chars().next().is_none_or(|c| !word(c));
-        before && after
-    })
+        let after = hay[i + needle.len()..].chars().next().is_none_or(|c| !word(c));
+        if before && after {
+            return true;
+        }
+        start = i + hay[i..].chars().next().map_or(1, char::len_utf8);
+    }
+    false
 }
 
 pub fn autolink_plan(vault: &Vault, only: Option<&[String]>, max_links: usize) -> VkResult<Option<WritePlan>> {
@@ -393,6 +401,9 @@ mod tests {
         assert!(!mentions("xéléphant", "éléphant"));
         assert!(mentions("a graphes graphe", "graphe"), "occurrence suivante");
         assert!(!mentions("abc", ""));
+        assert!(mentions("xa-a-a", "a-a"), "occurrences qui se chevauchent");
+        assert!(mentions("éa-a-a", "a-a"));
+        assert!(!mentions("xa-a-ax", "a-a"));
     }
 
     #[test]
