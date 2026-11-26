@@ -173,6 +173,17 @@ export function mockBackend(): Backend {
       est_output_tokens: 2000,
       est_cost_usd: 0,
     }),
+    scanVaultPath: async (path) => {
+      const p = path.trim().replace(/[\\/]+$/, "");
+      const name = p.split(/[\\/]/).pop() ?? p;
+      const vault = (n: string) => ({ name: n, path: `${p}/${n}`, notes_estimate: null as number | null });
+      const base = { path: p, vaults: [], truncated: false, message: null };
+      if (!p) return { ...base, kind: "invalid", message: "Indique un dossier." };
+      if (/nouveau|new/i.test(name)) return { ...base, kind: "missing" };
+      if (["Cours", "Perso", "Travail", "Main"].includes(name)) return { ...base, kind: "vault", vaults: [{ name, path: p, notes_estimate: 128 }] };
+      if (/obsidian/i.test(p)) return { ...base, kind: "parent", vaults: [vault("Cours"), vault("Perso"), vault("Travail")].map((v, i) => ({ ...v, notes_estimate: [128, 42, 76][i] })) };
+      return { ...base, kind: "empty" };
+    },
     detectLlms: async () => ({
       ollama: { base_url: "http://127.0.0.1:11434", reachable: true, models: ["qwen3:4b", "qwen2.5:7b"], error: null },
       agents: [{ name: "claude", adapter: "claude-code", path: "/usr/local/bin/claude" }],

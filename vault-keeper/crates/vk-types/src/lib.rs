@@ -15,8 +15,10 @@ pub mod distill;
 pub mod provider;
 pub use detect::{DetectedAgent, LlmDetection, OllamaProbe};
 pub mod system;
+pub mod vault_scan;
 pub use capture::{CaptureOutput, CapturedFact, FactKind, FactStatus, SessionRecap};
 pub use distill::{DistillLink, DistillOutput};
+pub use vault_scan::{FoundVault, VaultScan, VaultScanKind};
 
 /// Identifiant de job (hex, 16 caractères).
 pub type JobId = String;

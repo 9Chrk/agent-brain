@@ -6,6 +6,7 @@ import { Pre } from "../../components/ui";
 import { Logo } from "../../brand/Logo";
 import { diamondFrame } from "../../brand/diamond";
 import { nextQuestion } from "./flow";
+import { VaultPicker } from "./VaultPicker";
 import { estimateTotal, initialDraft, isEmpty, optionGlyph, progressRatio, summaryLines, toggleOption } from "./view";
 import "./onboarding.css";
 
@@ -295,6 +296,7 @@ export function Onboarding({ go }: Partial<ScreenProps> = {}) {
                 />
               </div>
             ))}
+          {cur.id === "vault_path" && typeof draft === "string" && <VaultPicker value={draft} onPick={setDraft} />}
           {cur.kind === "path" && <p className="hint">Chemin absolu ou commençant par « ~ ». Tu pourras le changer plus tard dans Coffres.</p>}
           <div className="onb-actions">
             {history.length > 0 && (

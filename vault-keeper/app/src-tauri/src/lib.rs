@@ -189,6 +189,12 @@ fn explain_route(
     s.engine.explain_route(&file_name, &text, vault.as_deref()).map_err(e)
 }
 
+/// Analyse en lecture seule du dossier choisi pour le coffre (onboarding).
+#[tauri::command]
+fn scan_vault_path(path: String) -> vk_types::VaultScan {
+    vk_onboarding::scan_vault_path(&path)
+}
+
 #[tauri::command]
 fn detect_llms(s: State<'_, AppState>) -> LlmDetection {
     s.engine.detect_llms()
@@ -408,6 +414,7 @@ pub fn run() {
             set_thermal_mode,
             explain_route,
             detect_llms,
+            scan_vault_path,
             get_profile,
             save_profile,
             profile_json,

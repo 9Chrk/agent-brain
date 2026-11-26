@@ -395,5 +395,8 @@ pub fn write_custom_needs(path: &Path, content: &str) -> VkResult<()> {
     std::fs::write(path, content).map_err(|e| VkError::Other(e.to_string()))
 }
 
+pub mod scan;
+pub use scan::scan_vault_path;
+
 #[cfg(test)]
 mod tests;

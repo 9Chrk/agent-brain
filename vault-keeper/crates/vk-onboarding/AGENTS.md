@@ -6,4 +6,6 @@
 
 **Étendre** : `docs/extending/add-question.md` (aucun code).
 
+**Scan du coffre** : `scan_vault_path(&str) -> VaultScan` (`scan.rs`, lecture seule, borné : profondeur 2, 2000 entrées, 50 coffres ; ignore cachés / `node_modules` / liens symboliques) → `Vault | Parent | Empty | Missing | InsideVault | Invalid`.
+
 **Tests** : `cargo test -p vk-onboarding` (valide le questionnaire et **tous** les presets livrés).
