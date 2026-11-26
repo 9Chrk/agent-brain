@@ -354,7 +354,21 @@ fn print_job(j: &Job) {
 }
 
 fn main() -> Result<()> {
-    let cli = Cli::parse();
+    // `vk guard` passe avant clap : une dérive de drapeaux ne doit jamais renvoyer 2
+    // (= bloquer tous les appels d'outils). Il ne lit que stdin.
+    let args: Vec<std::ffi::OsString> = std::env::args_os().collect();
+    if args.get(1).is_some_and(|a| a == "guard") {
+        std::process::exit(guard::run());
+    }
+    // Hooks capture / contexte : une erreur d'usage ne doit jamais bloquer l'agent (code 0).
+    let cli = match Cli::try_parse() {
+        Ok(c) => c,
+        Err(e) if args.iter().any(|a| a == "--hook") && e.use_stderr() => {
+            eprintln!("{e}");
+            std::process::exit(0);
+        }
+        Err(e) => e.exit(),
+    };
     let json = cli.json;
     // Hooks : jamais d'échec bruyant (code 0).
     match &cli.cmd {
