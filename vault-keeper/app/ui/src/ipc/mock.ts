@@ -12,6 +12,7 @@ import type { Stage } from "./generated/Stage";
 import type { ThermalMode } from "./generated/ThermalMode";
 import type { ThermalStatus } from "./generated/ThermalStatus";
 import { MOCK_NOTE_COUNT, mockSearch } from "./mockSearch";
+import { failureCount, makeFailedJobs, makeLiveOcrFailure } from "./fixtures/failures";
 
 const now = () => new Date().toISOString();
 
@@ -69,6 +70,19 @@ export function mockBackend(): Backend {
     app: { ascii_background: true, updates: false, language: "fr", default_pipeline: "ingest-default", preview_prompts: true, thermal_mode: "balanced" },
   };
   const emit = (e: Event) => listeners.forEach((l) => l(e));
+  // Fixture `?pannes=<n>` : avalanche d'échecs puis rafale OCR (fixtures/failures.ts).
+  const pannes = typeof location !== "undefined" ? failureCount(location.search) : 0;
+  if (pannes > 0) {
+    jobs.push(...makeFailedJobs(pannes));
+    let live = 0;
+    const rafale = setInterval(() => {
+      live++;
+      const j = makeLiveOcrFailure(live);
+      jobs.unshift(j);
+      emit({ type: "job_updated", job: j });
+      if (live >= 40) clearInterval(rafale);
+    }, 3000);
+  }
   /** Démo : un job déposé franchit une étape toutes les ~0,9 s jusqu'à être appliqué. */
   const STEPS: Stage[] = ["detect", "convert", "archive", "redact", "classify", "route", "distill", "plan", "apply", "garden"];
   const simulate = (j: Job) => {
@@ -100,7 +114,7 @@ export function mockBackend(): Backend {
     fan_speed_readable: false,
   });
   const status = (): Status => ({
-    counts: { applied: 1, needs_review: 1, running: 1, skipped: 1 },
+    counts: { applied: 1, needs_review: 1, running: 1, skipped: 1, failed: jobs.filter((j) => j.state === "failed").length },
     pending_jobs: 1,
     pending_tokens: 1800,
     paused: paused ? [{ scope: "global" }] : [],
@@ -115,7 +129,7 @@ export function mockBackend(): Backend {
   const questions: Question[] = MOCK_QUESTIONNAIRE;
   const b: Backend = {
     status: async () => status(),
-    listJobs: async (state) => jobs.filter((j) => !state || j.state === state),
+    listJobs: async (state, limit) => jobs.filter((j) => !state || j.state === state).slice(0, limit),
     submitPaths: async (paths, vault) => {
       const created = paths.map((p, i) => job(`${Date.now().toString(16)}${i}`.slice(0, 16).padEnd(16, "0"), p.split(/[\\/]/).pop() ?? p, "queued", "detect"));
       created.forEach((j) => (j.vault = vault ?? "etude"));
