@@ -1263,3 +1263,14 @@ fn estimation_bornee_par_le_pipeline_et_remise_a_zero_apres_distill() {
     assert_eq!(done.state, JobState::Applied, "{:?}", done.last_error);
     assert_eq!(done.est_tokens, 0);
 }
+
+#[test]
+fn pause_globale_persistee_initialise_le_jeton_annule() {
+    let env = env("auto", "");
+    env.e.set_pause(PauseScope::Global, true).unwrap();
+    // Réouverture sur la même base : le jeton global démarre annulé, comme en cours de session.
+    let reopened = Engine::open(env.e.paths.clone(), env.e.presets_dir.clone(), Arc::new(vk_secrets::MemoryStore::default())).unwrap();
+    assert!(reopened.cancel_token_for("cloud").is_cancelled(), "jeton LLM déjà annulé à l'ouverture");
+    let t = reopened.cancel_token_for_tools("job-x");
+    assert!(!t.is_cancelled(), "le jeton des outils gratuits reste actif");
+}

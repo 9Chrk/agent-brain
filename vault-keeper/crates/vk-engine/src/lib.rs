@@ -156,6 +156,10 @@ impl Engine {
         let http = GuardedHttp::new(EgressGuard::from_profile(&profile)?, sink);
         let lock_dir = paths.data_dir.join("locks");
         let thermal = Arc::new(thermal::Thermal::new(profile.app.thermal_mode));
+        let cancel_global = CancelToken::new();
+        if queue.is_paused(&PauseScope::Global)? {
+            cancel_global.cancel();
+        }
         let e = Arc::new(Self {
             paths,
             presets_dir,
@@ -167,7 +171,7 @@ impl Engine {
             http: RwLock::new(http),
             secrets,
             overrides: RwLock::new(BTreeMap::new()),
-            cancel_global: RwLock::new(CancelToken::new()),
+            cancel_global: RwLock::new(cancel_global),
             cancel_provider: Mutex::new(BTreeMap::new()),
             active: Mutex::new(BTreeMap::new()),
             write_gate: Mutex::new(()),

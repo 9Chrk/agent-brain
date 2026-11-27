@@ -87,11 +87,16 @@ impl Engine {
             if kind == FileKind::Pdf {
                 let raster = PdfRaster::open(raw).map_err(|e| VkError::Other(format!("{} : {e}", job.source.name)))?;
                 let o = ocr_pdf_pages(&raster, &cancel, limits::OCR_DEADLINE, |png, t| vk_agents::tools::ocr_image(png, &lang, t, &cancel))
-                    .map_err(|e| VkError::Other(format!("{} : {e}", job.source.name)))?;
+                    .map_err(|e| match e {
+                        VkError::Cancelled => VkError::Cancelled,
+                        other => VkError::Other(format!("{} : {other}", job.source.name)),
+                    })?;
                 return Ok(Ok(Doc { title, text: o.text, meta: o.meta }));
             }
-            let text = vk_agents::tools::ocr_image(raw, &lang, Duration::from_secs(300), &cancel)
-                .map_err(|e| VkError::Other(format!("{} : {}", job.source.name, court(&e.to_string()))))?;
+            let text = vk_agents::tools::ocr_image(raw, &lang, Duration::from_secs(300), &cancel).map_err(|e| match e {
+                VkError::Cancelled => VkError::Cancelled,
+                other => VkError::Other(format!("{} : {}", job.source.name, court(&other.to_string()))),
+            })?;
             return Ok(Ok(Doc { title, text, meta: vec![("outil".into(), "ocr".into())] }));
         }
         // Autres outils (transcription) : fichier source nécessaire.
