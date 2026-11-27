@@ -50,6 +50,6 @@
 - **Confirmation discrète** : ajoute simplement une petite mention entre crochets en fin de réponse uniquement lorsqu'une note a été enregistrée (ex. `[PersonalVault mis à jour]`).
 
 ## 10. Pipeline automatique `kb` (hooks Obsidian)
-- La capture est **automatique** : les hooks Stop / PreCompact / SessionEnd extraient les faits durables et les récaps de session vers les coffres (`~/.agents/legacy/kb/`, doc : `~/.agents/legacy/kb/README.md`). Pas besoin de demander à l'utilisateur s'il faut « ajouter au coffre ».
+- La capture est **automatique** : les hooks Stop / PreCompact / SessionEnd extraient les faits durables et les récaps de session vers les coffres (`~/.agents/legacy/kb/`, doc : `~/.agents/legacy/kb/README.md`). Pas besoin de demander à l'utilisateur s'il faut « ajouter au coffre ». L'état et l'exécution restent dans `~/.agents/kb/` (liens vers `legacy/kb/`) : ne jamais lancer `python3 -m kb` depuis `legacy/`, cela créerait une seconde file.
 - Les §8 et §9 restent valables pour les décisions importantes, mais n'écris jamais dans `00-Index/AUTO-INDEX.md`, `00-Index/QUALITE.md` ni les MOC de ULBVault (générés).
 - Nouveau dossier, couleur de graphe ou règle de routage → modifier `~/.agents/legacy/kb/config.json`, jamais le code. Diagnostic : `~/.agents/legacy/bin/kb status`.
