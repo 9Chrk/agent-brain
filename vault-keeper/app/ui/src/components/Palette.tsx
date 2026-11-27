@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { PAGES, SECTIONS, type ScreenId } from "../nav";
 import { useVk } from "../store";
+import { TOUR_UI } from "../features/tour/steps";
 import { Icon, type IconName } from "./Icon";
 
 interface Item {
@@ -13,7 +14,7 @@ interface Item {
 
 /** Recherche ⌘/Ctrl+K : écrans (groupés par section) et actions. Tout est faisable au clavier. */
 export function Palette({ onClose, go }: { onClose: () => void; go: (s: ScreenId) => void }) {
-  const { b, globalPaused, refresh, toast, status } = useVk();
+  const { b, globalPaused, refresh, toast, status, startTour } = useVk();
   const [q, setQ] = useState("");
   const [sel, setSel] = useState(0);
   const items = useMemo(() => {
@@ -22,12 +23,13 @@ export function Palette({ onClose, go }: { onClose: () => void; go: (s: ScreenId
       ...PAGES.map((p) => ({ label: p.label, icon: p.icon, group: "Aller à", where: [sectionOf(p.id), p.key ? `⌘${p.key}` : ""].filter(Boolean).join(" · "), run: () => go(p.id) })),
       { label: globalPaused ? "Reprendre tout" : "Mettre tout en pause", icon: globalPaused ? "play" : "pause", group: "Actions", where: "⌘⇧P", run: () => b?.setPause({ scope: "global" }, !globalPaused) },
       { label: "Annuler les écritures de la dernière heure", icon: "history", group: "Actions", where: "Historique", run: async () => toast(`${(await b!.undoHours(1))[0]} écriture(s) annulée(s)`, "ok") },
+      { label: TOUR_UI.restart, icon: "onboarding", group: "Actions", run: startTour },
       { label: "Rafraîchir", icon: "refresh", group: "Actions", run: refresh },
       ...(status?.vaults ?? []).map(([id]) => ({ label: `Jardiner le coffre ${id}`, icon: "vaults" as IconName, group: "Coffres", run: async () => toast(`${await b!.garden(id)} fichier(s) mis à jour`, "ok") })),
     ];
     const n = q.trim().toLowerCase();
     return n ? base.filter((i) => `${i.label} ${i.where ?? ""}`.toLowerCase().includes(n)) : base;
-  }, [q, b, globalPaused, go, refresh, toast, status]);
+  }, [q, b, globalPaused, go, refresh, toast, status, startTour]);
 
   const run = (i: number) => {
     items[i]?.run();

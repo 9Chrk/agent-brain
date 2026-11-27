@@ -5,6 +5,7 @@
 import type { Backend, LintReport, ProfileJson, Question, RouteDecision, SearchHit, VaultCandidate, VaultDetection } from "../api";
 import { refsOf } from "../../features/vaults/model";
 import { MOCK_QUESTIONNAIRE } from "../mock-questionnaire";
+import { MOCK_PRESETS, applyMockPreset, presetDiff, presetInfo, presetOf } from "../mockPresets";
 import type { Event } from "../generated/Event";
 import type { HistoryDiff } from "../generated/HistoryDiff";
 import type { Job } from "../generated/Job";
@@ -759,6 +760,24 @@ export function demoBackend(search: string = typeof location !== "undefined" ? l
         w.profile = { ...w.profile, default_vault: "main", vaults: [{ id: "main", path, archive_dir: "99-Archives", inbox_dir: "00-Inbox", sensitivity: "private", policy: "review", auto_threshold: 0.8, git_snapshot: false, gardened: true, folders: { "00-Inbox": {} } }] };
       }
       return null;
+    },
+    scanVaultPath: async (path) => {
+      const p = path.trim().replace(/[\\/]+$/, "");
+      const name = p.split(/[\\/]/).pop() ?? p;
+      const vault = (n: string) => ({ name: n, path: `${p}/${n}`, notes_estimate: null as number | null });
+      const base = { path: p, vaults: [], truncated: false, message: null };
+      if (!p) return { ...base, kind: "invalid", message: "Indique un dossier." };
+      if (/nouveau|new/i.test(name)) return { ...base, kind: "missing" };
+      if (["Cours", "Perso", "Travail", "Main", "ULBVault", "PersonalVault", "TravailVault"].includes(name)) return { ...base, kind: "vault", vaults: [{ name, path: p, notes_estimate: 128 }] };
+      if (/obsidian/i.test(p)) return { ...base, kind: "parent", vaults: [vault("ULBVault"), vault("PersonalVault"), vault("TravailVault")].map((v, i) => ({ ...v, notes_estimate: [128, 42, 76][i] })) };
+      return { ...base, kind: "empty" };
+    },
+    listPresets: async () => MOCK_PRESETS.map((x) => presetInfo(x, w.profile)),
+    previewPreset: async (id) => presetDiff(presetOf(id), w.profile),
+    applyPreset: async (id) => {
+      const [next, diff] = applyMockPreset(presetOf(id), w.profile);
+      w.profile = next;
+      return diff;
     },
     onEvent: async (cb) => {
       listeners.push(cb);

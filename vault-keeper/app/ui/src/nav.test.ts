@@ -15,10 +15,10 @@ describe("navigation", () => {
     expect(SECTIONS.at(-1)?.foot).toBe(true);
   });
 
-  it("Réglages porte Machine et Sécurité en onglets, depuis le parent comme depuis un enfant", () => {
+  it("Réglages porte Machine, Sécurité et Comment ça marche en onglets, depuis le parent comme depuis un enfant", () => {
     const ids = (id: string) => tabsOf(id).map((p) => p.id);
-    expect(ids("settings")).toEqual(["settings", "machine", "audit"]);
-    expect(ids("audit")).toEqual(["settings", "machine", "audit"]);
+    expect(ids("settings")).toEqual(["settings", "machine", "audit", "howto"]);
+    expect(ids("audit")).toEqual(["settings", "machine", "audit", "howto"]);
     expect(tabsOf("home")).toEqual([]);
   });
 

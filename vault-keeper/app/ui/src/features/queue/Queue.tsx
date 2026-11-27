@@ -115,7 +115,7 @@ export function Queue({ go }: ScreenProps) {
         </>
       }
     >
-      {list.length === 0 && <Empty>{f === "all" ? "Rien en cours. Les fichiers déposés ou détectés apparaissent ici le temps de leur traitement." : "Aucun job dans cet état."}</Empty>}
+      {list.length === 0 && (f === "all" ? <Empty kind="queue" go={go} /> : <Empty>Aucun job dans cet état.</Empty>)}
       {list.length > 0 && (
         <>
           <div style={{ overflowX: "auto" }}>

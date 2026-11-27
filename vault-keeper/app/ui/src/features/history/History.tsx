@@ -50,7 +50,7 @@ function UndoWindow({ onDone }: { onDone: () => void }) {
 }
 
 /** Historique : ce que chaque job terminé a réellement écrit, avec diff et ouverture dans Obsidian. */
-export function History(_: ScreenProps) {
+export function History({ go }: ScreenProps) {
   const { b, jobs, toast, refresh } = useVk();
   const [confirmPurge, setConfirmPurge] = useState<string | null>(null);
   const [items, setItems] = useState<HistoryEntry[]>([]);
@@ -127,6 +127,7 @@ export function History(_: ScreenProps) {
     <Panel
       plain
       title="Écritures"
+      help="annulation"
       actions={
         <>
           <div className="chips" role="tablist" aria-label="Filtrer l'historique par état">
@@ -174,11 +175,11 @@ export function History(_: ScreenProps) {
       }
     >
       {filtered.length === 0 ? (
-        <Empty>
-          {items.length === 0
-            ? "Aucun résultat pour l'instant : les jobs terminés apparaîtront ici."
-            : "Aucune entrée ne correspond à ce filtre."}
-        </Empty>
+        items.length === 0 ? (
+          <Empty kind="history" go={go} />
+        ) : (
+          <Empty>Aucune entrée ne correspond à ce filtre.</Empty>
+        )
       ) : (
         <>
           <ul className="hist">

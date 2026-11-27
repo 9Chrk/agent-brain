@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AsciiBackground } from "./ascii/AsciiBackground";
 import { fxSweep } from "./ascii/bus";
 import { useVk } from "./store";
@@ -12,6 +12,9 @@ import { Icon } from "./components/Icon";
 import { Decode } from "./components/Decode";
 import { installSpotlight } from "./components/spotlight";
 import { Onboarding } from "./features/onboarding/Onboarding";
+import { Tour } from "./features/tour/Tour";
+import { TOUR_STEPS } from "./features/tour/steps";
+import * as tourEngine from "./features/tour/tourEngine";
 import { NotificationsProvider, useNotifications } from "./features/notifications/NotificationsProvider";
 import { NotificationCenter } from "./features/notifications/NotificationCenter";
 import { Bell } from "./features/notifications/Bell";
@@ -29,13 +32,26 @@ export function App() {
 
 function Shell() {
   const notif = useNotifications();
-  const { status, scene, b, globalPaused, jobs } = useVk();
+  const { status, scene, b, globalPaused, jobs, tourRequest } = useVk();
   const [screen, setScreen] = useState<ScreenId>(() => {
     const s = readPref("vk.screen", "home");
     return PAGES.some((p) => p.id === s) ? s : "home";
   });
   const [palette, setPalette] = useState(false);
   const [ascii, setAscii] = useState<boolean>(() => readPref("vk.ascii", true));
+  const [tour, setTour] = useState<tourEngine.TourState>(tourEngine.idle);
+  const hadFirstRun = useRef(false);
+  useEffect(() => {
+    if (tourRequest > 0) setTour(tourEngine.start());
+  }, [tourRequest]);
+  const totalTour = TOUR_STEPS.length;
+  const endTour = useCallback((to: "done" | "skipped") => {
+    tourEngine.saveTourStatus(to);
+    setTour(tourEngine.idle());
+  }, []);
+  const tourNext = useCallback(() => (tour.index >= totalTour - 1 ? endTour("done") : setTour((t) => tourEngine.next(t, totalTour))), [tour.index, totalTour, endTour]);
+  const tourPrev = useCallback(() => setTour((t) => tourEngine.prev(t)), []);
+  const tourSkip = useCallback(() => endTour("skipped"), [endTour]);
   // barre latérale réduite en icônes (⌘B / ⌘\) et sections repliées : mémorisées
   const [collapsed, setCollapsed] = usePref<boolean>("vk.side.collapsed", false);
   const [folded, setFolded] = usePref<string[]>("vk.nav.folded", []);
@@ -111,7 +127,13 @@ function Shell() {
   const head = tabs[0] ?? page;
   const firstRun = status !== null && status.vaults.length === 0;
   useEffect(() => {
-    if (firstRun && screen !== "onboarding") setScreen("onboarding");
+    if (firstRun) {
+      hadFirstRun.current = true;
+      if (screen !== "onboarding") setScreen("onboarding");
+    } else if (hadFirstRun.current && screen !== "onboarding") {
+      hadFirstRun.current = false;
+      if (tourEngine.loadTourStatus() === null) setTour(tourEngine.start());
+    }
   }, [firstRun, screen]);
   const counts: Record<string, number> = { review, queue: running };
 
@@ -190,7 +212,7 @@ function Shell() {
             </div>
             <span className="dock-sep" aria-hidden="true" />
             <Bell />
-            <button className="btn btn-ghost search-btn" onClick={() => setPalette(true)} title="Palette de commandes (⌘K)">
+            <button className="btn btn-ghost search-btn" data-tour="palette" onClick={() => setPalette(true)} title="Palette de commandes (⌘K)">
               <Icon name="search" size={15} />
               Commandes <span className="kbd">⌘K</span>
             </button>
@@ -201,7 +223,7 @@ function Shell() {
           </div>
         </header>
 
-        <nav className="sidebar" aria-label="Écrans">
+        <nav className="sidebar" aria-label="Écrans" data-tour="nav">
           <div className={`side-scroll${glide ? " gliding" : ""}`} ref={sideScroll}>
             <span
               className="nav-glider"
@@ -230,7 +252,7 @@ function Shell() {
           ) : (
             <div className="page" key={page.id}>
               {page.id !== "home" && page.id !== "search" && page.id !== "onboarding" && (
-                <header className={`page-head${tabs.length ? " has-tabs" : ""}`}>
+                <header className={`page-head${tabs.length ? " has-tabs" : ""}`} data-tour="page-head">
                   <div>
                     {(section.label || section.foot) && <span className="page-eyebrow">{section.label || "Système"}</span>}
                     <h1>
@@ -259,6 +281,7 @@ function Shell() {
       <Toasts />
       <NotificationCenter go={go} />
       {palette && <Palette onClose={() => setPalette(false)} go={go} />}
+      {tour.status === "active" && <Tour index={tour.index} onNext={tourNext} onPrev={tourPrev} onSkip={tourSkip} go={go} />}
       <Splash />
     </>
   );

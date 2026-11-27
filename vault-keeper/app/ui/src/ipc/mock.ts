@@ -12,6 +12,7 @@ import type { Stage } from "./generated/Stage";
 import type { ThermalMode } from "./generated/ThermalMode";
 import type { ThermalStatus } from "./generated/ThermalStatus";
 import { MOCK_NOTE_COUNT, mockSearch } from "./mockSearch";
+import { MOCK_PRESETS, applyMockPreset, presetDiff, presetInfo, presetOf } from "./mockPresets";
 import { failureCount, makeFailedJobs, makeLiveOcrFailure } from "./fixtures/failures";
 
 const now = () => new Date().toISOString();
@@ -336,6 +337,24 @@ export function mockBackend(): Backend {
     reindexNotes: async () => MOCK_NOTE_COUNT,
     questionnaire: async () => questions,
     finishOnboarding: async () => null,
+    scanVaultPath: async (path) => {
+      const p = path.trim().replace(/[\\/]+$/, "");
+      const name = p.split(/[\\/]/).pop() ?? p;
+      const vault = (n: string) => ({ name: n, path: `${p}/${n}`, notes_estimate: null as number | null });
+      const base = { path: p, vaults: [], truncated: false, message: null };
+      if (!p) return { ...base, kind: "invalid", message: "Indique un dossier." };
+      if (/nouveau|new/i.test(name)) return { ...base, kind: "missing" };
+      if (["Cours", "Perso", "Travail", "Main", "ULBVault", "PersonalVault", "AgentsVault"].includes(name)) return { ...base, kind: "vault", vaults: [{ name, path: p, notes_estimate: 128 }] };
+      if (/obsidian/i.test(p)) return { ...base, kind: "parent", vaults: [vault("Cours"), vault("Perso"), vault("Travail")].map((v, i) => ({ ...v, notes_estimate: [128, 42, 76][i] })) };
+      return { ...base, kind: "empty" };
+    },
+    listPresets: async () => MOCK_PRESETS.map((x) => presetInfo(x, profile)),
+    previewPreset: async (id) => presetDiff(presetOf(id), profile),
+    applyPreset: async (id) => {
+      const [next, diff] = applyMockPreset(presetOf(id), profile);
+      profile = next;
+      return diff;
+    },
     onEvent: async (cb) => {
       listeners.push(cb);
       return () => listeners.splice(listeners.indexOf(cb), 1);

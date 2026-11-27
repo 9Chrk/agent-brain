@@ -79,6 +79,11 @@ export const ICONS = {
   onboarding: {
     d: "M3.75 16.25 12 8M11 7l2 2M15 2.75v3M13.5 4.25h3M16.25 10v2M15.25 11h2M7.5 3v2M6.5 4h2",
   },
+  /** Comment ça marche : parcours d'un fichier étape par étape. */
+  howto: {
+    d: "M5.5 5.5a1.75 1.75 0 1 1-3.5 0 1.75 1.75 0 0 1 3.5 0ZM5.5 5.5h7a2.25 2.25 0 0 1 0 4.5h-5a2.25 2.25 0 0 0 0 4.5h8.75M14 12.25l2.25 2.25L14 16.75",
+    fill: "M5.5 5.5a1.75 1.75 0 1 1-3.5 0 1.75 1.75 0 0 1 3.5 0Z",
+  },
 
   // ---- actions et coque
   pause: { d: "M7.25 4.75v10.5M12.75 4.75v10.5" },

@@ -5,10 +5,11 @@ import type { ScreenProps } from "../../nav";
 import { TINTS } from "../search/Search";
 import type { Tint } from "../search/EngravingBackground";
 import { readPref, writePref } from "../../components/collapse";
+import { TOUR_UI } from "../tour/steps";
 
 /** Réglages : apparence, configuration guidée, profil TOML brut (avancé). L'annulation vit dans Historique. */
 export function Settings({ ascii, setAscii, go }: ScreenProps) {
-  const { b, toast, refresh } = useVk();
+  const { b, toast, refresh, startTour } = useVk();
   const [toml, setToml] = useState("");
   const [tint, setTint] = useState<Tint>(() => readPref<Tint>("vk.search.tint", "theme"));
   const pickTint = (t: Tint) => {
@@ -42,6 +43,22 @@ export function Settings({ ascii, setAscii, go }: ScreenProps) {
                 </button>
               ))}
             </div>
+          </div>
+        </div>
+      </Panel>
+      <Panel title="Visite guidée" tour="tour-restart">
+        <div className="setting">
+          <div>
+            <b>Revoir la visite de l'interface</b>
+            <p className="hint">Quelques étapes pour retrouver où est chaque chose. Tu peux la quitter à tout moment avec Échap.</p>
+          </div>
+          <div className="row">
+            <button className="btn" onClick={() => go("howto")}>
+              Comment ça marche
+            </button>
+            <button className="btn" onClick={startTour}>
+              {TOUR_UI.restart}
+            </button>
           </div>
         </div>
       </Panel>

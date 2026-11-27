@@ -1,4 +1,12 @@
-# Preset « Cours / études ».
+# Cours / études — tes cours, tes exercices et tes examens, rangés au même endroit.
+# Pour qui : étudiant·e (lycée, fac, école) qui veut des fiches propres par notion.
+# Un cours est découpé en petites notes liées entre elles (action `split`).
+[preset]
+name = "Cours / études"
+summary = "Range tes cours, exercices et examens, et découpe chaque cours en petites fiches."
+audience = "Étudiant·e"
+order = 1
+
 [[vaults]]
 id = "main"
 [vaults.folders."00-Inbox"]
@@ -7,16 +15,31 @@ desc = "À valider / classer"
 [vaults.folders."01-Cours"]
 color = "#38bdf8"
 default_type = "fiche"
-desc = "Fiches atomiques de notions"
+desc = "Fiches de cours, une notion par note"
 [vaults.folders."02-Exercices"]
 color = "#a3e635"
 default_type = "note"
+desc = "Exercices, TD, TP et leurs corrigés"
 [vaults.folders."03-Examens"]
 color = "#f43f5e"
 default_type = "note"
+desc = "Examens, partiels et annales"
 
 [[routing.rules]]
-pattern = "(cours|chapitre|lecture|slides?|td|tp)"
+pattern = '(examen|partiel|annales?|interro|devoir.surveill)'
+action = "route"
+vault = "main"
+folder = "03-Examens"
+
+[[routing.rules]]
+pattern = '(exercices?|corrig|\btd\b|\btp\b)'
+action = "route"
+vault = "main"
+folder = "02-Exercices"
+
+[[routing.rules]]
+pattern = '(cours(?:[^e]|$)|chapitre|lecture|slides?|syllabus|polycopi)'
 action = "route"
 vault = "main"
 folder = "01-Cours"
+write_action = "split"

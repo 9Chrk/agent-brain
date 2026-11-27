@@ -1,18 +1,51 @@
-# Preset « Vie perso / admin » : l'administratif et la santé ne quittent jamais la machine.
+# Vie perso / admin — papiers, santé, finances. Tout reste sur ta machine.
+# Pour qui : toute personne qui veut classer ses factures, ses papiers et ses documents de santé.
+# Les dossiers sont « secrets » : seul un modèle local peut les lire, jamais le cloud.
+[preset]
+name = "Vie perso / admin"
+summary = "Classe tes papiers, ta santé et tes finances. Rien de tout ça ne quitte ton ordinateur."
+audience = "Tout le monde"
+order = 4
+
 [[vaults]]
 id = "main"
 [vaults.folders."20-Perso"]
 color = "#818cf8"
 default_type = "note"
+desc = "Notes personnelles"
 [vaults.folders."21-Administratif"]
 color = "#f87171"
 sensitivity = "secret"
+desc = "Factures, papiers officiels (reste en local)"
 [vaults.folders."22-Sante"]
 color = "#4ade80"
 sensitivity = "secret"
+desc = "Santé et rendez-vous médicaux (reste en local)"
+[vaults.folders."23-Finances"]
+color = "#fcd34d"
+sensitivity = "secret"
+desc = "Banque, budget, assurances (reste en local)"
 
 [[routing.rules]]
-pattern = "(recu|reçu|facture|factuur|invoice|fiche.de.paie|avertissement|impot|impôt)"
+pattern = '(recu|reçu|facture|factuur|invoice|fiche.de.paie|avertissement|impot|impôt)'
 action = "route"
 vault = "main"
 folder = "21-Administratif"
+
+[[routing.rules]]
+pattern = '(bail|quittance|mairie|passeport|carte.d.identit|attestation)'
+action = "route"
+vault = "main"
+folder = "21-Administratif"
+
+[[routing.rules]]
+pattern = '(ordonnance|mutuelle|m[eé]decin|prise.de.sang|vaccin|sant[eé])'
+action = "route"
+vault = "main"
+folder = "22-Sante"
+
+[[routing.rules]]
+pattern = '(relev[eé].bancaire|banque|virement|\brib\b|budget|assurance)'
+action = "route"
+vault = "main"
+folder = "23-Finances"

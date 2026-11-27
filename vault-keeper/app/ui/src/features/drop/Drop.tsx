@@ -228,7 +228,7 @@ export function Drop({ go }: ScreenProps) {
       )}
 
       <div className="dp-layout">
-        <section className="panel dp-composer" aria-label="Nouveau dépôt" aria-busy={busy}>
+        <section className="panel dp-composer" aria-label="Nouveau dépôt" aria-busy={busy} data-tour="dropzone">
           <header className="dp-head">
             <div className="segmented dp-tabs" role="tablist" aria-label="Type de dépôt">
               {TABS.map((t) => (

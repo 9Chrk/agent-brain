@@ -3,6 +3,7 @@ import type { LintReport, LlmPolicy, ProfileJson, VaultCandidate, VaultCfg, Vaul
 import type { ScreenProps } from "../../nav";
 import { useVk } from "../../store";
 import { Icon, type IconName } from "../../components/Icon";
+import { Help } from "../../components/Help";
 import { readPref, writePref } from "../../components/collapse";
 import { Decode } from "../../components/Decode";
 import {
@@ -111,7 +112,7 @@ export function Vaults({ go }: ScreenProps) {
         <aside className="vx-list" aria-label="Tes coffres" data-ascii-mask>
           <header className="vx-list-head">
             <span className="vx-kicker">
-              {p.vaults.length} coffre{p.vaults.length > 1 ? "s" : ""}
+              {p.vaults.length} coffre{p.vaults.length > 1 ? "s" : ""} <Help term="coffre" />
             </span>
             <button className={`vx-add-btn${selId === ADD ? " on" : ""}`} onClick={() => setWanted(ADD)} title="Ajouter un coffre Obsidian existant">
               <Icon name="plus" size={14} /> Ajouter

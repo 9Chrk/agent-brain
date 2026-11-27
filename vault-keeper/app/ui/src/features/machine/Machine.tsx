@@ -178,7 +178,7 @@ export function Machine(_: ScreenProps) {
         </div>
       </Panel>
 
-      <Panel title="Profil de régulation" actions={busy ? <span className="hint">Application…</span> : undefined}>
+      <Panel title="Profil de régulation" help="thermique" tour="machine-modes" actions={busy ? <span className="hint">Application…</span> : undefined}>
         <div className="mc-modes" role="radiogroup" aria-label="Profil de régulation" aria-busy={busy != null}>
           {MODES.map((m) => {
             const on = st?.mode === m.id;

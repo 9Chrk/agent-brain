@@ -1,6 +1,8 @@
 import { useId, useState, type ReactNode } from "react";
 import { STATE_LABEL, type Job } from "../ipc/api";
+import { EMPTY } from "../help/empty";
 import { panelKey, usePref } from "./collapse";
+import { Help } from "./Help";
 import { Icon } from "./Icon";
 
 export interface PanelProps {
@@ -15,13 +17,17 @@ export interface PanelProps {
   defaultOpen?: boolean;
   /** Bloc unique d'un écran : ni cadre ni titre visible (le titre de page suffit), seulement la barre d'outils. */
   plain?: boolean;
+  /** Cible d'étape de la visite guidée (`data-tour`). */
+  tour?: string;
+  /** Terme du glossaire (`help/glossary.ts`) : pose un « ? » à côté du titre. */
+  help?: string;
 }
 
 /**
  * Panneau. L'en-tête est un bouton qui replie / déplie le contenu ; l'état est mémorisé par id
  * (`vk.panel.<id>`). Les actions restent cliquables à part et sont masquées une fois replié.
  */
-export function Panel({ title, actions, children, id, collapsible = true, defaultOpen = true, plain = false }: PanelProps) {
+export function Panel({ title, actions, children, id, collapsible = true, defaultOpen = true, plain = false, tour, help }: PanelProps) {
   const bodyId = useId();
   const [open, setOpen] = usePref<boolean>(panelKey(id, title), defaultOpen);
   const [opening, setOpening] = useState(false);
@@ -32,13 +38,18 @@ export function Panel({ title, actions, children, id, collapsible = true, defaul
   };
   if (plain)
     return (
-      <section className="panel-plain" aria-label={title}>
-        {actions && <div className="toolbar">{actions}</div>}
+      <section className="panel-plain" aria-label={title} data-tour={tour}>
+        {(actions || help) && (
+          <div className="toolbar">
+            {help && <Help term={help} />}
+            {actions}
+          </div>
+        )}
         {children}
       </section>
     );
   return (
-    <section className={`panel${isOpen ? "" : " folded"}`}>
+    <section className={`panel${isOpen ? "" : " folded"}`} data-tour={tour}>
       <header className="panel-head">
         {collapsible ? (
           <h2>
@@ -46,9 +57,13 @@ export function Panel({ title, actions, children, id, collapsible = true, defaul
               <Icon name="chevron" size={13} className="chev" />
               {title}
             </button>
+            {help && <Help term={help} />}
           </h2>
         ) : (
-          <h2>{title}</h2>
+          <h2>
+            {title}
+            {help && <Help term={help} />}
+          </h2>
         )}
         {actions && isOpen && <div className="row">{actions}</div>}
       </header>
@@ -83,14 +98,28 @@ export function Pre({ text, className }: { text: string; className?: string }) {
   return <pre className={className ?? "pre"}>{text}</pre>;
 }
 
-/** État vide : un glyphe, une phrase qui dit quoi faire (jamais juste « rien ici »). */
-export function Empty({ children }: { children: ReactNode }) {
+/** État vide : un glyphe, une phrase qui dit quoi faire (jamais juste « rien ici »).
+ *  `kind` = entrée de help/empty.ts (ce que c'est, pourquoi c'est vide, bouton vers l'action suivante). */
+export function Empty({ kind, go, children }: { kind?: string; go?: (page: string) => void; children?: ReactNode }) {
+  const t = kind ? EMPTY[kind] : undefined;
   return (
     <div className="empty-state">
       <span className="empty-glyph" aria-hidden="true">
         ◇
       </span>
-      <span>{children}</span>
+      {t ? (
+        <>
+          <b>{t.title}</b>
+          <span>{t.why}</span>
+          {t.action && go && (
+            <button className="btn btn-sm" onClick={() => go(t.action!.to)}>
+              {t.action.label}
+            </button>
+          )}
+        </>
+      ) : (
+        <span>{children}</span>
+      )}
     </div>
   );
 }

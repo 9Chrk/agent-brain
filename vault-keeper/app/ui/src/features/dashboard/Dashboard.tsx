@@ -78,7 +78,7 @@ export function Dashboard({ go }: ScreenProps) {
         </p>
       </header>
 
-      <nav className="hm-stats" aria-label="Aujourd'hui" data-ascii-mask>
+      <nav className="hm-stats" aria-label="Aujourd'hui" data-ascii-mask data-tour="home-stats">
         <button className={`hm-stat${review ? " hot" : ""}`} onClick={() => go("review")}>
           <span className="hm-l">À réviser</span>
           <span className="hm-v"><Count value={review} /></span>

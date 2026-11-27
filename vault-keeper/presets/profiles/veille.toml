@@ -1,0 +1,40 @@
+# Lecture / veille — articles, newsletters et « à lire plus tard ».
+# Pour qui : toute personne qui garde des liens et des articles pour s'informer.
+[preset]
+name = "Lecture / veille"
+summary = "Trie les articles, les newsletters et ta pile « à lire plus tard »."
+audience = "Curieux·se, veilleur·se"
+order = 6
+
+[[vaults]]
+id = "main"
+[vaults.folders."30-Articles"]
+color = "#38bdf8"
+default_type = "fiche"
+desc = "Articles lus, avec l'essentiel retenu"
+[vaults.folders."31-Newsletters"]
+color = "#c084fc"
+default_type = "note"
+desc = "Newsletters et lettres d'information"
+[vaults.folders."32-A-lire"]
+color = "#fbbf24"
+default_type = "note"
+desc = "Ta pile à lire plus tard"
+
+[[routing.rules]]
+pattern = '(newsletter|digest|substack|hebdo|weekly)'
+action = "route"
+vault = "main"
+folder = "31-Newsletters"
+
+[[routing.rules]]
+pattern = '(a.lire|read.?later|pocket|instapaper|to.?read)'
+action = "route"
+vault = "main"
+folder = "32-A-lire"
+
+[[routing.rules]]
+pattern = '(article|blog|medium|billet)'
+action = "route"
+vault = "main"
+folder = "30-Articles"

@@ -7,6 +7,7 @@ import { Logo } from "../../brand/Logo";
 import { Icon } from "../../components/Icon";
 import { diamondFrame } from "../../brand/diamond";
 import { nextQuestion } from "./flow";
+import { VaultPicker } from "./VaultPicker";
 import {
   PAGE_UI,
   estimateTotal,
@@ -366,6 +367,7 @@ export function Onboarding({ go }: Partial<ScreenProps> = {}) {
                 />
               </div>
             ))}
+          {cur.id === "vault_path" && typeof draft === "string" && <VaultPicker value={draft} onPick={setDraft} />}
           {cur.kind === "path" && <p className="hint">Chemin absolu ou commençant par « ~ ».</p>}
           <div className="onb-actions">
             {history.length > 0 && (

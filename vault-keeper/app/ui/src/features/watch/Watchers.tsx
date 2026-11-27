@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
+import type { ScreenProps } from "../../nav";
 import type { ProfileJson, WatcherCfg } from "../../ipc/api";
 import { useVk } from "../../store";
 import { Empty, Panel } from "../../components/ui";
+import { Help } from "../../components/Help";
 
 /** Dossiers suivis : chemin, coffre, pipeline, sensibilité, politique, filtres, pause. */
-export function Watchers() {
+export function Watchers({ go }: ScreenProps) {
   const { b, status, toast, refresh } = useVk();
   const [p, setP] = useState<ProfileJson | null>(null);
   useEffect(() => {
@@ -29,6 +31,7 @@ export function Watchers() {
     <Panel
       plain
       title="Surveillés"
+      help="dossier-suivi"
       actions={
         <>
           <button
@@ -48,7 +51,7 @@ export function Watchers() {
         </>
       }
     >
-      {p.watchers.length === 0 && <Empty>Aucun dossier surveillé. Le glisser-déposer reste disponible.</Empty>}
+      {p.watchers.length === 0 && <Empty kind="watch" go={go} />}
       {p.watchers.map((w, i) => (
         <fieldset key={i} className="form watcher">
           <legend>
@@ -69,7 +72,9 @@ export function Watchers() {
             Pipeline <input value={w.pipeline} onChange={(e) => update(i, { pipeline: e.target.value })} />
           </label>
           <label>
-            Sensibilité
+            <span>
+              Sensibilité <Help term="sensibilite" />
+            </span>
             <select value={w.sensitivity ?? ""} onChange={(e) => update(i, { sensitivity: (e.target.value || undefined) as WatcherCfg["sensitivity"] })}>
               <option value="">(celle du coffre)</option>
               <option value="public">publique</option>
