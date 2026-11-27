@@ -1,6 +1,6 @@
 # Parcours UI : résumé
 
-Généré le 2026-11-27T12:55:01.647Z (chromium headless, http://127.0.0.1:1430). 189 captures dans `screens/`.
+Généré le 2026-11-27T17:37:22.417Z (chromium headless, http://127.0.0.1:1430). 210 captures dans `screens/`.
 
 ## Mesures globales
 
@@ -17,7 +17,7 @@ Généré le 2026-11-27T12:55:01.647Z (chromium headless, http://127.0.0.1:1430)
 - Clics impossibles (interceptés/masqués) : « Rechercher ⌘K » : clic impossible : locator.click: Timeout 2500ms exceeded. ; « VPN Local » : clic impossible : locator.click: Timeout 2500ms exceeded.
 - Overlays qui ne se ferment pas à Échap : « Daily/2026-11-26 / OUVRIR » (.cx-inspector:not([aria-hidden="true"]))
 - Console (erreurs/avertissements uniques) : aucun
-- Débordements/troncatures (15) : 1440x900: debordement-visible ol.hm-trail « transcript-reunion-12-11 (3).vtt en cours · travail · redact » | 1440x900: debordement-visible li.hm-node.t-live « transcript-reunion-12-11 (3).vtt en cours · travail · redact » | 1024x700: debordement-visible ol.hm-trail « Cours12 (2).pdf en cours · etude · garden Cours9 (2).pdf en  » | 1024x700: debordement-visible li.hm-node.t-live « Cours12 (2).pdf en cours · etude · garden » | 1024x700: tronque-ellipsis span.hm-node-name « Contrat bail Ixelles (4).pdf » | 1024x700: debordement-visible li.hm-node.t-done « TP1 (2).pdf appliqué · etude » | long: debordement-visible ol.hm-trail « TP5 — Introduction détaillée aux notions fondamentales du ch » | long: debordement-visible li.hm-node.t-live « TP5 — Introduction détaillée aux notions fondamentales du ch »
+- Débordements/troncatures (17) : 1440x900: debordement-visible ol.hm-trail « transcript-reunion-12-11 (3).vtt en cours · travail · redact » | 1440x900: debordement-visible li.hm-node.t-live « transcript-reunion-12-11 (3).vtt en cours · travail · redact » | 1024x700: debordement-visible ol.hm-trail « Cours12 (2).pdf en cours · etude · garden Cours9 (2).pdf en  » | 1024x700: debordement-visible li.hm-node.t-live « Cours12 (2).pdf en cours · etude · garden » | 1024x700: tronque-ellipsis span.hm-node-name « Contrat bail Ixelles (4).pdf » | 1024x700: debordement-visible li.hm-node.t-done « TP1 (2).pdf appliqué · etude » | long: debordement-visible ol.hm-trail « TP5 — Introduction détaillée aux notions fondamentales du ch » | long: debordement-visible li.hm-node.t-live « TP5 — Introduction détaillée aux notions fondamentales du ch »
 - Mesures : nœuds DOM normal 1440 = 639, 1024 = 662; many = 637; bascule normal/many = ?/? ms
 
 ### Rechercher (`search`)
@@ -39,7 +39,7 @@ Généré le 2026-11-27T12:55:01.647Z (chromium headless, http://127.0.0.1:1430)
 - Clics impossibles (interceptés/masqués) : « File complète → » : clic impossible : locator.click: Timeout 2500ms exceeded.
 - Overlays qui ne se ferment pas à Échap : aucun
 - Console (erreurs/avertissements uniques) : aucun
-- Débordements/troncatures (5) : 1440x900: debordement-visible div#:r5:.panel-body « Cours5 (3).pdf en file etude · il y a 2 min TP4 (2).pdf en c » | long: debordement-visible div#:r5:.panel-body « Cours9 — Introduction détaillée aux notions fondamentales du » | long: tronque-ellipsis span.dp-name « Cours9 — Introduction détaillée aux notions fondamentales du » | errors: debordement-visible div#:r5:.panel-body « TP7.pdf en file etude · il y a 26 min TP9 (3).pdf à revoir e » | many: debordement-visible div#:r5:.panel-body « Notes rapides — séance 1 en cours perso · il y a 4 min Cours »
+- Débordements/troncatures (6) : 1440x900: debordement-visible div#:r5:.panel-body « Cours5 (3).pdf en file etude · il y a 2 min TP4 (2).pdf en c » | long: debordement-visible div#:r5:.panel-body « Cours9 — Introduction détaillée aux notions fondamentales du » | long: tronque-ellipsis span.dp-name « Cours9 — Introduction détaillée aux notions fondamentales du » | errors: debordement-visible div#:r5:.panel-body « TP7.pdf en file etude · il y a 26 min TP9 (3).pdf à revoir e » | many: debordement-visible div#:r5:.panel-body « Notes rapides — séance 1 en cours perso · il y a 4 min Cours » | avalanche: debordement-visible div#:r5:.panel-body « Notes rapides — séance 6 en file etude · il y a 4 min Cours5 »
 - Mesures : nœuds DOM normal 1440 = 385, 1024 = ?; many = 385; bascule normal/many = 623/554 ms
 
 ### À réviser (`review`)
@@ -84,7 +84,7 @@ Généré le 2026-11-27T12:55:01.647Z (chromium headless, http://127.0.0.1:1430)
 - Clics impossibles (interceptés/masqués) : aucun
 - Overlays qui ne se ferment pas à Échap : aucun
 - Console (erreurs/avertissements uniques) : aucun
-- Débordements/troncatures (4) : 1440x900: coupe-hidden input «  » | errors: coupe-hidden input «  » | long: coupe-hidden input «  » | many: coupe-hidden input «  »
+- Débordements/troncatures (5) : 1440x900: coupe-hidden input «  » | errors: coupe-hidden input «  » | long: coupe-hidden input «  » | many: coupe-hidden input «  » | avalanche: coupe-hidden input «  »
 - Mesures : nœuds DOM normal 1440 = 317, 1024 = ?; many = 317; bascule normal/many = 671/622 ms
 
 ### Aiguillage (`routing`)
@@ -95,7 +95,7 @@ Généré le 2026-11-27T12:55:01.647Z (chromium headless, http://127.0.0.1:1430)
 - Clics impossibles (interceptés/masqués) : aucun
 - Overlays qui ne se ferment pas à Échap : aucun
 - Console (erreurs/avertissements uniques) : aucun
-- Débordements/troncatures (4) : 1440x900: coupe-hidden input «  » | errors: coupe-hidden input «  » | long: coupe-hidden input «  » | many: coupe-hidden input «  »
+- Débordements/troncatures (5) : 1440x900: coupe-hidden input «  » | errors: coupe-hidden input «  » | long: coupe-hidden input «  » | many: coupe-hidden input «  » | avalanche: coupe-hidden input «  »
 - Mesures : nœuds DOM normal 1440 = 385, 1024 = ?; many = 385; bascule normal/many = 604/714 ms
 
 ### Modèles (`models`)
@@ -214,6 +214,46 @@ Déposer
 Déposer 
   - étape 24 : Déposer
 Déposer 
+
+## Scénario avalanche
+
+Accueil saturé d'échecs (`?scenario=avalanche`) : ≈ 900 en attente, ~90 en cours, ~210 en échec, rafale de 17 échecs récents en tête de `listJobs`, moteur en pause globale, nouvel échec toutes les ~2 s.
+
+### Accueil 1024x700
+
+- État : En pause — l'IA attend, la conversion continue. ; boutons pause/reprise : ["Reprendre"] ; compteurs : À réviser 24 ton accord est attendu | En cours 151 ≈ 15,0 M tok en attente | Appliqués aujourd'hui 22 80 en échec
+- Fil Activité : 8 ligne(s), dont 8 d'échec ; lignes tronquées : 0
+  - `hm-node t-fail` Cours4.pdf échec · etude tesseract : Error in pixReadStream: Pdf reading is not supported Leptonica Error in pixRead: pix not read: /Users/Jawad/Documents/ULB - Sciences Informatiques/BA1/MATH/F114 Mathématiques Q2/Cours4.pdf Error in pixRead: image file not f
+  - `hm-node t-fail` Cours3.pdf échec · etude tesseract : Error in pixReadStream: Pdf reading is not supported Leptonica Error in pixRead: pix not read: /Users/Jawad/Documents/ULB - Sciences Informatiques/BA1/MATH/F114 Mathématiques Q2/Cours3.pdf Error in pixRead: image file not f
+  - `hm-node t-fail` Cours2.pdf échec · etude tesseract : Error in pixReadStream: Pdf reading is not supported Leptonica Error in pixRead: pix not read: /Users/Jawad/Documents/ULB - Sciences Informatiques/BA1/MATH/F114 Mathématiques Q2/Cours2.pdf Error in pixRead: image file not f
+  - `hm-node t-fail` Cours1.pdf échec · etude tesseract : Error in pixReadStream: Pdf reading is not supported Leptonica Error in pixRead: pix not read: /Users/Jawad/Documents/ULB - Sciences Informatiques/BA1/MATH/F114 Mathématiques Q2/Cours1.pdf Error in pixRead: image file not f
+  - `hm-node t-fail` Cours2.pdf échec · etude tesseract : Error in pixReadStream: Pdf reading is not supported Leptonica Error in pixRead: pix not read: /Users/Jawad/Documents/ULB - Sciences Informatiques/BA1/MATH/F114 Mathématiques Q2/Cours2.pdf Error in pixRead: image file not f
+  - `hm-node t-fail` Cours3.pdf échec · etude tesseract : Error in pixReadStream: Pdf reading is not supported Leptonica Error in pixRead: pix not read: /Users/Jawad/Documents/ULB - Sciences Informatiques/BA1/MATH/F114 Mathématiques Q2/Cours3.pdf Error in pixRead: image file not f
+  - `hm-node t-fail` Cours4.pdf échec · etude tesseract : Error in pixReadStream: Pdf reading is not supported Leptonica Error in pixRead: pix not read: /Users/Jawad/Documents/ULB - Sciences Informatiques/BA1/MATH/F114 Mathématiques Q2/Cours4.pdf Error in pixRead: image file not f
+  - `hm-node t-fail` Cours5.pdf échec · etude tesseract : Error in pixReadStream: Pdf reading is not supported Leptonica Error in pixRead: pix not read: /Users/Jawad/Documents/ULB - Sciences Informatiques/BA1/MATH/F114 Mathématiques Q2/Cours5.pdf Error in pixRead: image file not f
+- Barre du bas : ·18:37 Échec : Cours4.pdf ·18:37 Échec : Cours4.pdf — tesseract : Error in pixReadStream: Pdf reading is not supported Leptonica Error in pixRead: pix not read: /Users/Jawad/Documents/ULB - Sciences Informatiques/BA1/MATH/F114 Mathématiques Q2/Cours4.pdf Error in pixRead: image file not found ·18:37 Échec : Cours3.pdf ·18:37 Échec : Cours3.pdf — tesseract : Error in pixReadStream: Pdf reading is n
+
+### Accueil 1440x900
+
+- État : En pause — l'IA attend, la conversion continue. ; boutons pause/reprise : ["Reprendre"] ; compteurs : À réviser 24 ton accord est attendu | En cours 152 ≈ 15,0 M tok en attente | Appliqués aujourd'hui 22 79 en échec
+- Fil Activité : 8 ligne(s), dont 8 d'échec ; lignes tronquées : 0
+  - `hm-node t-fail` Cours3.pdf échec · etude tesseract : Error in pixReadStream: Pdf reading is not supported Leptonica Error in pixRead: pix not read: /Users/Jawad/Documents/ULB - Sciences Informatiques/BA1/MATH/F114 Mathématiques Q2/Cours3.pdf Error in pixRead: image file not f
+  - `hm-node t-fail` Cours2.pdf échec · etude tesseract : Error in pixReadStream: Pdf reading is not supported Leptonica Error in pixRead: pix not read: /Users/Jawad/Documents/ULB - Sciences Informatiques/BA1/MATH/F114 Mathématiques Q2/Cours2.pdf Error in pixRead: image file not f
+  - `hm-node t-fail` Cours1.pdf échec · etude tesseract : Error in pixReadStream: Pdf reading is not supported Leptonica Error in pixRead: pix not read: /Users/Jawad/Documents/ULB - Sciences Informatiques/BA1/MATH/F114 Mathématiques Q2/Cours1.pdf Error in pixRead: image file not f
+  - `hm-node t-fail` Cours2.pdf échec · etude tesseract : Error in pixReadStream: Pdf reading is not supported Leptonica Error in pixRead: pix not read: /Users/Jawad/Documents/ULB - Sciences Informatiques/BA1/MATH/F114 Mathématiques Q2/Cours2.pdf Error in pixRead: image file not f
+  - `hm-node t-fail` Cours3.pdf échec · etude tesseract : Error in pixReadStream: Pdf reading is not supported Leptonica Error in pixRead: pix not read: /Users/Jawad/Documents/ULB - Sciences Informatiques/BA1/MATH/F114 Mathématiques Q2/Cours3.pdf Error in pixRead: image file not f
+  - `hm-node t-fail` Cours4.pdf échec · etude tesseract : Error in pixReadStream: Pdf reading is not supported Leptonica Error in pixRead: pix not read: /Users/Jawad/Documents/ULB - Sciences Informatiques/BA1/MATH/F114 Mathématiques Q2/Cours4.pdf Error in pixRead: image file not f
+  - `hm-node t-fail` Cours5.pdf échec · etude tesseract : Error in pixReadStream: Pdf reading is not supported Leptonica Error in pixRead: pix not read: /Users/Jawad/Documents/ULB - Sciences Informatiques/BA1/MATH/F114 Mathématiques Q2/Cours5.pdf Error in pixRead: image file not f
+  - `hm-node t-fail` Cours6.pdf échec · etude tesseract : Error in pixReadStream: Pdf reading is not supported Leptonica Error in pixRead: pix not read: /Users/Jawad/Documents/ULB - Sciences Informatiques/BA1/MATH/F114 Mathématiques Q2/Cours6.pdf Error in pixRead: image file not f
+- Barre du bas : ·18:37 Échec : Cours3.pdf ·18:37 Échec : Cours3.pdf — tesseract : Error in pixReadStream: Pdf reading is not supported Leptonica Error in pixRead: pix not read: /Users/Jawad/Documents/ULB - Sciences Informatiques/BA1/MATH/F114 Mathématiques Q2/Cours3.pdf Error in pixRead: image file not found ·18:37 Échec : Cours2.pdf ·18:37 Échec : Cours2.pdf — tesseract : Error in pixReadStream: Pdf reading is n
+
+### Interactions
+
+- clic_ligne_echec : {"ligne":"Cours5.pdf échec · etude tesseract : Error in pixReadStream: Pdf reading is not supported Leptonica Error in pixRead: pix not read: /Users/Jawad/Documents/ULB -","h1":"Ton cortex","toasts":["Échec : Cours5.pdf","Échec : Cours5.pdf — tesseract : Error in pixReadStream: Pdf reading is not supported Leptonica Error in pixRead: pix not read: /Users/Jawad/Documents/ULB - Sciences Informatiques/BA1/MATH/F114 Mathématiques Q2/Cours5.pdf Error in pixRead: image file not found","Échec : Cours4.pdf"],"titre_attr":"Voir sa note dans le cortex"}
+- reprendre : {"etat":"148 fichier(s) en route vers tes coffres","bouton_apres":["Pause"]}
+- n_en_echec : {"libelle":"Appliqués aujourd'hui 22 78 en échec","h1_apres":"Historique\nHistorique"}
+
+Captures : `home__avalanche__1024x700.webp`, `home__avalanche__1440x900-2x.webp`, `home__avalanche__fil-activite.webp`, `home__avalanche__barre-du-bas.webp`, `home__avalanche__clic-ligne-echec.webp`, `home__avalanche__apres-reprendre.webp`, `home__avalanche__clic-n-en-echec.webp`
 
 ## Requêtes réseau externes
 

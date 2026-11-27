@@ -51,6 +51,32 @@ describe("backend de démo", () => {
     expect((await b.vaultsHealth()).some((v) => !v.exists)).toBe(true);
   });
 
+  it("scénario avalanche : les 8 premiers jobs sont des échecs, moteur en pause, échecs émis en continu", async () => {
+    {
+      const b = demoBackend("?scenario=avalanche");
+      const s = await b.status();
+      expect(s.counts.queued).toBe(900);
+      expect(s.counts.running).toBe(90);
+      expect(s.counts.failed).toBe(210);
+      expect(s.paused.some((p) => p.scope === "global")).toBe(true);
+      const jobs = await b.listJobs(undefined, 300);
+      expect(jobs.slice(0, 12).every((j) => j.state === "failed")).toBe(true);
+      expect(jobs.slice(0, 8).every((j) => (j.last_error?.length ?? 0) > 60)).toBe(true);
+      const names = jobs.slice(0, 17).map((j) => j.source.name);
+      expect(names).toContain("Cours15.pdf");
+      expect(names).toContain("TP8.pdf");
+      expect(names).toContain("Séance_4_tp_3.pdf");
+      expect(jobs.some((j) => j.last_error?.includes("Leptonica"))).toBe(true);
+      expect(jobs.some((j) => j.last_error === "Cours10.pdf : PDF illisible (PDF error: failed parsing cross reference table: invalid start value)")).toBe(true);
+      const seen: string[] = [];
+      const off = await b.onEvent((e) => seen.push(e.type === "log" ? `log:${e.message}` : e.type));
+      await new Promise((r) => setTimeout(r, 4700)); // 2 ticks (~2,2 s) en temps réel
+      expect(seen.filter((x) => x.startsWith("log:Échec : ")).length).toBeGreaterThanOrEqual(2);
+      expect((await b.listJobs(undefined, 8)).every((j) => j.state === "failed")).toBe(true);
+      off();
+    }
+  }, 15_000);
+
   it("les mutations changent l'état et émettent des événements", async () => {
     const b = demoBackend("?scenario=normal");
     const seen: string[] = [];

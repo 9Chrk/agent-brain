@@ -296,6 +296,36 @@ const STAGE_FOR: Record<JobState, Stage[]> = {
 const SKIP_REASONS = ["règle « \\.DS_Store|Thumbs\\.db »", "doublon : même empreinte que la tâche déjà appliquée", "type de fichier non pris en charge (.m4a)", "règle « \\.png$ » : image sans texte exploitable", "coffre cible en pause", "fichier vide (0 octet)"];
 const CANCEL_REASONS = [null, "annulé par l'utilisateur", "purgé"];
 
+/** Noms de la rafale d'échecs (scénario `avalanche`), du plus récent au plus ancien. */
+export const BURST_NAMES = [...Array.from({ length: 15 }, (_, i) => `Cours${i + 1}.pdf`), "TP8.pdf", "Séance_4_tp_3.pdf"];
+
+/** Transforme les premiers jobs en échec en rafale d'échecs consécutifs, les plus récents de la liste. */
+function applyBurst(jobs: Job[], meta: Map<string, JobMeta>, now: number): void {
+  const f114 = COURSES[0];
+  const base = "/Users/Jawad/Documents/ULB - Sciences Informatiques/BA1/MATH/F114 Mathématiques Q2";
+  // Aucune tâche (en cours ou autre) ne doit être plus récente que la rafale (< 30 s).
+  for (const j of jobs) if (j.state !== "failed" && Date.parse(j.updated_at) > now - 60_000) j.updated_at = iso(now - 60_000 - (hashStr(j.id) % 300_000));
+  const failed = jobs.filter((j) => j.state === "failed");
+  BURST_NAMES.forEach((name, i) => {
+    const j = failed[i];
+    if (!j) return;
+    const path = `${base}/${name}`;
+    // « PDF illisible » pour Cours10 / TP8 / Séance, sinon l'erreur tesseract/Leptonica (messages réels).
+    const f = failureFor(() => (name === "Cours10.pdf" || name === "TP8.pdf" || name.startsWith("Séance") ? 0.2 : 0), name, path, "etude");
+    j.kind = "ingest";
+    j.source = { origin: { kind: "watcher", id: "ulb" }, path, name, sha256: fakeSha(`${path}#burst`) };
+    j.vault = "etude";
+    j.pipeline = "cours-pdf";
+    j.stage = f.stage as Stage;
+    j.attempts = 1 + (i % 3);
+    j.last_error = f.error;
+    // Plus récents que les tâches en cours (0 à 6 min) : de 1 s à ~15 s, du plus récent au plus ancien.
+    j.updated_at = iso(now - (1 + i) * 900);
+    j.created_at = iso(now - (1 + i) * 900 - 60_000);
+    meta.set(j.id, { vault: "etude", docName: name, chapter: f114.chapters[i % f114.chapters.length], course: f114, path });
+  });
+}
+
 export function buildJobs(spec: ScenarioSpec, r: Rng, now: number): { jobs: Job[]; meta: Map<string, JobMeta> } {
   const jobs: Job[] = [];
   const meta = new Map<string, JobMeta>();
@@ -385,6 +415,8 @@ export function buildJobs(spec: ScenarioSpec, r: Rng, now: number): { jobs: Job[
     jobs.push(job);
     meta.set(id, { vault: vaultId, docName: name, chapter: doc.chapter, course: doc.course, path });
   });
+
+  if (spec.burst) applyBurst(jobs, meta, now);
 
   // ≈ 15 M de tokens en attente au total (file + en cours + pause + budget).
   const target = 15_000_000 * (jobs.filter((j) => pendingStates.includes(j.state)).length / 1006);

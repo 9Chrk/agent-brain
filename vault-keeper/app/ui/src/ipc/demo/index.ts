@@ -190,7 +190,7 @@ export function demoBackend(search: string = typeof location !== "undefined" ? l
   const rt = mulberry32(4242); // aléa du « moteur » simulé (déterministe)
   const lat = mulberry32(31);
   const listeners: ((e: Event) => void)[] = [];
-  const pauses: PauseScope[] = spec.errors ? [{ scope: "provider", id: "openrouter" }] : spec.empty ? [] : [{ scope: "provider", id: "openai" }];
+  const pauses: PauseScope[] = spec.burst ? [{ scope: "global" }, { scope: "provider", id: "openai" }] : spec.errors ? [{ scope: "provider", id: "openrouter" }] : spec.empty ? [] : [{ scope: "provider", id: "openai" }];
   let thermalMode: ThermalMode = w.profile.app.thermal_mode;
 
   const emit = (e: Event) => {
@@ -350,7 +350,38 @@ export function demoBackend(search: string = typeof location !== "undefined" ? l
   ] as const;
   let tickN = 0;
   let cursor = 0;
+  /** Scénario `avalanche` : un échec « convert » récent toutes les ~2 s, même en pause (la conversion continue). */
+  const burstTick = () => {
+    tickN++;
+    // Maintient les tâches en cours (silencieusement pour l'ordre de `listJobs` : les échecs restent les plus récents).
+    const target = Math.max(1, Math.round(spec.jobs.running * 0.9));
+    let need = target - w.jobs.filter((j) => j.state === "running").length;
+    if (need > 0) {
+      for (const j of w.jobs.filter((x) => x.state === "queued").sort((a, b) => b.priority - a.priority || (a.created_at < b.created_at ? -1 : 1))) {
+        if (need-- <= 0) break;
+        j.state = "running";
+        j.updated_at = new Date(Date.now() - 20_000).toISOString();
+        emit({ type: "job_updated", job: { ...j } });
+      }
+    }
+    const j = w.jobs.filter((x) => x.state === "running")[cursor++ % Math.max(1, w.jobs.filter((x) => x.state === "running").length)];
+    if (j) {
+      const n = 1 + (tickN % 15);
+      const name = tickN % 5 === 0 ? "TP8.pdf" : `Cours${n}.pdf`;
+      const path = `/Users/Jawad/Documents/ULB - Sciences Informatiques/BA1/MATH/F114 Mathématiques Q2/${name}`;
+      const f = failureFor(() => (name === "TP8.pdf" || n === 10 ? 0.2 : 0), name, path, "etude");
+      j.source = { ...j.source, name, path };
+      j.state = "failed";
+      j.stage = f.stage as Stage;
+      j.attempts += 1;
+      j.last_error = f.error;
+      touch(j);
+      emit({ type: "log", level: "error", message: `Échec : ${name}` });
+    }
+    if (tickN % 4 === 0) emit({ type: "system_changed", status: thermalOf(w, thermalMode) });
+  };
   const tick = () => {
+    if (spec.burst) return burstTick();
     if (isGlobalPaused() || thermalOf(w, thermalMode).regime === "paused") return;
     tickN++;
     const running = w.jobs.filter((j) => j.state === "running");

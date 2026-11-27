@@ -1,8 +1,10 @@
 // Audit UI Vault Keeper : parcours Playwright headless (aucune fenêtre visible, sélecteurs par rôle/nom/texte).
-// Usage : voir README.md. Variables : BASE_URL, PARTS (ex. "1,2,3,4,5"), SCREENS (ex. "home,queue"),
+// Usage : voir README.md. Variables : BASE_URL, PARTS (ex. "1,2,3,4,5,6"), SCREENS (ex. "home,queue"), SCENARIOS (ex. "avalanche"),
 // CONCURRENCY (défaut 3), MAX_CLICKS (défaut 70), MAX_SHOTS_CLICK (défaut 10).
 import { chromium } from "playwright";
 import fs from "node:fs";
+import os from "node:os";
+import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -28,7 +30,10 @@ const SCREENS = [
 const only = process.env.SCREENS ? new Set(process.env.SCREENS.split(",")) : null;
 const SCREEN_LIST = SCREENS.filter(([id]) => !only || only.has(id));
 const SIZES = [[1440, 900], [1024, 700]];
-const SCENARIOS = ["empty", "long", "many", "errors"];
+// Scénarios limites de la partie 4 ; SCENARIOS="avalanche" pour n'en relancer qu'un (sans l'onboarding).
+const SCENARIOS = process.env.SCENARIOS ? process.env.SCENARIOS.split(",").map((s) => s.trim()) : ["empty", "long", "many", "errors", "avalanche"];
+const CWEBP = process.env.CWEBP || (fs.existsSync("/opt/homebrew/bin/cwebp") ? "/opt/homebrew/bin/cwebp" : "cwebp");
+const WEBP_Q = process.env.WEBP_Q || "82";
 
 // ---------- état global du journal ----------
 const JSON_PATH = path.join(DATA, "parcours.json");
@@ -53,8 +58,8 @@ let CUR_SCREEN = "";
 const url = (scenario = "normal", extra = "", screen = "") => `${BASE}/?scenario=${scenario}${extra}${screen ? "&__s=" + encodeURIComponent(screen) : ""}`;
 
 // ---------- session (contexte + page + collecte console/réseau) ----------
-async function newSession(browser, { w = 1440, h = 900, reduced = true, screen = "home", scenario = "normal", extra = "" } = {}) {
-  const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 1, reducedMotion: reduced ? "reduce" : "no-preference", locale: "fr-FR", colorScheme: "dark" });
+async function newSession(browser, { w = 1440, h = 900, reduced = true, screen = "home", scenario = "normal", extra = "", dsf = 1 } = {}) {
+  const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: dsf, reducedMotion: reduced ? "reduce" : "no-preference", locale: "fr-FR", colorScheme: "dark" });
   await ctx.addInitScript(() => { try { const s = new URLSearchParams(location.search).get("__s"); if (s) localStorage.setItem("vk.screen", JSON.stringify(s)); } catch { /* */ } });
   await ctx.route("**/*", (route) => {
     const u = route.request().url();
@@ -93,12 +98,15 @@ async function load(S, screen, scenario = S.scenario, extra = S.extra, opts = {}
 }
 
 async function shot(S, name, opts = {}) {
-  const file = `${name}.png`;
+  // Capture PNG dans un fichier temporaire, puis conversion en .webp (cwebp -q 82) dans screens/.
+  const file = `${name}.webp`;
+  const tmp = path.join(os.tmpdir(), `vk-audit-${process.pid}-${Math.random().toString(36).slice(2)}.png`);
   try {
-    await S.page.screenshot({ path: path.join(SHOTS, file), fullPage: !!opts.full, timeout: 8000 });
+    await S.page.screenshot({ path: tmp, fullPage: !!opts.full, timeout: 8000, ...(opts.clip ? { clip: opts.clip } : {}) });
+    execFileSync(CWEBP, ["-quiet", "-q", WEBP_Q, tmp, "-o", path.join(SHOTS, file)]);
     shotSet.add(file);
     return file;
-  } catch (e) { return null; }
+  } catch (e) { return null; } finally { fs.rmSync(tmp, { force: true }); }
 }
 
 // ---------- fonctions exécutées dans la page ----------
@@ -518,6 +526,7 @@ async function part4(browser) {
     save();
   }));
 
+  if (process.env.SCENARIOS) { log("SCENARIOS défini : onboarding non relancé"); return; }
   // onboarding : zéro coffre
   log("Partie 4b : onboarding (vaults=0)");
   const S = await newSession(browser, { reduced: true, screen: null, scenario: "empty", extra: "&vaults=0" });
@@ -565,6 +574,77 @@ async function part4(browser) {
   await S.close();
   save();
 }
+
+// ---------- PARTIE 6 : scénario avalanche (Accueil saturé d'échecs) ----------
+async function part6(browser) {
+  log("Partie 6 : avalanche (Accueil)");
+  const A = (R.avalanche = { scenario: "avalanche", captures: [], accueil: {}, interactions: {} });
+  const grab = IN_PAGE_AVALANCHE;
+  // 1024x700 : Accueil
+  {
+    const S = await newSession(browser, { reduced: true, w: 1024, h: 700, scenario: "avalanche" });
+    const bucket = []; S.setBucket(bucket);
+    await load(S, "home", "avalanche", "", { settle: 600 }); await sleep(1500);
+    A.captures.push(await shot(S, "home__avalanche__1024x700"));
+    A.accueil["1024x700"] = await S.page.evaluate(grab);
+    E("home").scenarios.avalanche_1024 = { capture: "home__avalanche__1024x700.webp", console: agg(bucket) };
+    await S.close();
+  }
+  // 1440x900 : fil Activité, ligne d'échec, barre du bas (zoom x2), Reprendre, « N en échec »
+  const S = await newSession(browser, { reduced: true, w: 1440, h: 900, scenario: "avalanche", dsf: 2 });
+  const bucket = []; S.setBucket(bucket);
+  const p = S.page;
+  await load(S, "home", "avalanche", "", { settle: 600 }); await sleep(5000); // laisse 2 ticks (~2,2 s) émettre des échecs
+  A.accueil["1440x900"] = await p.evaluate(grab);
+  A.captures.push(await shot(S, "home__avalanche__1440x900-2x"));
+  const feed = await p.locator(".hm-feed").first().boundingBox();
+  if (feed) A.captures.push(await shot(S, "home__avalanche__fil-activite", { clip: { x: Math.max(0, feed.x - 8), y: Math.max(0, feed.y - 8), width: feed.width + 16, height: feed.height + 16 } }));
+  const tk = await p.locator(".ticker").first().boundingBox();
+  if (tk) A.captures.push(await shot(S, "home__avalanche__barre-du-bas", { clip: { x: 0, y: Math.max(0, tk.y - 6), width: tk.width, height: tk.height + 12 } }));
+  // clic sur une ligne d'échec du fil
+  try {
+    const row = p.locator(".hm-node.t-bad .hm-node-btn, .hm-node.t-err .hm-node-btn, .hm-node.t-fail .hm-node-btn, .hm-node-btn").first();
+    const lib = (await row.innerText()).replace(/\s+/g, " ").slice(0, 160);
+    await row.click({ timeout: 3000 });
+    await sleep(900);
+    const st = await p.evaluate(IN_PAGE.state);
+    A.interactions.clic_ligne_echec = { ligne: lib, h1: st.h1, toasts: st.toasts, titre_attr: await row.getAttribute("title") };
+    A.captures.push(await shot(S, "home__avalanche__clic-ligne-echec"));
+  } catch (err) { A.interactions.clic_ligne_echec = { erreur: err.message.split("\n")[0] }; }
+  // Reprendre (barre du haut) puis retour
+  try {
+    const b = p.getByRole("button", { name: /Reprendre/ }).first();
+    if (await b.count()) {
+      await b.click({ timeout: 3000 }); await sleep(1200);
+      A.interactions.reprendre = { etat: await p.evaluate(() => document.querySelector(".hm-state")?.textContent?.trim() ?? null), bouton_apres: await p.evaluate(() => [...document.querySelectorAll("button")].map((x) => x.innerText.trim()).filter((t) => /^(Pause|Reprendre)/.test(t))) };
+      A.captures.push(await shot(S, "home__avalanche__apres-reprendre"));
+    } else A.interactions.reprendre = { absent: true };
+  } catch (err) { A.interactions.reprendre = { erreur: err.message.split("\n")[0] }; }
+  // « N en échec »
+  try {
+    await load(S, "home", "avalanche", "", { settle: 600 }); await sleep(1000);
+    const st3 = p.locator(".hm-stat", { hasText: /en échec/ }).first();
+    A.interactions.n_en_echec = { libelle: ((await st3.innerText().catch(() => "")) || "").replace(/\s+/g, " ") };
+    await st3.click({ timeout: 3000 }); await sleep(900);
+    const st = await p.evaluate(IN_PAGE.state);
+    A.interactions.n_en_echec.h1_apres = st.h1;
+    A.captures.push(await shot(S, "home__avalanche__clic-n-en-echec"));
+  } catch (err) { A.interactions.n_en_echec = { ...(A.interactions.n_en_echec || {}), erreur: err.message.split("\n")[0] }; }
+  A.console = agg(bucket);
+  await S.close();
+  A.captures = A.captures.filter(Boolean);
+  save();
+}
+// Extraction factuelle de l'Accueil (fil Activité, barre du bas, actions sur les lignes d'échec).
+const IN_PAGE_AVALANCHE = () => {
+  const rows = [...document.querySelectorAll(".hm-trail .hm-node")].map((li) => {
+    const txt = li.innerText.replace(/\s+/g, " ").trim();
+    const els = [...li.querySelectorAll("*")].filter((e) => e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).overflow !== "visible");
+    return { classe: li.className, texte: txt.slice(0, 260), tronque: els.length > 0, actions: [...li.querySelectorAll("button")].map((b) => (b.innerText || b.getAttribute("aria-label") || "").replace(/\s+/g, " ").trim().slice(0, 40)) };
+  });
+  const tk = document.querySelector(".ticker");
+  return { lignes: rows, nb_lignes: rows.length, ticker: tk?.innerText.replace(/\s+/g, " ").trim().slice(0, 400) ?? null, etat: document.querySelector(".hm-state")?.textContent?.trim() ?? null, stats: [...document.querySelectorAll(".hm-stat")].map((e) => e.innerText.replace(/\s+/g, " ").trim()), boutons_pause: [...document.querySelectorAll("button")].map((b) => b.innerText.trim()).filter((t) => /^(Pause|Reprendre)/.test(t)) };
+};
 
 // ---------- PARTIE 5 : mesures ----------
 const median = (a) => { const s = [...a].sort((x, y) => x - y); return s.length ? s[Math.floor(s.length / 2)] : null; };
@@ -681,6 +761,16 @@ function writeResume() {
     for (const s of R.onboarding.etapes) L.push(`  - étape ${s.n} : ${s.titre || s.h1} ${s.blocage ? "(BLOCAGE: " + s.blocage + ")" : ""}`);
     L.push("");
   }
+  if (R.avalanche) {
+    const A = R.avalanche;
+    L.push("## Scénario avalanche", "", "Accueil saturé d'échecs (`?scenario=avalanche`) : ≈ 900 en attente, ~90 en cours, ~210 en échec, rafale de 17 échecs récents en tête de `listJobs`, moteur en pause globale, nouvel échec toutes les ~2 s.", "");
+    for (const [sz, d] of Object.entries(A.accueil || {})) {
+      L.push(`### Accueil ${sz}`, "", `- État : ${d.etat} ; boutons pause/reprise : ${JSON.stringify(d.boutons_pause)} ; compteurs : ${d.stats.join(" | ")}`, `- Fil Activité : ${d.nb_lignes} ligne(s), dont ${d.lignes.filter((l) => /t-bad|t-err|t-fail|échec/i.test(l.classe + l.texte)).length} d'échec ; lignes tronquées : ${d.lignes.filter((l) => l.tronque).length}`);
+      for (const l of d.lignes) L.push(`  - \`${l.classe}\`${l.tronque ? " [tronquée]" : ""} ${l.texte}${l.actions.length > 1 ? ` — actions : ${l.actions.join(" / ")}` : ""}`);
+      L.push(`- Barre du bas : ${d.ticker ?? "absente"}`, "");
+    }
+    L.push("### Interactions", "", ...Object.entries(A.interactions || {}).map(([k2, v]) => `- ${k2} : ${JSON.stringify(v)}`), "", `Captures : ${(A.captures || []).map((c) => `\`${c}\``).join(", ")}`, "");
+  }
   L.push("## Requêtes réseau externes", "", R.reseau_externe.length ? R.reseau_externe.map((h) => `- ${h} (bloquée par le script)`).join("\n") : "- aucune vers un hôte autre que 127.0.0.1/localhost", "");
   fs.writeFileSync(path.join(DATA, "parcours-resume.md"), L.join("\n"));
 }
@@ -693,6 +783,7 @@ try {
   if (PARTS.has("3")) await part3(browser);
   if (PARTS.has("4")) await part4(browser);
   if (PARTS.has("5")) await part5(browser);
+  if (PARTS.has("6")) await part6(browser);
 } finally {
   save();
   writeResume();

@@ -1,15 +1,11 @@
 {
  "meta": {
-  "date": "2026-11-27T12:55:01.647Z",
+  "date": "2026-11-27T17:37:22.417Z",
   "base": "http://127.0.0.1:1430",
   "playwright": "1.65.x",
   "navigateur": "chromium headless",
   "parties": [
-   "1",
-   "2",
-   "3",
-   "4",
-   "5"
+   "6"
   ]
  },
  "ecrans": {
@@ -222,6 +218,44 @@
        }
       ]
      },
+     "console": []
+    },
+    "avalanche": {
+     "capture": "home__avalanche__1440x900.webp",
+     "nodes": 675,
+     "h1": "Ton cortex",
+     "toasts": [
+      "Échec : Cours3.pdf",
+      "Échec : Cours3.pdf — tesseract : Error in pixReadStream: Pdf reading is not supported Leptonica Error in pixRead: pix not read: /Users/Jawad/Documents/ULB - Sciences Informatiques/BA1/MATH/F114 Mathématiques Q2/Cours3.pdf Error in pixRead: image file not found",
+      "Échec : Cours2.pdf"
+     ],
+     "debordements": {
+      "pageScrollX": false,
+      "docScrollW": 1440,
+      "innerW": 1440,
+      "items": [
+       {
+        "kind": "debordement-visible",
+        "el": "ol.hm-trail",
+        "texte": "Cours3.pdf échec · etude tesseract : Error in pixReadStream:",
+        "scrollW": 277,
+        "clientW": 269,
+        "droite": 1407
+       },
+       {
+        "kind": "debordement-visible",
+        "el": "li.hm-node.t-fail",
+        "texte": "Cours3.pdf échec · etude tesseract : Error in pixReadStream:",
+        "scrollW": 277,
+        "clientW": 269,
+        "droite": 1407
+       }
+      ]
+     },
+     "console": []
+    },
+    "avalanche_1024": {
+     "capture": "home__avalanche__1024x700.webp",
      "console": []
     }
    },
@@ -1463,6 +1497,22 @@
       "items": []
      },
      "console": []
+    },
+    "avalanche": {
+     "capture": "search__avalanche__1440x900.webp",
+     "nodes": 193,
+     "h1": "Que cherches-tu dans tes coffres ?",
+     "toasts": [
+      "Échec : Cours2.pdf",
+      "Échec : Cours2.pdf — tesseract : Error in pixReadStream: Pdf reading is not supported Leptonica Error in pixRead: pix not read: /Users/Jawad/Documents/ULB - Sciences Informatiques/BA1/MATH/F114 Mathématiques Q2/Cours2.pdf Error in pixRead: image file not found"
+     ],
+     "debordements": {
+      "pageScrollX": false,
+      "docScrollW": 1440,
+      "innerW": 1440,
+      "items": []
+     },
+     "console": []
     }
    },
    "clics": {
@@ -1611,6 +1661,28 @@
         "kind": "debordement-visible",
         "el": "div#:r5:.panel-body",
         "texte": "Notes rapides — séance 1 en cours perso · il y a 4 min Cours",
+        "scrollW": 383,
+        "clientW": 379,
+        "droite": 1351
+       }
+      ]
+     },
+     "console": []
+    },
+    "avalanche": {
+     "capture": "drop__avalanche__1440x900.webp",
+     "nodes": 395,
+     "h1": "Déposer\nDéposer",
+     "toasts": [],
+     "debordements": {
+      "pageScrollX": false,
+      "docScrollW": 1440,
+      "innerW": 1440,
+      "items": [
+       {
+        "kind": "debordement-visible",
+        "el": "div#:r5:.panel-body",
+        "texte": "Notes rapides — séance 6 en file etude · il y a 4 min Cours5",
         "scrollW": 383,
         "clientW": 379,
         "droite": 1351
@@ -1869,6 +1941,19 @@
       "items": []
      },
      "console": []
+    },
+    "avalanche": {
+     "capture": "review__avalanche__1440x900.webp",
+     "nodes": 431,
+     "h1": "À réviser\nÀ réviser",
+     "toasts": [],
+     "debordements": {
+      "pageScrollX": false,
+      "docScrollW": 1440,
+      "innerW": 1440,
+      "items": []
+     },
+     "console": []
     }
    },
    "clics": {
@@ -2031,6 +2116,19 @@
     "many": {
      "capture": "queue__many__1440x900.webp",
      "nodes": 3610,
+     "h1": "En cours\nEn cours",
+     "toasts": [],
+     "debordements": {
+      "pageScrollX": false,
+      "docScrollW": 1440,
+      "innerW": 1440,
+      "items": []
+     },
+     "console": []
+    },
+    "avalanche": {
+     "capture": "queue__avalanche__1440x900.webp",
+     "nodes": 5614,
      "h1": "En cours\nEn cours",
      "toasts": [],
      "debordements": {
@@ -2699,6 +2797,19 @@
       "items": []
      },
      "console": []
+    },
+    "avalanche": {
+     "capture": "history__avalanche__1440x900.webp",
+     "nodes": 625,
+     "h1": "Historique\nHistorique",
+     "toasts": [],
+     "debordements": {
+      "pageScrollX": false,
+      "docScrollW": 1440,
+      "innerW": 1440,
+      "items": []
+     },
+     "console": []
     }
    },
    "clics": {
@@ -2949,6 +3060,28 @@
     "many": {
      "capture": "watch__many__1440x900.webp",
      "nodes": 317,
+     "h1": "Sources\nSources",
+     "toasts": [],
+     "debordements": {
+      "pageScrollX": false,
+      "docScrollW": 1440,
+      "innerW": 1440,
+      "items": [
+       {
+        "kind": "coupe-hidden",
+        "el": "input",
+        "texte": "",
+        "scrollW": 248,
+        "clientW": 233,
+        "droite": 560
+       }
+      ]
+     },
+     "console": []
+    },
+    "avalanche": {
+     "capture": "watch__avalanche__1440x900.webp",
+     "nodes": 318,
      "h1": "Sources\nSources",
      "toasts": [],
      "debordements": {
@@ -3295,6 +3428,28 @@
       ]
      },
      "console": []
+    },
+    "avalanche": {
+     "capture": "routing__avalanche__1440x900.webp",
+     "nodes": 386,
+     "h1": "Aiguillage\nAiguillage",
+     "toasts": [],
+     "debordements": {
+      "pageScrollX": false,
+      "docScrollW": 1440,
+      "innerW": 1440,
+      "items": [
+       {
+        "kind": "coupe-hidden",
+        "el": "input",
+        "texte": "",
+        "scrollW": 176,
+        "clientW": 146,
+        "droite": 481
+       }
+      ]
+     },
+     "console": []
     }
    },
    "clics": {
@@ -3558,6 +3713,19 @@
     "many": {
      "capture": "models__many__1440x900.webp",
      "nodes": 498,
+     "h1": "Modèles\nModèles",
+     "toasts": [],
+     "debordements": {
+      "pageScrollX": false,
+      "docScrollW": 1440,
+      "innerW": 1440,
+      "items": []
+     },
+     "console": []
+    },
+    "avalanche": {
+     "capture": "models__avalanche__1440x900.webp",
+     "nodes": 499,
      "h1": "Modèles\nModèles",
      "toasts": [],
      "debordements": {
@@ -3997,6 +4165,19 @@
     "many": {
      "capture": "vaults__many__1440x900.webp",
      "nodes": 504,
+     "h1": "Coffres\nCoffres",
+     "toasts": [],
+     "debordements": {
+      "pageScrollX": false,
+      "docScrollW": 1440,
+      "innerW": 1440,
+      "items": []
+     },
+     "console": []
+    },
+    "avalanche": {
+     "capture": "vaults__avalanche__1440x900.webp",
+     "nodes": 505,
      "h1": "Coffres\nCoffres",
      "toasts": [],
      "debordements": {
@@ -4536,6 +4717,19 @@
       "items": []
      },
      "console": []
+    },
+    "avalanche": {
+     "capture": "settings__avalanche__1440x900.webp",
+     "nodes": 215,
+     "h1": "Réglages\nRéglages",
+     "toasts": [],
+     "debordements": {
+      "pageScrollX": false,
+      "docScrollW": 1440,
+      "innerW": 1440,
+      "items": []
+     },
+     "console": []
     }
    },
    "clics": {
@@ -4841,6 +5035,19 @@
       "items": []
      },
      "console": []
+    },
+    "avalanche": {
+     "capture": "machine__avalanche__1440x900.webp",
+     "nodes": 362,
+     "h1": "Réglages\nRéglages",
+     "toasts": [],
+     "debordements": {
+      "pageScrollX": false,
+      "docScrollW": 1440,
+      "innerW": 1440,
+      "items": []
+     },
+     "console": []
     }
    },
    "clics": {
@@ -5095,6 +5302,19 @@
       "items": []
      },
      "console": []
+    },
+    "avalanche": {
+     "capture": "audit__avalanche__1440x900.webp",
+     "nodes": 4225,
+     "h1": "Réglages\nRéglages",
+     "toasts": [],
+     "debordements": {
+      "pageScrollX": false,
+      "docScrollW": 1440,
+      "innerW": 1440,
+      "items": []
+     },
+     "console": []
     }
    },
    "clics": {
@@ -5311,6 +5531,19 @@
     "many": {
      "capture": "onboarding__many__1440x900.webp",
      "nodes": 257,
+     "h1": "Où se trouve ton coffre Obsidian ?",
+     "toasts": [],
+     "debordements": {
+      "pageScrollX": false,
+      "docScrollW": 1440,
+      "innerW": 1440,
+      "items": []
+     },
+     "console": []
+    },
+    "avalanche": {
+     "capture": "onboarding__avalanche__1440x900.webp",
+     "nodes": 258,
      "h1": "Où se trouve ton coffre Obsidian ?",
      "toasts": [],
      "debordements": {
@@ -6633,6 +6866,7 @@
  },
  "reseau_externe": [],
  "captures": [
+  "audit__avalanche__1440x900.webp",
   "audit__clic-garanties.webp",
   "audit__clic-general.webp",
   "audit__clic-hotes-autorises.webp",
@@ -6660,6 +6894,7 @@
   "clavier__tab-12.webp",
   "clavier__tab-18.webp",
   "clavier__tab-25.webp",
+  "drop__avalanche__1440x900.webp",
   "drop__clic-chemins.webp",
   "drop__clic-choisir-des-fichiers.webp",
   "drop__clic-fichiers.webp",
@@ -6671,6 +6906,7 @@
   "drop__long__1440x900.webp",
   "drop__many__1440x900.webp",
   "drop__normal__1440x900.webp",
+  "history__avalanche__1440x900.webp",
   "history__clic-1-h.webp",
   "history__clic-7-j.webp",
   "history__clic-facture-edf-nov-2026-13-pdf-applique-per.webp",
@@ -6680,6 +6916,14 @@
   "history__long__1440x900.webp",
   "history__many__1440x900.webp",
   "history__normal__1440x900.webp",
+  "home__avalanche__1024x700.webp",
+  "home__avalanche__1440x900-2x.webp",
+  "home__avalanche__1440x900.webp",
+  "home__avalanche__apres-reprendre.webp",
+  "home__avalanche__barre-du-bas.webp",
+  "home__avalanche__clic-ligne-echec.webp",
+  "home__avalanche__clic-n-en-echec.webp",
+  "home__avalanche__fil-activite.webp",
   "home__clic-accueil.webp",
   "home__clic-aiguillage.webp",
   "home__clic-deposer.webp",
@@ -6695,6 +6939,7 @@
   "home__many__1440x900.webp",
   "home__normal__1024x700.webp",
   "home__normal__1440x900.webp",
+  "machine__avalanche__1440x900.webp",
   "machine__clic-bridage-applique.webp",
   "machine__clic-general.webp",
   "machine__clic-instrument.webp",
@@ -6706,6 +6951,7 @@
   "machine__long__1440x900.webp",
   "machine__many__1440x900.webp",
   "machine__normal__1440x900.webp",
+  "models__avalanche__1440x900.webp",
   "models__clic-activer-lmstudio.webp",
   "models__clic-ajouter-un-modele.webp",
   "models__clic-desactiver-anthropic.webp",
@@ -6721,6 +6967,7 @@
   "models__long__1440x900.webp",
   "models__many__1440x900.webp",
   "models__normal__1440x900.webp",
+  "onboarding__avalanche__1440x900.webp",
   "onboarding__clic-continuer.webp",
   "onboarding__empty__1440x900.webp",
   "onboarding__errors__1440x900.webp",
@@ -6752,6 +6999,7 @@
   "onboarding__many__1440x900.webp",
   "onboarding__normal__1024x700.webp",
   "onboarding__normal__1440x900.webp",
+  "queue__avalanche__1440x900.webp",
   "queue__clic-24-a-reviser.webp",
   "queue__clic-annuler-2.webp",
   "queue__clic-annuler.webp",
@@ -6763,6 +7011,7 @@
   "queue__long__1440x900.webp",
   "queue__many__1440x900.webp",
   "queue__normal__1440x900.webp",
+  "review__avalanche__1440x900.webp",
   "review__clic-en-attente-24.webp",
   "review__clic-plan-d-ecriture.webp",
   "review__empty__1440x900.webp",
@@ -6770,6 +7019,7 @@
   "review__long__1440x900.webp",
   "review__many__1440x900.webp",
   "review__normal__1440x900.webp",
+  "routing__avalanche__1440x900.webp",
   "routing__clic-destinations.webp",
   "routing__clic-tester-un-fichier.webp",
   "routing__empty__1440x900.webp",
@@ -6777,12 +7027,14 @@
   "routing__long__1440x900.webp",
   "routing__many__1440x900.webp",
   "routing__normal__1440x900.webp",
+  "search__avalanche__1440x900.webp",
   "search__clic-reindexer.webp",
   "search__empty__1440x900.webp",
   "search__errors__1440x900.webp",
   "search__long__1440x900.webp",
   "search__many__1440x900.webp",
   "search__normal__1440x900.webp",
+  "settings__avalanche__1440x900.webp",
   "settings__clic-apparence.webp",
   "settings__clic-configuration-guidee.webp",
   "settings__clic-general.webp",
@@ -6794,6 +7046,7 @@
   "settings__long__1440x900.webp",
   "settings__many__1440x900.webp",
   "settings__normal__1440x900.webp",
+  "vaults__avalanche__1440x900.webp",
   "vaults__clic-aiguillage.webp",
   "vaults__clic-ajouter.webp",
   "vaults__clic-etude-ulbvault-privee.webp",
@@ -6809,6 +7062,7 @@
   "vaults__long__1440x900.webp",
   "vaults__many__1440x900.webp",
   "vaults__normal__1440x900.webp",
+  "watch__avalanche__1440x900.webp",
   "watch__clic-ajouter.webp",
   "watch__clic-enregistrer.webp",
   "watch__clic-pause-2.webp",
@@ -6822,5 +7076,200 @@
   "watch__long__1440x900.webp",
   "watch__many__1440x900.webp",
   "watch__normal__1440x900.webp"
- ]
+ ],
+ "avalanche": {
+  "scenario": "avalanche",
+  "captures": [
+   "home__avalanche__1024x700.webp",
+   "home__avalanche__1440x900-2x.webp",
+   "home__avalanche__fil-activite.webp",
+   "home__avalanche__barre-du-bas.webp",
+   "home__avalanche__clic-ligne-echec.webp",
+   "home__avalanche__apres-reprendre.webp",
+   "home__avalanche__clic-n-en-echec.webp"
+  ],
+  "accueil": {
+   "1024x700": {
+    "lignes": [
+     {
+      "classe": "hm-node t-fail",
+      "texte": "Cours4.pdf échec · etude tesseract : Error in pixReadStream: Pdf reading is not supported Leptonica Error in pixRead: pix not read: /Users/Jawad/Documents/ULB - Sciences Informatiques/BA1/MATH/F114 Mathématiques Q2/Cours4.pdf Error in pixRead: image file not f",
+      "tronque": false,
+      "actions": [
+       "Cours4.pdf échec · etude tesseract : Err"
+      ]
+     },
+     {
+      "classe": "hm-node t-fail",
+      "texte": "Cours3.pdf échec · etude tesseract : Error in pixReadStream: Pdf reading is not supported Leptonica Error in pixRead: pix not read: /Users/Jawad/Documents/ULB - Sciences Informatiques/BA1/MATH/F114 Mathématiques Q2/Cours3.pdf Error in pixRead: image file not f",
+      "tronque": false,
+      "actions": [
+       "Cours3.pdf échec · etude tesseract : Err"
+      ]
+     },
+     {
+      "classe": "hm-node t-fail",
+      "texte": "Cours2.pdf échec · etude tesseract : Error in pixReadStream: Pdf reading is not supported Leptonica Error in pixRead: pix not read: /Users/Jawad/Documents/ULB - Sciences Informatiques/BA1/MATH/F114 Mathématiques Q2/Cours2.pdf Error in pixRead: image file not f",
+      "tronque": false,
+      "actions": [
+       "Cours2.pdf échec · etude tesseract : Err"
+      ]
+     },
+     {
+      "classe": "hm-node t-fail",
+      "texte": "Cours1.pdf échec · etude tesseract : Error in pixReadStream: Pdf reading is not supported Leptonica Error in pixRead: pix not read: /Users/Jawad/Documents/ULB - Sciences Informatiques/BA1/MATH/F114 Mathématiques Q2/Cours1.pdf Error in pixRead: image file not f",
+      "tronque": false,
+      "actions": [
+       "Cours1.pdf échec · etude tesseract : Err"
+      ]
+     },
+     {
+      "classe": "hm-node t-fail",
+      "texte": "Cours2.pdf échec · etude tesseract : Error in pixReadStream: Pdf reading is not supported Leptonica Error in pixRead: pix not read: /Users/Jawad/Documents/ULB - Sciences Informatiques/BA1/MATH/F114 Mathématiques Q2/Cours2.pdf Error in pixRead: image file not f",
+      "tronque": false,
+      "actions": [
+       "Cours2.pdf échec · etude tesseract : Err"
+      ]
+     },
+     {
+      "classe": "hm-node t-fail",
+      "texte": "Cours3.pdf échec · etude tesseract : Error in pixReadStream: Pdf reading is not supported Leptonica Error in pixRead: pix not read: /Users/Jawad/Documents/ULB - Sciences Informatiques/BA1/MATH/F114 Mathématiques Q2/Cours3.pdf Error in pixRead: image file not f",
+      "tronque": false,
+      "actions": [
+       "Cours3.pdf échec · etude tesseract : Err"
+      ]
+     },
+     {
+      "classe": "hm-node t-fail",
+      "texte": "Cours4.pdf échec · etude tesseract : Error in pixReadStream: Pdf reading is not supported Leptonica Error in pixRead: pix not read: /Users/Jawad/Documents/ULB - Sciences Informatiques/BA1/MATH/F114 Mathématiques Q2/Cours4.pdf Error in pixRead: image file not f",
+      "tronque": false,
+      "actions": [
+       "Cours4.pdf échec · etude tesseract : Err"
+      ]
+     },
+     {
+      "classe": "hm-node t-fail",
+      "texte": "Cours5.pdf échec · etude tesseract : Error in pixReadStream: Pdf reading is not supported Leptonica Error in pixRead: pix not read: /Users/Jawad/Documents/ULB - Sciences Informatiques/BA1/MATH/F114 Mathématiques Q2/Cours5.pdf Error in pixRead: image file not f",
+      "tronque": false,
+      "actions": [
+       "Cours5.pdf échec · etude tesseract : Err"
+      ]
+     }
+    ],
+    "nb_lignes": 8,
+    "ticker": "·18:37 Échec : Cours4.pdf ·18:37 Échec : Cours4.pdf — tesseract : Error in pixReadStream: Pdf reading is not supported Leptonica Error in pixRead: pix not read: /Users/Jawad/Documents/ULB - Sciences Informatiques/BA1/MATH/F114 Mathématiques Q2/Cours4.pdf Error in pixRead: image file not found ·18:37 Échec : Cours3.pdf ·18:37 Échec : Cours3.pdf — tesseract : Error in pixReadStream: Pdf reading is n",
+    "etat": "En pause — l'IA attend, la conversion continue.",
+    "stats": [
+     "À réviser 24 ton accord est attendu",
+     "En cours 151 ≈ 15,0 M tok en attente",
+     "Appliqués aujourd'hui 22 80 en échec"
+    ],
+    "boutons_pause": [
+     "Reprendre"
+    ]
+   },
+   "1440x900": {
+    "lignes": [
+     {
+      "classe": "hm-node t-fail",
+      "texte": "Cours3.pdf échec · etude tesseract : Error in pixReadStream: Pdf reading is not supported Leptonica Error in pixRead: pix not read: /Users/Jawad/Documents/ULB - Sciences Informatiques/BA1/MATH/F114 Mathématiques Q2/Cours3.pdf Error in pixRead: image file not f",
+      "tronque": false,
+      "actions": [
+       "Cours3.pdf échec · etude tesseract : Err"
+      ]
+     },
+     {
+      "classe": "hm-node t-fail",
+      "texte": "Cours2.pdf échec · etude tesseract : Error in pixReadStream: Pdf reading is not supported Leptonica Error in pixRead: pix not read: /Users/Jawad/Documents/ULB - Sciences Informatiques/BA1/MATH/F114 Mathématiques Q2/Cours2.pdf Error in pixRead: image file not f",
+      "tronque": false,
+      "actions": [
+       "Cours2.pdf échec · etude tesseract : Err"
+      ]
+     },
+     {
+      "classe": "hm-node t-fail",
+      "texte": "Cours1.pdf échec · etude tesseract : Error in pixReadStream: Pdf reading is not supported Leptonica Error in pixRead: pix not read: /Users/Jawad/Documents/ULB - Sciences Informatiques/BA1/MATH/F114 Mathématiques Q2/Cours1.pdf Error in pixRead: image file not f",
+      "tronque": false,
+      "actions": [
+       "Cours1.pdf échec · etude tesseract : Err"
+      ]
+     },
+     {
+      "classe": "hm-node t-fail",
+      "texte": "Cours2.pdf échec · etude tesseract : Error in pixReadStream: Pdf reading is not supported Leptonica Error in pixRead: pix not read: /Users/Jawad/Documents/ULB - Sciences Informatiques/BA1/MATH/F114 Mathématiques Q2/Cours2.pdf Error in pixRead: image file not f",
+      "tronque": false,
+      "actions": [
+       "Cours2.pdf échec · etude tesseract : Err"
+      ]
+     },
+     {
+      "classe": "hm-node t-fail",
+      "texte": "Cours3.pdf échec · etude tesseract : Error in pixReadStream: Pdf reading is not supported Leptonica Error in pixRead: pix not read: /Users/Jawad/Documents/ULB - Sciences Informatiques/BA1/MATH/F114 Mathématiques Q2/Cours3.pdf Error in pixRead: image file not f",
+      "tronque": false,
+      "actions": [
+       "Cours3.pdf échec · etude tesseract : Err"
+      ]
+     },
+     {
+      "classe": "hm-node t-fail",
+      "texte": "Cours4.pdf échec · etude tesseract : Error in pixReadStream: Pdf reading is not supported Leptonica Error in pixRead: pix not read: /Users/Jawad/Documents/ULB - Sciences Informatiques/BA1/MATH/F114 Mathématiques Q2/Cours4.pdf Error in pixRead: image file not f",
+      "tronque": false,
+      "actions": [
+       "Cours4.pdf échec · etude tesseract : Err"
+      ]
+     },
+     {
+      "classe": "hm-node t-fail",
+      "texte": "Cours5.pdf échec · etude tesseract : Error in pixReadStream: Pdf reading is not supported Leptonica Error in pixRead: pix not read: /Users/Jawad/Documents/ULB - Sciences Informatiques/BA1/MATH/F114 Mathématiques Q2/Cours5.pdf Error in pixRead: image file not f",
+      "tronque": false,
+      "actions": [
+       "Cours5.pdf échec · etude tesseract : Err"
+      ]
+     },
+     {
+      "classe": "hm-node t-fail",
+      "texte": "Cours6.pdf échec · etude tesseract : Error in pixReadStream: Pdf reading is not supported Leptonica Error in pixRead: pix not read: /Users/Jawad/Documents/ULB - Sciences Informatiques/BA1/MATH/F114 Mathématiques Q2/Cours6.pdf Error in pixRead: image file not f",
+      "tronque": false,
+      "actions": [
+       "Cours6.pdf échec · etude tesseract : Err"
+      ]
+     }
+    ],
+    "nb_lignes": 8,
+    "ticker": "·18:37 Échec : Cours3.pdf ·18:37 Échec : Cours3.pdf — tesseract : Error in pixReadStream: Pdf reading is not supported Leptonica Error in pixRead: pix not read: /Users/Jawad/Documents/ULB - Sciences Informatiques/BA1/MATH/F114 Mathématiques Q2/Cours3.pdf Error in pixRead: image file not found ·18:37 Échec : Cours2.pdf ·18:37 Échec : Cours2.pdf — tesseract : Error in pixReadStream: Pdf reading is n",
+    "etat": "En pause — l'IA attend, la conversion continue.",
+    "stats": [
+     "À réviser 24 ton accord est attendu",
+     "En cours 152 ≈ 15,0 M tok en attente",
+     "Appliqués aujourd'hui 22 79 en échec"
+    ],
+    "boutons_pause": [
+     "Reprendre"
+    ]
+   }
+  },
+  "interactions": {
+   "clic_ligne_echec": {
+    "ligne": "Cours5.pdf échec · etude tesseract : Error in pixReadStream: Pdf reading is not supported Leptonica Error in pixRead: pix not read: /Users/Jawad/Documents/ULB -",
+    "h1": "Ton cortex",
+    "toasts": [
+     "Échec : Cours5.pdf",
+     "Échec : Cours5.pdf — tesseract : Error in pixReadStream: Pdf reading is not supported Leptonica Error in pixRead: pix not read: /Users/Jawad/Documents/ULB - Sciences Informatiques/BA1/MATH/F114 Mathématiques Q2/Cours5.pdf Error in pixRead: image file not found",
+     "Échec : Cours4.pdf"
+    ],
+    "titre_attr": "Voir sa note dans le cortex"
+   },
+   "reprendre": {
+    "etat": "148 fichier(s) en route vers tes coffres",
+    "bouton_apres": [
+     "Pause"
+    ]
+   },
+   "n_en_echec": {
+    "libelle": "Appliqués aujourd'hui 22 78 en échec",
+    "h1_apres": "Historique\nHistorique"
+   }
+  },
+  "console": []
+ }
 }
