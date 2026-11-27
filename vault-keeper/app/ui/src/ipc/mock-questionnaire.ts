@@ -1,0 +1,145 @@
+// Copie du VRAI questionnaire (presets/questionnaire.yaml) pour le backend simulé :
+// l'UI se vérifie avec les libellés réels (parenthèses, `help`, branchements).
+// `mock-questionnaire.test.ts` échoue si le YAML change sans cette copie.
+import type { Question } from "./api";
+
+export const MOCK_QUESTIONNAIRE: Question[] = [
+  {
+    id: "vault_path",
+    question: "Où se trouve ton coffre Obsidian ? (existant, ou dossier à créer)",
+    kind: "path",
+    options: [],
+    next: {},
+    default: "~/Obsidian/Main",
+  },
+  {
+    id: "usage",
+    question: "À quoi va servir ton coffre principalement ?",
+    kind: "multi",
+    options: [
+      { id: "cours", label: "Cours / études" },
+      { id: "dev", label: "Mémoire technique de dev" },
+      { id: "recherche", label: "Recherche / lectures" },
+      { id: "perso", label: "Vie perso / admin" },
+    ],
+    next: {},
+  },
+  {
+    id: "structure",
+    question: "Quelle organisation de dossiers veux-tu ?",
+    kind: "single",
+    options: [
+      { id: "para", label: "PARA (Projets, Domaines, Ressources, Archives)" },
+      { id: "zettel", label: "Zettelkasten (notes atomiques)" },
+      { id: "johnny", label: "Johnny.Decimal (10-19, 20-29…)" },
+      { id: "keep", label: "Garde la mienne (détection automatique des dossiers)" },
+    ],
+    next: {},
+    default: "keep",
+  },
+  {
+    id: "llm_mode",
+    question: "Quel moteur d'IA veux-tu utiliser ?",
+    kind: "single",
+    options: [
+      { id: "local", label: "100 % local (Ollama…) — rien ne sort" },
+      { id: "api", label: "Clé API (Anthropic, OpenAI, Mistral…)" },
+      { id: "agent", label: "Mon agent CLI (Claude Code, Codex, Gemini…)" },
+      { id: "none", label: "Pas d'IA : classement par règles seulement" },
+    ],
+    next: { api: "api_provider", agent: "agent_choice", local: "local_model" },
+    default: "local",
+  },
+  {
+    id: "api_provider",
+    question: "Quel fournisseur API ? (la clé sera demandée ensuite et rangée dans le trousseau)",
+    kind: "single",
+    options: [
+      { id: "anthropic", label: "Anthropic" },
+      { id: "openai", label: "OpenAI" },
+      { id: "mistral", label: "Mistral" },
+      { id: "openrouter", label: "OpenRouter" },
+    ],
+    next: { anthropic: "sensitivity", openai: "sensitivity", mistral: "sensitivity", openrouter: "sensitivity" },
+    only_if: "llm_mode=api",
+  },
+  {
+    id: "agent_choice",
+    question: "Quel agent CLI ? (il doit déjà être installé et connecté)",
+    kind: "single",
+    options: [
+      { id: "claude", label: "Claude Code" },
+      { id: "codex", label: "Codex" },
+      { id: "gemini", label: "Gemini CLI" },
+    ],
+    next: { claude: "sensitivity", codex: "sensitivity", gemini: "sensitivity" },
+    only_if: "llm_mode=agent",
+  },
+  {
+    id: "local_model",
+    question: "Quel modèle local utiliser ? (doit être installé dans Ollama)",
+    kind: "text",
+    options: [],
+    next: {},
+    default: "qwen2.5:7b",
+    only_if: "llm_mode=local",
+  },
+  {
+    id: "sensitivity",
+    question: "Par défaut, tes notes sont plutôt…",
+    kind: "single",
+    options: [
+      { id: "public", label: "Publiques (rien de sensible)" },
+      { id: "private", label: "Privées (cloud autorisé après masquage des secrets)" },
+      { id: "secret", label: "Secrètes (100 % local)" },
+    ],
+    next: {},
+    help: "« secret » = ne quitte jamais la machine (LLM local uniquement).",
+    default: "private",
+  },
+  {
+    id: "automation",
+    question: "Quel niveau d'automatisation ?",
+    kind: "single",
+    options: [
+      { id: "review", label: "Je valide tout (recommandé au début)" },
+      { id: "auto", label: "Auto si la confiance est haute (≥ 0,8)" },
+      { id: "full", label: "Auto total (tout est appliqué, annulable)" },
+    ],
+    next: {},
+    default: "review",
+  },
+  {
+    id: "file_types",
+    question: "Quels types de fichiers vas-tu déposer ?",
+    kind: "multi",
+    options: [
+      { id: "pdf", label: "PDF" },
+      { id: "office", label: "Word / LibreOffice" },
+      { id: "web", label: "Pages web enregistrées (HTML)" },
+      { id: "all", label: "Un peu de tout" },
+    ],
+    next: {},
+  },
+  { id: "watch_dir", question: "Un dossier à surveiller ? (laisser vide pour aucun)", kind: "path", options: [], next: {}, default: "~/Inbox-Obsidian" },
+  {
+    id: "language",
+    question: "Langue des notes générées ?",
+    kind: "single",
+    options: [
+      { id: "fr", label: "Français" },
+      { id: "en", label: "English" },
+    ],
+    next: {},
+    default: "fr",
+  },
+  { id: "budget", question: "Budget mensuel maximum pour les IA cloud (USD, 0 = pas de limite) ?", kind: "number", options: [], next: {}, default: "5" },
+  {
+    id: "custom_needs",
+    question: "Un besoin que ces options ne couvrent pas ? (texte libre, facultatif)",
+    kind: "text",
+    options: [],
+    next: {},
+    help: "Génère CUSTOM_NEEDS.md + un prompt prêt à coller dans ton agent.",
+  },
+];

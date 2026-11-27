@@ -120,6 +120,19 @@ impl Queue {
         Ok(true)
     }
 
+    /// Renomme un coffre dans toute la base (jobs, journal d'annulation, purges, index de
+    /// recherche), en une transaction. Renvoie le nombre de lignes modifiées.
+    pub fn rename_vault(&self, old: &str, new: &str) -> VkResult<usize> {
+        let mut c = self.c();
+        let tx = c.transaction().map_err(e)?;
+        let mut n = 0;
+        for table in ["jobs", "undo", "purges", "notes_fts_meta", "notes_fts"] {
+            n += tx.execute(&format!("UPDATE {table} SET vault=?2 WHERE vault=?1"), [old, new]).map_err(e)?;
+        }
+        tx.commit().map_err(e)?;
+        Ok(n)
+    }
+
     /// Retire de l'index les notes du coffre absentes de `keep` (supprimées
     /// sur disque). Renvoie le nombre de notes retirées.
     pub fn remove_missing(&self, vault: &str, keep: &[String]) -> VkResult<usize> {
@@ -175,6 +188,15 @@ impl Queue {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn renommer_un_coffre_suit_dans_l_index() {
+        let q = Queue::open_in_memory().unwrap();
+        assert!(add(&q, "main", "a.md", "Titre", &[], "graphe dense", "f1"));
+        assert!(q.rename_vault("main", "etude").unwrap() >= 2);
+        assert_eq!(q.search("graphe", Some("etude"), 5).unwrap().len(), 1);
+        assert!(q.search("graphe", Some("main"), 5).unwrap().is_empty());
+    }
 
     fn add(q: &Queue, vault: &str, path: &str, title: &str, tags: &[&str], body: &str, fp: &str) -> bool {
         let tags: Vec<String> = tags.iter().map(|t| t.to_string()).collect();

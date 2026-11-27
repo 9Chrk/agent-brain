@@ -20,7 +20,9 @@ use vk_types::{ProviderKind, ReviewPolicy, Sensitivity, VkError, VkResult};
 
 pub mod capture;
 pub mod kb_import;
+pub mod vaults;
 pub use capture::CaptureCfg;
+pub use vaults::{VaultCandidate, VaultDetection, VaultHealth, VaultRefs};
 
 pub const PROFILE_VERSION: u32 = 2;
 
@@ -87,6 +89,10 @@ fn home_dir() -> Option<PathBuf> {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Profile {
     pub version: u32,
+    /// Coffre qui reçoit ce qui n'a pas de destination (dépôt « Automatique », texte, CLI).
+    /// Absent ⇒ le premier de `vaults` (voir [`Profile::default_vault_id`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_vault: Option<String>,
     #[serde(default)]
     pub vaults: Vec<VaultCfg>,
     #[serde(default)]
@@ -116,6 +122,7 @@ impl Default for Profile {
     fn default() -> Self {
         Self {
             version: PROFILE_VERSION,
+            default_vault: None,
             vaults: vec![],
             watchers: vec![],
             providers: vec![],
@@ -168,6 +175,15 @@ pub struct VaultCfg {
     /// remplacent les couleurs par dossier (comme `graph_groups` de `kb`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub graph_groups: Vec<GraphGroup>,
+    /// Surcharge de `llm.policy` pour ce coffre (ex. perso → `local_only`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub llm_policy: Option<LlmPolicy>,
+    /// Surcharge de `llm.routing` (tâche → fournisseur) pour ce coffre.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub llm_routing: BTreeMap<String, String>,
+    /// Types de notes propres à ce coffre (prioritaires sur `note_types` global).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub note_types: BTreeMap<String, NoteTypeCfg>,
 }
 
 /// Un groupe de couleurs du graphe Obsidian : requête de recherche + couleur `#rrggbb`.
@@ -665,6 +681,26 @@ impl Profile {
                             e.push(format!("{}: API distante en HTTPS obligatoire", p.id));
                         }
                     }
+                }
+            }
+        }
+        if let Some(d) = &self.default_vault {
+            if self.vault(d).is_none() {
+                e.push(format!("default_vault → coffre inconnu {d}"));
+            }
+        }
+        for v in &self.vaults {
+            for (task, pid) in &v.llm_routing {
+                if !["classify", "distill", "recap"].contains(&task.as_str()) {
+                    e.push(format!("{}: llm_routing, tâche inconnue {task}", v.id));
+                }
+                if self.provider(pid).is_none() {
+                    e.push(format!("{}: llm_routing.{task} → fournisseur inconnu {pid}", v.id));
+                }
+            }
+            for (ty, t) in &v.note_types {
+                if ty.is_empty() || t.required.iter().any(|f| f.trim().is_empty()) {
+                    e.push(format!("{}: note_types.{ty} : champ requis vide", v.id));
                 }
             }
         }

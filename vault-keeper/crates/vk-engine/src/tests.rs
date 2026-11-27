@@ -1080,10 +1080,65 @@ fn cloud_reviewer_never_sees_secret_folders_or_notes() {
     }
 }
 
+#[test]
+fn renommer_un_coffre_garde_jobs_sources_et_regles() {
+    let env = env("review", "");
+    let j = drop_file(&env, "cours.md", "# Cours\ncontenu");
+    assert_eq!(j.vault.as_deref(), Some("main"));
+    env.e.rename_vault("main", "etude").unwrap();
+    let p = env.e.profile();
+    assert_eq!(p.watchers[0].vault, "etude");
+    assert_eq!(p.routing.rules[0].vault.as_deref(), Some("etude"));
+    assert_eq!(env.e.default_vault().as_deref(), Some("etude"));
+    assert_eq!(job(&env, &j.id).vault.as_deref(), Some("etude"), "la base suit : l'historique reste annulable");
+    // Profil sauvegardé sur disque.
+    assert!(Profile::load(&env.e.paths.profile()).unwrap().vault("etude").is_some());
+}
+
+#[test]
+fn surcharge_llm_du_coffre_appliquee_au_job() {
+    let env = env("review", "");
+    let mut p = env.e.profile();
+    p.vaults[0].llm_policy = Some(vk_config::LlmPolicy::LocalOnly);
+    env.e.set_profile(p).unwrap();
+    let j = drop_file(&env, "note.md", "# Note\ntexte");
+    let eff = env.e.profile_for(&j);
+    assert_eq!(eff.llm.policy, vk_config::LlmPolicy::LocalOnly);
+    assert_eq!(vk_llm::select(&eff, LlmTask::Distill, Sensitivity::Public, &Default::default()).unwrap(), "local");
+}
+
 mod capture;
 mod cours;
 mod thermal;
 mod tray;
+
+#[test]
+fn ack_jobs_status_counts_and_refail_renotifies() {
+    let env = env("auto", "");
+    let j = drop_file(&env, "ack.md", "contenu");
+    let mut f = job(&env, &j.id);
+    f.state = JobState::Failed;
+    f.last_error = Some("boom".into());
+    env.e.queue.update(&f).unwrap();
+    let s = env.e.status().unwrap();
+    assert_eq!((s.failed_open, s.failed_unseen), (1, 1));
+
+    assert_eq!(env.e.ack_jobs(std::slice::from_ref(&f.id), true).unwrap(), 1);
+    assert_eq!(env.e.status().unwrap().failed_open, 0);
+    assert!(env.e.list_open_failures(10).unwrap().is_empty());
+
+    env.e.retry(&f.id).unwrap();
+    assert!(job(&env, &f.id).acked_at.is_none());
+    let mut again = job(&env, &f.id);
+    again.state = JobState::Failed;
+    env.e.queue.update(&again).unwrap();
+    assert_eq!(env.e.status().unwrap().failed_open, 1);
+
+    env.e.mark_notifications_seen(Some("9999-01-01T00:00:00Z".into())).unwrap();
+    let s = env.e.status().unwrap();
+    assert_eq!((s.failed_open, s.failed_unseen), (1, 0));
+    assert_eq!(s.notif_seen_at.as_deref(), Some("9999-01-01T00:00:00Z"));
+}
 
 /// Régression : un PDF scanné n'est plus passé brut à tesseract (« Pdf reading is not supported »).
 /// Avec tesseract : texte OCR page par page ; sans : job `Skipped` avec le message actionnable.

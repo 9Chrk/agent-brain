@@ -97,6 +97,15 @@ pub struct Status {
     pub vaults: Vec<(String, String, bool)>,
     pub allowed_hosts: Vec<(String, String)>,
     pub profile_errors: Vec<String>,
+    /// Échecs non acquittés (notifications ouvertes).
+    #[serde(default)]
+    pub failed_open: u64,
+    /// Échecs non acquittés modifiés après l'horizon « lu ».
+    #[serde(default)]
+    pub failed_unseen: u64,
+    /// Horizon « lu » des notifications (date ISO).
+    #[serde(default)]
+    pub notif_seen_at: Option<String>,
 }
 
 pub struct Engine {
@@ -265,8 +274,33 @@ impl Engine {
         Vault::open(&v.id, &root, v.allowed_folders(), &v.inbox_dir, &v.archive_dir, &self.lock_dir)
     }
 
+    /// Coffre par défaut : `default_vault` du profil, sinon le premier coffre.
     pub fn default_vault(&self) -> Option<String> {
-        self.profile().vaults.first().map(|v| v.id.clone())
+        self.profile().default_vault_id().map(String::from)
+    }
+
+    /// Profil effectif pour le coffre d'un job : surcharges du coffre (`llm_policy`,
+    /// `llm_routing`, `note_types`) appliquées par-dessus les réglages globaux.
+    pub fn profile_for(&self, job: &Job) -> Profile {
+        let p = self.profile();
+        match job.vault.as_deref() {
+            Some(v) => p.for_vault(v),
+            None => p,
+        }
+    }
+
+    /// Renomme un coffre partout : profil (sources, règles, capture) **et** base interne
+    /// (jobs, journal d'annulation, index de recherche) pour que l'historique reste annulable.
+    pub fn rename_vault(&self, old: &str, new: &str) -> VkResult<()> {
+        let mut p = self.profile();
+        p.rename_vault(old, new)?;
+        self.queue.rename_vault(old, new)?;
+        if let Err(e) = self.set_profile(p) {
+            // Profil refusé : on remet la base dans l'état d'origine.
+            let _ = self.queue.rename_vault(new, old);
+            return Err(e);
+        }
+        Ok(())
     }
 
     // ------------------------------------------------------------ soumission
@@ -573,6 +607,7 @@ impl Engine {
             });
         }
         let http = self.http.read().unwrap_or_else(|x| x.into_inner()).clone();
+        let (failed_open, failed_unseen, notif_seen_at) = self.notif_counts()?;
         Ok(Status {
             counts: self.queue.counts()?,
             pending_jobs,
@@ -587,7 +622,48 @@ impl Engine {
                 .map(|h| (h.provider.clone(), format!("{}://{}:{}", h.scheme, h.host, h.port)))
                 .collect(),
             profile_errors: p.validate(),
+            failed_open,
+            failed_unseen,
+            notif_seen_at,
         })
+    }
+
+    // ------------------------------------------------------------ notifications (acquittement)
+
+    fn notif_counts(&self) -> VkResult<(u64, u64, Option<String>)> {
+        let seen = self.queue.notif_seen_at()?;
+        let (open, unseen) = self.queue.failure_counts(seen.as_deref())?;
+        Ok((open, unseen, seen))
+    }
+
+    /// Acquitte (`acked`) ou rétablit des notifications d'échec (≤ 5000 ids). Émet `JobUpdated`
+    /// par job, ou un seul `Log` au-delà de 200 ids (l'UI recharge).
+    pub fn ack_jobs(&self, ids: &[JobId], acked: bool) -> VkResult<usize> {
+        if ids.len() > 5000 {
+            return Err(VkError::Other("trop de notifications à la fois (max 5000)".into()));
+        }
+        let n = self.queue.ack(ids, acked)?;
+        if ids.len() > 200 {
+            let verbe = if acked { "effacées" } else { "rétablies" };
+            self.hub.log("info", format!("{n} notifications {verbe}"));
+        } else {
+            for id in ids {
+                if let Some(j) = self.queue.get(id)? {
+                    self.emit_job(&j);
+                }
+            }
+        }
+        Ok(n)
+    }
+
+    /// Échecs ouverts (non acquittés), récents d'abord (max 2000).
+    pub fn list_open_failures(&self, limit: usize) -> VkResult<Vec<Job>> {
+        self.queue.list_open_failures(limit)
+    }
+
+    /// Avance l'horizon « lu » (défaut : maintenant).
+    pub fn mark_notifications_seen(&self, at: Option<String>) -> VkResult<()> {
+        self.queue.set_notif_seen_at(&at.unwrap_or_else(vk_types::now_iso))
     }
 
     // ------------------------------------------------------------ revue / annulation
@@ -786,7 +862,7 @@ impl Engine {
     // ------------------------------------------------------------ jardinage
 
     pub fn lint(&self, vault: &str) -> VkResult<vk_garden::LintReport> {
-        vk_garden::lint_with(&self.open_vault(vault)?, &self.profile())
+        vk_garden::lint_with(&self.open_vault(vault)?, &self.profile().for_vault(vault))
     }
 
     /// Jardinage manuel : liens automatiques + couleurs du graphe.

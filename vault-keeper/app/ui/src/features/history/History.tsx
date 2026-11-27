@@ -1,13 +1,58 @@
 import { useCallback, useEffect, useState } from "react";
-import type { HistoryDiff, HistoryEntry } from "../../ipc/api";
+import { STATE_LABEL, type HistoryDiff, type HistoryEntry } from "../../ipc/api";
 import { useVk } from "../../store";
+import type { ScreenProps } from "../../nav";
 import { Empty, Panel } from "../../components/ui";
+import { Icon } from "../../components/Icon";
+import { isPurged, purgeMessage } from "../queue/purge";
 import { diffLines } from "../review/diff";
 import { canOpen, filesSummary, fmtDate, KIND_LABEL } from "./model";
 
+const WINDOWS = [
+  { h: 1, label: "1 h" },
+  { h: 24, label: "24 h" },
+  { h: 24 * 7, label: "7 j" },
+];
+
+/** Annuler par période (ex-Réglages) : deux clics, le second confirme. Les fichiers modifiés depuis sont signalés. */
+function UndoWindow({ onDone }: { onDone: () => void }) {
+  const { b, toast } = useVk();
+  const [armed, setArmed] = useState<number | null>(null);
+  useEffect(() => {
+    if (armed === null) return;
+    const id = setTimeout(() => setArmed(null), 4000);
+    return () => clearTimeout(id);
+  }, [armed]);
+  return (
+    <div className="row undo-window" role="group" aria-label="Annuler les écritures récentes">
+      <span className="hint">Annuler :</span>
+      {WINDOWS.map((w) => (
+        <button
+          key={w.h}
+          className={`btn btn-sm ${armed === w.h ? "btn-warn" : ""}`}
+          onClick={() => {
+            if (armed !== w.h) return setArmed(w.h);
+            setArmed(null);
+            b!.undoHours(w.h)
+              .then(([n, c]) => {
+                toast(`${n} écriture(s) annulée(s)`, "ok");
+                if (c.length) toast(`${c.length} fichier(s) modifié(s) depuis : à vérifier à la main`, "warn");
+                onDone();
+              })
+              .catch((e) => toast(String(e), "error"));
+          }}
+        >
+          {armed === w.h ? `Confirmer ${w.label} ?` : w.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 /** Historique : ce que chaque job terminé a réellement écrit, avec diff et ouverture dans Obsidian. */
-export function History() {
-  const { b, jobs, toast } = useVk();
+export function History(_: ScreenProps) {
+  const { b, jobs, toast, refresh } = useVk();
+  const [confirmPurge, setConfirmPurge] = useState<string | null>(null);
   const [items, setItems] = useState<HistoryEntry[]>([]);
   const [open, setOpen] = useState<string | null>(null);
   const [sel, setSel] = useState<{ job: string; path: string } | null>(null);
@@ -36,26 +81,82 @@ export function History() {
   const openInObsidian = (job: string, path: string) =>
     b?.openInObsidian(job, path).catch((e) => toast(String(e), "error"));
 
+  const undo = (job: string) =>
+    b!
+      .undoJob(job)
+      .then(([, changed]) => {
+        toast("Écritures annulées", "ok");
+        if (changed.length) toast(`${changed.length} fichier(s) modifié(s) depuis : non annulé(s)`, "warn");
+        refresh();
+        load();
+      })
+      .catch((e) => toast(String(e), "error"));
+
+  const purge = (job: string) => {
+    setConfirmPurge(null);
+    b!
+      .purge(job)
+      .then((r) => {
+        toast(purgeMessage(r), "ok");
+        refresh();
+        load();
+      })
+      .catch((e) => toast(String(e), "error"));
+  };
+
   return (
     <Panel
-      title="Historique"
+      plain
+      title="Écritures"
       actions={
-        <button className="btn btn-ghost" onClick={load}>
-          Rafraîchir
-        </button>
+        <>
+          <UndoWindow onDone={load} />
+          <button className="btn btn-sm btn-ghost" onClick={load}>
+            <Icon name="refresh" size={14} />
+            Rafraîchir
+          </button>
+        </>
       }
     >
       {items.length === 0 ? (
         <Empty>Aucun résultat pour l'instant : les jobs terminés apparaîtront ici.</Empty>
       ) : (
-        <ul className="list">
+        <ul className="hist">
           {items.map((e) => (
-            <li key={e.job_id}>
-              <button className="btn btn-ghost" aria-expanded={open === e.job_id} onClick={() => setOpen(open === e.job_id ? null : e.job_id)}>
-                <strong>{e.source_name}</strong> <span className={`tag tag-${e.state}`}>{e.state}</span> {fmtDate(e.updated_at)} · {e.vault_name ?? e.vault_id ?? "—"} · {filesSummary(e)}
+            <li key={e.job_id} className={open === e.job_id ? "open" : ""}>
+              <button className="hist-row" aria-expanded={open === e.job_id} onClick={() => setOpen(open === e.job_id ? null : e.job_id)}>
+                <Icon name="chevron" size={13} className="chev" />
+                <span className="hist-name">{e.source_name}</span>
+                <span className={`tag tag-${e.state}`}>{STATE_LABEL[e.state]}</span>
+                <span className="hist-vault">{e.vault_name ?? e.vault_id ?? "—"}</span>
+                <span className="hist-files">{filesSummary(e)}</span>
+                <time className="hist-date">{fmtDate(e.updated_at)}</time>
               </button>
               {open === e.job_id && (
-                <div>
+                <div className="hist-body">
+                  <div className="row hist-actions">
+                    {e.state === "applied" && e.files.some((f) => !f.reverted) && (
+                      <button className="btn btn-sm" onClick={() => undo(e.job_id)}>
+                        Défaire ces écritures
+                      </button>
+                    )}
+                    {!isPurged(e) &&
+                      (confirmPurge === e.job_id ? (
+                        <span className="row" role="alertdialog" aria-label="Confirmer la purge">
+                          <span className="muted">Ses écritures seront annulées et son archive brute supprimée.</span>
+                          <button className="btn btn-sm btn-danger" onClick={() => purge(e.job_id)}>
+                            Confirmer
+                          </button>
+                          <button className="btn btn-sm" onClick={() => setConfirmPurge(null)}>
+                            Annuler
+                          </button>
+                        </span>
+                      ) : (
+                        <button className="btn btn-sm btn-ghost danger-text" onClick={() => setConfirmPurge(e.job_id)}>
+                          Purger
+                        </button>
+                      ))}
+                  </div>
                   {e.last_error && <p className="empty">{e.last_error}</p>}
                   <ul className="list">
                     {e.files.map((f) => (

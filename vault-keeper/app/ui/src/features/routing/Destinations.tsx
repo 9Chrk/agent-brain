@@ -1,0 +1,91 @@
+import type { ProfileJson, RoutingRule } from "../../ipc/api";
+
+/** Règles de destination déterministes (la première qui correspond gagne). Édition locale ; l'écran parent enregistre. */
+export function Destinations({ p, setP }: { p: ProfileJson; setP: (p: ProfileJson) => void }) {
+  const rules = p.routing.rules;
+  const upd = (i: number, r: Partial<RoutingRule>) => setP({ ...p, routing: { rules: rules.map((x, k) => (k === i ? { ...x, ...r } : x)) } });
+  const move = (i: number, d: number) => {
+    const r = [...rules];
+    const [x] = r.splice(i, 1);
+    r.splice(Math.max(0, Math.min(r.length, i + d)), 0, x);
+    setP({ ...p, routing: { rules: r } });
+  };
+
+  return (
+    <>
+      <div className="row tab-actions">
+        <span className="hint">Testées dans l'ordre sur le nom ou le contenu du fichier. Sans règle, le modèle choisit le dossier.</span>
+        <span className="spacer" />
+        <button className="btn btn-sm" onClick={() => setP({ ...p, routing: { rules: [...rules, { pattern: "", on: "name", action: "route", vault: p.vaults[0]?.id }] } })}>
+          + Règle
+        </button>
+      </div>
+      <table className="table">
+        <thead>
+          <tr>
+            <th>Regex</th>
+            <th>Sur</th>
+            <th>Action</th>
+            <th>Coffre</th>
+            <th>Dossier</th>
+            <th />
+          </tr>
+        </thead>
+        <tbody>
+          {rules.map((r, i) => {
+            const v = p.vaults.find((x) => x.id === r.vault);
+            return (
+              <tr key={i}>
+                <td>
+                  <input value={r.pattern} onChange={(e) => upd(i, { pattern: e.target.value })} aria-label="Regex" />
+                </td>
+                <td>
+                  <select value={r.on} onChange={(e) => upd(i, { on: e.target.value as RoutingRule["on"] })}>
+                    <option value="name">nom</option>
+                    <option value="content">contenu</option>
+                  </select>
+                </td>
+                <td>
+                  <select value={r.action} onChange={(e) => upd(i, { action: e.target.value as RoutingRule["action"] })}>
+                    <option value="route">ranger</option>
+                    <option value="inbox">inbox</option>
+                    <option value="skip">ignorer</option>
+                    <option value="archive_only">archiver seulement</option>
+                  </select>
+                </td>
+                <td>
+                  <select value={r.vault ?? ""} onChange={(e) => upd(i, { vault: e.target.value || undefined })}>
+                    <option value="" />
+                    {p.vaults.map((x) => (
+                      <option key={x.id}>{x.id}</option>
+                    ))}
+                  </select>
+                </td>
+                <td>
+                  <select value={r.folder ?? ""} onChange={(e) => upd(i, { folder: e.target.value || undefined })} disabled={r.action !== "route"}>
+                    <option value="" />
+                    {Object.keys(v?.folders ?? {}).map((f) => (
+                      <option key={f}>{f}</option>
+                    ))}
+                  </select>
+                </td>
+                <td className="row">
+                  <button className="btn btn-sm" onClick={() => move(i, -1)} aria-label="Monter">
+                    ↑
+                  </button>
+                  <button className="btn btn-sm" onClick={() => move(i, 1)} aria-label="Descendre">
+                    ↓
+                  </button>
+                  <button className="btn btn-sm btn-danger" onClick={() => setP({ ...p, routing: { rules: rules.filter((_, k) => k !== i) } })}>
+                    ✕
+                  </button>
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      {rules.length === 0 && <p className="empty">Aucune règle : tout passe par le classement automatique.</p>}
+    </>
+  );
+}

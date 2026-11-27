@@ -1,14 +1,60 @@
-import type { ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { STATE_LABEL, type Job } from "../ipc/api";
+import { panelKey, usePref } from "./collapse";
+import { Icon } from "./Icon";
 
-export function Panel({ title, actions, children }: { title: string; actions?: ReactNode; children: ReactNode }) {
+export interface PanelProps {
+  title: string;
+  actions?: ReactNode;
+  children: ReactNode;
+  /** Identifiant de mémorisation du repli (défaut : dérivé du titre, compteur retiré). */
+  id?: string;
+  /** Repliable en cliquant l'en-tête (défaut : oui). */
+  collapsible?: boolean;
+  /** État au premier affichage (défaut : déplié). */
+  defaultOpen?: boolean;
+  /** Bloc unique d'un écran : ni cadre ni titre visible (le titre de page suffit), seulement la barre d'outils. */
+  plain?: boolean;
+}
+
+/**
+ * Panneau. L'en-tête est un bouton qui replie / déplie le contenu ; l'état est mémorisé par id
+ * (`vk.panel.<id>`). Les actions restent cliquables à part et sont masquées une fois replié.
+ */
+export function Panel({ title, actions, children, id, collapsible = true, defaultOpen = true, plain = false }: PanelProps) {
+  const bodyId = useId();
+  const [open, setOpen] = usePref<boolean>(panelKey(id, title), defaultOpen);
+  const [opening, setOpening] = useState(false);
+  const isOpen = !collapsible || open;
+  const toggle = () => {
+    setOpening(!open);
+    setOpen(!open);
+  };
+  if (plain)
+    return (
+      <section className="panel-plain" aria-label={title}>
+        {actions && <div className="toolbar">{actions}</div>}
+        {children}
+      </section>
+    );
   return (
-    <section className="panel">
+    <section className={`panel${isOpen ? "" : " folded"}`}>
       <header className="panel-head">
-        <h2>{title}</h2>
-        {actions && <div className="row">{actions}</div>}
+        {collapsible ? (
+          <h2>
+            <button type="button" className="panel-toggle" aria-expanded={isOpen} aria-controls={bodyId} onClick={toggle}>
+              <Icon name="chevron" size={13} className="chev" />
+              {title}
+            </button>
+          </h2>
+        ) : (
+          <h2>{title}</h2>
+        )}
+        {actions && isOpen && <div className="row">{actions}</div>}
       </header>
-      {children}
+      <div id={bodyId} className={`panel-body${opening ? " opening" : ""}`} hidden={!isOpen} onAnimationEnd={() => setOpening(false)}>
+        {children}
+      </div>
     </section>
   );
 }
@@ -37,6 +83,14 @@ export function Pre({ text, className }: { text: string; className?: string }) {
   return <pre className={className ?? "pre"}>{text}</pre>;
 }
 
+/** État vide : un glyphe, une phrase qui dit quoi faire (jamais juste « rien ici »). */
 export function Empty({ children }: { children: ReactNode }) {
-  return <p className="empty">{children}</p>;
+  return (
+    <div className="empty-state">
+      <span className="empty-glyph" aria-hidden="true">
+        ◇
+      </span>
+      <span>{children}</span>
+    </div>
+  );
 }

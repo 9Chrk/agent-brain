@@ -1,50 +1,64 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AsciiBackground } from "./ascii/AsciiBackground";
+import { fxSweep } from "./ascii/bus";
 import { useVk } from "./store";
 import { fmtCost, fmtTokens } from "./ipc/api";
-import { Dashboard } from "./features/dashboard/Dashboard";
-import { Watchers } from "./features/watch/Watchers";
-import { Llm } from "./features/llm/Llm";
-import { Queue } from "./features/queue/Queue";
-import { Review } from "./features/review/Review";
-import { History } from "./features/history/History";
-import { Vaults } from "./features/vaults/Vaults";
-import { Rules } from "./features/rules/Rules";
-import { Audit } from "./features/audit/Audit";
-import { Onboarding } from "./features/onboarding/Onboarding";
-import { Settings } from "./features/settings/Settings";
+import { PAGES, SECTIONS, findPage, tabsOf, type ScreenId, type Section } from "./nav";
 import { Palette } from "./components/Palette";
+import { Splash } from "./components/Splash";
+import { Ticker, Toasts } from "./components/Live";
+import { Logo } from "./brand/Logo";
+import { Icon } from "./components/Icon";
+import { Decode } from "./components/Decode";
+import { installSpotlight } from "./components/spotlight";
+import { Onboarding } from "./features/onboarding/Onboarding";
+import { NotificationsProvider, useNotifications } from "./features/notifications/NotificationsProvider";
+import { NotificationCenter } from "./features/notifications/NotificationCenter";
+import { Bell } from "./features/notifications/Bell";
+import { isSidebarToggle, readPref, toggleIn, usePref, visiblePages } from "./components/collapse";
 
-export const SCREENS = [
-  { id: "home", label: "Accueil", key: "1", C: Dashboard },
-  { id: "review", label: "Revue", key: "2", C: Review },
-  { id: "history", label: "Historique", key: "h", C: History },
-  { id: "queue", label: "File", key: "3", C: Queue },
-  { id: "llm", label: "LLM", key: "4", C: Llm },
-  { id: "watch", label: "Dossiers suivis", key: "5", C: Watchers },
-  { id: "vaults", label: "Coffres", key: "6", C: Vaults },
-  { id: "rules", label: "Règles", key: "7", C: Rules },
-  { id: "audit", label: "Audit & Sécurité", key: "8", C: Audit },
-  { id: "onboarding", label: "Configuration (QCM)", key: "9", C: Onboarding },
-  { id: "settings", label: "Réglages", key: "0", C: Settings },
-] as const;
-
-export type ScreenId = (typeof SCREENS)[number]["id"];
-
-function readPref<T>(k: string, d: T): T {
-  try {
-    const v = localStorage.getItem(k);
-    return v === null ? d : (JSON.parse(v) as T);
-  } catch {
-    return d;
-  }
-}
+export type { ScreenId, ScreenProps } from "./nav";
 
 export function App() {
+  return (
+    <NotificationsProvider>
+      <Shell />
+    </NotificationsProvider>
+  );
+}
+
+function Shell() {
+  const notif = useNotifications();
   const { status, scene, b, globalPaused, jobs } = useVk();
-  const [screen, setScreen] = useState<ScreenId>(() => readPref("vk.screen", "home"));
+  const [screen, setScreen] = useState<ScreenId>(() => {
+    const s = readPref("vk.screen", "home");
+    return PAGES.some((p) => p.id === s) ? s : "home";
+  });
   const [palette, setPalette] = useState(false);
   const [ascii, setAscii] = useState<boolean>(() => readPref("vk.ascii", true));
+  // barre latérale réduite en icônes (⌘B / ⌘\) et sections repliées : mémorisées
+  const [collapsed, setCollapsed] = usePref<boolean>("vk.side.collapsed", false);
+  const [folded, setFolded] = usePref<string[]>("vk.nav.folded", []);
+  const [opening, setOpening] = useState<string | null>(null);
+  const [sideAnim, setSideAnim] = useState(false);
+  const animTimer = useRef<number | undefined>(undefined);
+  const toggleSide = () => {
+    setCollapsed((c) => !c);
+    setSideAnim(true);
+    window.clearTimeout(animTimer.current);
+    animTimer.current = window.setTimeout(() => setSideAnim(false), 260);
+  };
+  const toggleSection = (id: string) => {
+    setOpening(folded.includes(id) ? id : null);
+    setFolded((f) => toggleIn(f, id));
+  };
+
+  useEffect(() => installSpotlight(), []);
+
+  const go = (s: ScreenId) => {
+    if (s !== screen) fxSweep();
+    setScreen(s);
+  };
 
   useEffect(() => {
     try {
@@ -58,68 +72,189 @@ export function App() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const mod = e.metaKey || e.ctrlKey;
-      if (mod && e.key.toLowerCase() === "k") {
+      if (isSidebarToggle(e)) {
+        e.preventDefault();
+        toggleSide();
+      } else if (mod && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setPalette((p) => !p);
+      } else if (mod && e.shiftKey && e.key.toLowerCase() === "n") {
+        e.preventDefault();
+        if (notif.centerOpen) notif.closeCenter();
+        else notif.openCenter();
       } else if (mod && e.shiftKey && e.key.toLowerCase() === "p") {
         e.preventDefault();
         b?.setPause({ scope: "global" }, !globalPaused);
-      } else if (mod && !e.shiftKey) {
-        const s = SCREENS.find((x) => x.key === e.key);
-        if (s) {
+      } else if (mod && !e.shiftKey && !e.altKey) {
+        const p = PAGES.find((x) => x.key === e.key);
+        if (p) {
           e.preventDefault();
-          setScreen(s.id);
+          go(p.id);
         }
       } else if (e.key === "Escape") setPalette(false);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [b, globalPaused]);
+  });
 
   const tokensToday = status?.providers.reduce((a, p) => a + p.tokens_today, 0) ?? 0;
   const costToday = status?.providers.reduce((a, p) => a + p.cost_today, 0) ?? 0;
   const review = jobs.filter((j) => j.state === "needs_review").length;
-  const Current = (SCREENS.find((s) => s.id === screen)?.C ?? Dashboard) as (p: ScreenProps) => JSX.Element;
+  const running = jobs.filter((j) => j.state === "running" || j.state === "queued").length;
+  const { page, section } = findPage(screen);
+  const Current = page.C;
+  // un onglet (Machine, Sécurité) allume son parent dans le menu
+  const menuId = page.parent ?? page.id;
+  const tabs = tabsOf(page.id);
+  const head = tabs[0] ?? page;
   const firstRun = status !== null && status.vaults.length === 0;
+  const counts: Record<string, number> = { review, queue: running };
+
+  // le surlignage de l'élément actif glisse d'une entrée à l'autre (au lieu de sauter)
+  const sideScroll = useRef<HTMLDivElement>(null);
+  const [glide, setGlide] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
+  useLayoutEffect(() => {
+    const box = sideScroll.current;
+    const el = box?.querySelector<HTMLElement>(".nav.active");
+    setGlide(el ? { x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight } : null);
+  }, [menuId, collapsed, folded]);
+
+  const renderSection = (s: Section) => {
+    const isFolded = folded.includes(s.id);
+    const pages = visiblePages(s.pages, isFolded, menuId, collapsed);
+    const listId = `nav-${s.id}`;
+    return (
+      <div key={s.id} className="nav-section" role="group" aria-label={s.label || (s.foot ? "Réglages" : "Essentiel")}>
+        {s.label && (
+          <button className="nav-head" aria-expanded={!isFolded} aria-controls={listId} onClick={() => toggleSection(s.id)} title={isFolded ? "Déplier la section" : "Replier la section"}>
+            {s.label}
+            <Icon name="chevron" size={12} className="chev" />
+          </button>
+        )}
+        <div id={listId} className={`nav-pages${opening === s.id ? " opening" : ""}`} onAnimationEnd={() => setOpening(null)}>
+          {pages.map((p) => (
+            <button
+              key={p.id}
+              className={`nav ${menuId === p.id ? "active" : ""}`}
+              onClick={() => go(p.id)}
+              aria-current={menuId === p.id ? "page" : undefined}
+              aria-label={collapsed ? `${p.label}${counts[p.id] ? ` (${counts[p.id]})` : ""}` : undefined}
+              title={p.key && !collapsed ? `⌘${p.key.toUpperCase()}` : undefined}
+            >
+              <Icon name={p.icon} size={16} className="glyph" />
+              <span className="label">{p.label}</span>
+              {!!counts[p.id] && <span className="badge">{counts[p.id]}</span>}
+              {collapsed && (
+                <span className="nav-tip" aria-hidden="true">
+                  {p.label}
+                  {!!counts[p.id] && <span className="badge">{counts[p.id]}</span>}
+                  {p.key && <span className="kbd">⌘{p.key.toUpperCase()}</span>}
+                </span>
+              )}
+            </button>
+          ))}
+        </div>
+      </div>
+    );
+  };
 
   return (
-    <div className="shell">
+    <>
       <AsciiBackground state={scene} enabled={ascii} />
-      <header className="topbar">
-        <div className="brand" aria-label="Vault Keeper">
-          <span className="logo">▚</span> Vault Keeper
-        </div>
-        <div className="top-stats" aria-live="polite">
-          <span title="Jobs en attente et estimation">
-            {status ? `${status.pending_jobs} en attente ≈ ${fmtTokens(status.pending_tokens)} tok` : "…"}
-          </span>
-          <span title="Tokens et coût estimé aujourd'hui">
-            aujourd'hui {fmtTokens(tokensToday)} tok · {fmtCost(costToday)}
-          </span>
-        </div>
-        <button className={`btn ${globalPaused ? "btn-warn" : ""}`} onClick={() => b?.setPause({ scope: "global" }, !globalPaused)} title="⌘/Ctrl+Shift+P">
-          {globalPaused ? "▶ Reprendre" : "⏸ Pause"}
-        </button>
-        <button className="btn btn-ghost" onClick={() => setPalette(true)} title="Palette de commandes">
-          ⌘K
-        </button>
-      </header>
-      <nav className="sidebar" aria-label="Écrans">
-        {SCREENS.map((s) => (
-          <button key={s.id} className={`nav ${screen === s.id ? "active" : ""}`} onClick={() => setScreen(s.id)} aria-current={screen === s.id}>
-            <span>{s.label}</span>
-            {s.id === "review" && review > 0 && <span className="badge">{review}</span>}
+      <div className={`shell${collapsed ? " side-collapsed" : ""}${sideAnim ? " side-anim" : ""}`}>
+        <header className="topbar">
+          <div className="brand">
+            <Logo size={30} />
+            <span className="brand-word">VAULT KEEPER</span>
+          </div>
+          <button
+            className="btn btn-ghost side-toggle"
+            onClick={toggleSide}
+            aria-pressed={collapsed}
+            aria-label={collapsed ? "Déplier la barre latérale" : "Réduire la barre latérale"}
+            title={`${collapsed ? "Déplier" : "Réduire"} la barre latérale (⌘B)`}
+          >
+            <Icon name="sidebar" size={17} />
           </button>
-        ))}
-      </nav>
-      <main className="content">{firstRun && screen !== "onboarding" ? <Onboarding /> : <Current go={setScreen} ascii={ascii} setAscii={setAscii} />}</main>
-      {palette && <Palette onClose={() => setPalette(false)} go={setScreen} />}
-    </div>
-  );
-}
+          <div className="top-dock" role="toolbar" aria-label="Outils">
+            <div className="top-stats" aria-live="polite">
+              <span className={running ? "live" : ""} title="Jobs en attente et estimation">
+                <i className="live-dot" aria-hidden="true" />
+                {status ? `${status.pending_jobs} en attente ≈ ${fmtTokens(status.pending_tokens)} tok` : "…"}
+              </span>
+            </div>
+            <span className="dock-sep" aria-hidden="true" />
+            <Bell />
+            <button className="btn btn-ghost search-btn" onClick={() => setPalette(true)} title="Palette de commandes">
+              <Icon name="search" size={15} />
+              Rechercher <span className="kbd">⌘K</span>
+            </button>
+            <button className={`btn ${globalPaused ? "btn-warn" : ""}`} onClick={() => b?.setPause({ scope: "global" }, !globalPaused)} title="⌘/Ctrl+Shift+P">
+              <Icon name={globalPaused ? "play" : "pause"} size={15} />
+              {globalPaused ? "Reprendre" : "Pause"}
+            </button>
+          </div>
+        </header>
 
-export interface ScreenProps {
-  go: (s: ScreenId) => void;
-  ascii: boolean;
-  setAscii: (v: boolean) => void;
+        <nav className="sidebar" aria-label="Écrans">
+          <div className={`side-scroll${glide ? " gliding" : ""}`} ref={sideScroll}>
+            <span
+              className="nav-glider"
+              aria-hidden="true"
+              style={glide ? { width: glide.w, height: glide.h, transform: `translate(${glide.x}px, ${glide.y}px)` } : { opacity: 0 }}
+            />
+            {SECTIONS.filter((s) => !s.foot).map(renderSection)}
+          </div>
+          <div className="sidebar-foot">
+            <div className="usage-card" title="Tokens et coût estimé aujourd'hui" aria-hidden={collapsed}>
+              <div className="l">
+                <span>Aujourd'hui</span>
+                <span>{fmtCost(costToday)}</span>
+              </div>
+              <div className="v">
+                {fmtTokens(tokensToday)} <small>tokens</small>
+              </div>
+            </div>
+            {SECTIONS.filter((s) => s.foot).map(renderSection)}
+          </div>
+        </nav>
+
+        <main className="content">
+          {firstRun && screen !== "onboarding" ? (
+            <Onboarding go={go} ascii={ascii} setAscii={setAscii} />
+          ) : (
+            <div className="page" key={page.id}>
+              {page.id !== "home" && page.id !== "search" && page.id !== "onboarding" && (
+                <header className={`page-head${tabs.length ? " has-tabs" : ""}`}>
+                  <div>
+                    {(section.label || section.foot) && <span className="page-eyebrow">{section.label || "Système"}</span>}
+                    <h1>
+                      <Decode text={head.label} />
+                    </h1>
+                    <p>{page.blurb}</p>
+                  </div>
+                  {tabs.length > 0 && (
+                    <div className="page-tabs" role="tablist" aria-label={`Sections de ${head.label}`}>
+                      {tabs.map((t) => (
+                        <button key={t.id} role="tab" aria-selected={t.id === page.id} className={`page-tab${t.id === page.id ? " on" : ""}`} onClick={() => go(t.id)}>
+                          {t.tab ?? t.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </header>
+              )}
+              <Current go={go} ascii={ascii} setAscii={setAscii} />
+            </div>
+          )}
+        </main>
+        <div className="frame-marks" aria-hidden="true" />
+        <Ticker />
+      </div>
+      <Toasts />
+      <NotificationCenter go={go} />
+      {palette && <Palette onClose={() => setPalette(false)} go={go} />}
+      <Splash />
+    </>
+  );
 }

@@ -1,52 +1,59 @@
 import { useEffect, useState } from "react";
 import { useVk } from "../../store";
 import { Panel } from "../../components/ui";
-import type { ScreenProps } from "../../App";
+import type { ScreenProps } from "../../nav";
+import { TINTS } from "../search/Search";
+import type { Tint } from "../search/EngravingBackground";
+import { readPref, writePref } from "../../components/collapse";
 
-/** Réglages : animation, thème, profil TOML brut (avancé), annulation par période. */
-export function Settings({ ascii, setAscii }: ScreenProps) {
+/** Réglages : apparence, configuration guidée, profil TOML brut (avancé). L'annulation vit dans Historique. */
+export function Settings({ ascii, setAscii, go }: ScreenProps) {
   const { b, toast, refresh } = useVk();
   const [toml, setToml] = useState("");
-  const [theme, setTheme] = useState<string>(() => document.documentElement.dataset.theme ?? "auto");
+  const [tint, setTint] = useState<Tint>(() => readPref<Tint>("vk.search.tint", "theme"));
+  const pickTint = (t: Tint) => {
+    setTint(t);
+    writePref("vk.search.tint", t);
+  };
   useEffect(() => {
     b?.getProfile().then(setToml);
   }, [b]);
-  useEffect(() => {
-    if (theme === "auto") delete document.documentElement.dataset.theme;
-    else document.documentElement.dataset.theme = theme;
-  }, [theme]);
 
   return (
     <div className="stack">
       <Panel title="Apparence">
-        <label className="row">
-          <input type="checkbox" checked={ascii} onChange={(e) => setAscii(e.target.checked)} /> Fond ASCII animé (s'arrête fenêtre masquée, respecte « réduire les animations »)
-        </label>
-        <label className="row">
-          Thème
-          <select value={theme} onChange={(e) => setTheme(e.target.value)}>
-            <option value="auto">système</option>
-            <option value="light">clair</option>
-            <option value="dark">sombre</option>
-          </select>
-        </label>
+        <div className="settings-rows">
+          <div className="setting">
+            <div>
+              <b>Fond ASCII animé</b>
+              <p className="hint">Réagit à la souris et à l'activité. S'arrête fenêtre masquée et respecte « réduire les animations ».</p>
+            </div>
+            <button className="switch" role="switch" aria-checked={ascii} aria-label="Fond ASCII animé" onClick={() => setAscii(!ascii)} />
+          </div>
+          <div className="setting">
+            <div>
+              <b>Gravure de la Recherche</b>
+              <p className="hint">Teinte du fond gravé en ASCII derrière la barre de recherche.</p>
+            </div>
+            <div className="segmented" role="group" aria-label="Teinte de la gravure">
+              {TINTS.map(([id, label]) => (
+                <button key={id} aria-pressed={tint === id} onClick={() => pickTint(id)}>
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
       </Panel>
-      <Panel title="Annuler des écritures">
-        <div className="row">
-          {[1, 24, 24 * 7].map((h) => (
-            <button
-              key={h}
-              className="btn"
-              onClick={() =>
-                b!.undoHours(h).then(([n, c]) => {
-                  toast(`${n} écriture(s) annulée(s)`, "ok");
-                  if (c.length) toast(`${c.length} fichier(s) modifié(s) depuis : à vérifier à la main`, "warn");
-                })
-              }
-            >
-              Dernière{h > 1 ? "s" : ""} {h === 1 ? "heure" : h === 24 ? "24 h" : "7 jours"}
-            </button>
-          ))}
+      <Panel title="Configuration guidée">
+        <div className="setting">
+          <div>
+            <b>Refaire le questionnaire</b>
+            <p className="hint">Quelques questions pour régénérer dossiers, règles et modèles selon ton usage. Ton profil actuel est conservé jusqu'à validation.</p>
+          </div>
+          <button className="btn" onClick={() => go("onboarding")}>
+            Lancer ✦
+          </button>
         </div>
       </Panel>
       <Panel
