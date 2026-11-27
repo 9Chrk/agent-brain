@@ -39,7 +39,8 @@ CREATE TABLE IF NOT EXISTS jobs (
   pipeline TEXT NOT NULL,
   last_error TEXT,
   created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL
+  updated_at TEXT NOT NULL,
+  acked_at TEXT
 );
 CREATE INDEX IF NOT EXISTS jobs_state ON jobs(state, priority DESC, created_at);
 CREATE INDEX IF NOT EXISTS jobs_sha ON jobs(sha256);
@@ -78,7 +79,7 @@ CREATE TABLE IF NOT EXISTS purges (
 pub mod search;
 pub use search::{sanitize_fts_query, NoteDoc, SearchHit};
 
-pub const SCHEMA_VERSION: i64 = 1;
+pub const SCHEMA_VERSION: i64 = 2;
 
 pub struct Queue {
     conn: Mutex<Connection>,
@@ -98,6 +99,28 @@ fn new_id(seed: &str) -> JobId {
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
     let h = Sha256::digest(format!("{seed}|{nanos}|{n}|{}", std::process::id()));
     hex::encode(&h[..8])
+}
+
+/// Migration idempotente vers le schéma courant : colonne `acked_at` (v2), index partiel
+/// des échecs ouverts, `meta.schema` réécrit à `SCHEMA_VERSION`.
+fn migrate(conn: &Connection) -> VkResult<()> {
+    let mut has_acked = false;
+    {
+        let mut st = conn.prepare("PRAGMA table_info(jobs)").map_err(e)?;
+        let names = st.query_map([], |r| r.get::<_, String>(1)).map_err(e)?;
+        for n in names {
+            if n.map_err(e)? == "acked_at" {
+                has_acked = true;
+            }
+        }
+    }
+    if !has_acked {
+        conn.execute("ALTER TABLE jobs ADD COLUMN acked_at TEXT", []).map_err(e)?;
+    }
+    conn.execute_batch("CREATE INDEX IF NOT EXISTS jobs_failed_open ON jobs(updated_at DESC) WHERE state='failed' AND acked_at IS NULL;")
+        .map_err(e)?;
+    conn.execute("INSERT OR REPLACE INTO meta(key,value) VALUES('schema',?1)", [SCHEMA_VERSION.to_string()]).map_err(e)?;
+    Ok(())
 }
 
 fn e(err: rusqlite::Error) -> VkError {
@@ -130,6 +153,7 @@ impl Queue {
             }
             Some(_) => {}
         }
+        migrate(&conn)?;
         Ok(Self { conn: Mutex::new(conn) })
     }
 
@@ -185,6 +209,7 @@ impl Queue {
             last_error: None,
             created_at: now.clone(),
             updated_at: now,
+            acked_at: None,
         };
         self.c()
             .execute(
@@ -233,6 +258,58 @@ impl Queue {
         rows.collect::<Result<Vec<_>, _>>().map_err(e)
     }
 
+    /// Acquitte (`acked=true`, horodatage = maintenant) ou rétablit (`false`, NULL) les
+    /// notifications d'échec. Seuls les jobs `failed` sont touchés ; renvoie le nombre de lignes
+    /// modifiées. Paquets de 500 ids (limite de paramètres SQLite), une seule transaction.
+    pub fn ack(&self, ids: &[JobId], acked: bool) -> VkResult<usize> {
+        let at = acked.then(now_iso);
+        let mut c = self.c();
+        let tx = c.transaction().map_err(e)?;
+        let mut n = 0;
+        for chunk in ids.chunks(500) {
+            let marks = vec!["?"; chunk.len()].join(",");
+            let sql = format!("UPDATE jobs SET acked_at=?1 WHERE state='failed' AND id IN ({marks})");
+            let mut p: Vec<Option<String>> = vec![at.clone()];
+            p.extend(chunk.iter().map(|i| Some(i.clone())));
+            n += tx.execute(&sql, rusqlite::params_from_iter(p.iter())).map_err(e)?;
+        }
+        tx.commit().map_err(e)?;
+        Ok(n)
+    }
+
+    /// Échecs non acquittés, du plus récent au plus ancien (max 2000).
+    pub fn list_open_failures(&self, limit: usize) -> VkResult<Vec<Job>> {
+        let c = self.c();
+        let mut st =
+            c.prepare("SELECT * FROM jobs WHERE state='failed' AND acked_at IS NULL ORDER BY updated_at DESC LIMIT ?1").map_err(e)?;
+        let rows = st.query_map([limit.min(2000) as i64], row_to_job).map_err(e)?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(e)
+    }
+
+    /// `(ouverts, non lus)` : échecs non acquittés, dont ceux modifiés après `seen_at`
+    /// (chaînes ISO UTC comparées lexicographiquement ; `None` = tout est non lu).
+    pub fn failure_counts(&self, seen_at: Option<&str>) -> VkResult<(u64, u64)> {
+        let (open, unseen): (i64, i64) = self
+            .c()
+            .query_row(
+                "SELECT COUNT(*), COALESCE(SUM(CASE WHEN ?1 IS NULL OR updated_at > ?1 THEN 1 ELSE 0 END), 0)
+                 FROM jobs WHERE state='failed' AND acked_at IS NULL",
+                params![seen_at],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .map_err(e)?;
+        Ok((open as u64, unseen as u64))
+    }
+
+    /// Horizon « lu » des notifications (date ISO), s'il existe.
+    pub fn notif_seen_at(&self) -> VkResult<Option<String>> {
+        self.get_meta("notif_seen_at")
+    }
+
+    pub fn set_notif_seen_at(&self, at: &str) -> VkResult<()> {
+        self.set_meta("notif_seen_at", at)
+    }
+
     /// Prochain job exécutable : `queued`, par priorité puis ancienneté.
     pub fn next_runnable(&self, exclude: &[JobId]) -> VkResult<Option<Job>> {
         let c = self.c();
@@ -252,7 +329,7 @@ impl Queue {
         j.updated_at = now_iso();
         self.c()
             .execute(
-                "UPDATE jobs SET state=?2, stage=?3, attempts=?4, priority=?5, est_tokens=?6, vault=?7, last_error=?8, updated_at=?9, pipeline=?10 WHERE id=?1",
+                "UPDATE jobs SET state=?2, stage=?3, attempts=?4, priority=?5, est_tokens=?6, vault=?7, last_error=?8, updated_at=?9, pipeline=?10, acked_at=CASE WHEN ?2 = 'failed' THEN acked_at ELSE NULL END WHERE id=?1",
                 params![j.id, j.state.as_str(), j.stage.as_str(), j.attempts, j.priority, j.est_tokens as i64, j.vault, j.last_error, j.updated_at, j.pipeline],
             )
             .map_err(e)?;
@@ -268,7 +345,7 @@ impl Queue {
         let n = self
             .c()
             .execute(
-                "UPDATE jobs SET state=?2, stage=?3, attempts=?4, priority=?5, est_tokens=?6, vault=?7, last_error=?8, updated_at=?9, pipeline=?10 WHERE id=?1 AND state != 'cancelled'",
+                "UPDATE jobs SET state=?2, stage=?3, attempts=?4, priority=?5, est_tokens=?6, vault=?7, last_error=?8, updated_at=?9, pipeline=?10, acked_at=CASE WHEN ?2 = 'failed' THEN acked_at ELSE NULL END WHERE id=?1 AND state != 'cancelled'",
                 params![j.id, j.state.as_str(), j.stage.as_str(), j.attempts, j.priority, j.est_tokens as i64, j.vault, j.last_error, j.updated_at, j.pipeline],
             )
             .map_err(e)?;
@@ -561,6 +638,7 @@ fn row_to_job(r: &rusqlite::Row<'_>) -> rusqlite::Result<Job> {
         last_error: r.get("last_error")?,
         created_at: r.get("created_at")?,
         updated_at: r.get("updated_at")?,
+        acked_at: r.get("acked_at")?,
     })
 }
 
@@ -682,5 +760,97 @@ mod tests {
         assert!(q.get("x' OR '1'='1").unwrap().is_none());
         q.put_artifact("nope'; DROP TABLE jobs;--", "k", b"v").unwrap_err();
         assert!(q.list(None, 1).is_ok());
+    }
+
+    fn failed_job(q: &Queue, sha: &str) -> Job {
+        let (mut j, _) = q.enqueue(JobKind::Ingest, src(sha), "default", None, 0, 0).unwrap();
+        j.state = JobState::Failed;
+        j.last_error = Some("boom".into());
+        q.update(&j).unwrap()
+    }
+
+    #[test]
+    fn migration_v1_to_v2_is_idempotent() {
+        let dir = std::env::temp_dir().join(format!("vkq-mig-{}", new_id("mig")));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("q.db");
+        {
+            let c = Connection::open(&path).unwrap();
+            c.execute_batch(
+                "CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+                 CREATE TABLE jobs (id TEXT PRIMARY KEY, kind TEXT NOT NULL, source TEXT NOT NULL, sha256 TEXT NOT NULL,
+                  state TEXT NOT NULL, stage TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, priority INTEGER NOT NULL DEFAULT 0,
+                  est_tokens INTEGER NOT NULL DEFAULT 0, vault TEXT, pipeline TEXT NOT NULL, last_error TEXT,
+                  created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+                 INSERT INTO meta VALUES('schema','1');",
+            )
+            .unwrap();
+        }
+        for _ in 0..2 {
+            let q = Queue::open(&path).unwrap();
+            let c = q.c();
+            let n: i64 = c.query_row("SELECT COUNT(*) FROM pragma_table_info('jobs') WHERE name='acked_at'", [], |r| r.get(0)).unwrap();
+            assert_eq!(n, 1);
+            let v: String = c.query_row("SELECT value FROM meta WHERE key='schema'", [], |r| r.get(0)).unwrap();
+            assert_eq!(v, "2");
+        }
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn ack_unack_and_only_failed() {
+        let q = Queue::open_in_memory().unwrap();
+        let f = failed_job(&q, "a");
+        let (queued, _) = q.enqueue(JobKind::Ingest, src("b"), "default", None, 0, 0).unwrap();
+        assert_eq!(q.ack(&[f.id.clone(), queued.id.clone()], true).unwrap(), 1);
+        assert!(q.get(&f.id).unwrap().unwrap().acked_at.is_some());
+        assert!(q.get(&queued.id).unwrap().unwrap().acked_at.is_none());
+        assert_eq!(q.ack(&[f.id.clone()], false).unwrap(), 1);
+        assert!(q.get(&f.id).unwrap().unwrap().acked_at.is_none());
+    }
+
+    #[test]
+    fn ack_many_ids_in_chunks() {
+        let q = Queue::open_in_memory().unwrap();
+        let ids: Vec<JobId> = (0..1100).map(|i| failed_job(&q, &format!("s{i}")).id).collect();
+        assert_eq!(q.ack(&ids, true).unwrap(), 1100);
+        assert_eq!(q.failure_counts(None).unwrap(), (0, 0));
+    }
+
+    #[test]
+    fn update_resets_ack_when_leaving_failed() {
+        let q = Queue::open_in_memory().unwrap();
+        let mut f = failed_job(&q, "a");
+        q.ack(&[f.id.clone()], true).unwrap();
+        q.update(&f).unwrap();
+        assert!(q.get(&f.id).unwrap().unwrap().acked_at.is_some(), "reste failed : conservé");
+        f.state = JobState::Queued;
+        q.update(&f).unwrap();
+        assert!(q.get(&f.id).unwrap().unwrap().acked_at.is_none());
+        f.state = JobState::Failed;
+        q.update(&f).unwrap();
+        q.ack(&[f.id.clone()], true).unwrap();
+        f.state = JobState::Queued;
+        q.update_unless_cancelled(&f).unwrap();
+        assert!(q.get(&f.id).unwrap().unwrap().acked_at.is_none());
+    }
+
+    #[test]
+    fn counts_with_horizon_and_open_list() {
+        let q = Queue::open_in_memory().unwrap();
+        let a = failed_job(&q, "a");
+        let b = failed_job(&q, "b");
+        let c = failed_job(&q, "c");
+        q.ack(&[c.id.clone()], true).unwrap();
+        assert_eq!(q.failure_counts(None).unwrap(), (2, 2));
+        assert_eq!(q.failure_counts(Some("9999-01-01T00:00:00Z")).unwrap(), (2, 0));
+        assert_eq!(q.failure_counts(Some("0000-01-01T00:00:00Z")).unwrap(), (2, 2));
+        let open = q.list_open_failures(10).unwrap();
+        let ids: Vec<_> = open.iter().map(|j| j.id.clone()).collect();
+        assert!(ids.contains(&a.id) && ids.contains(&b.id) && !ids.contains(&c.id));
+        assert_eq!(q.list_open_failures(1).unwrap().len(), 1);
+        assert_eq!(q.notif_seen_at().unwrap(), None);
+        q.set_notif_seen_at("2026-01-01T00:00:00Z").unwrap();
+        assert_eq!(q.notif_seen_at().unwrap().as_deref(), Some("2026-01-01T00:00:00Z"));
     }
 }

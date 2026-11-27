@@ -103,6 +103,21 @@ fn send_to_inbox(s: State<'_, AppState>, job: String) -> R<Job> {
 }
 
 #[tauri::command]
+fn ack_jobs(s: State<'_, AppState>, ids: Vec<String>, acked: bool) -> R<usize> {
+    s.engine.ack_jobs(&ids, acked).map_err(e)
+}
+
+#[tauri::command]
+fn list_open_failures(s: State<'_, AppState>, limit: Option<usize>) -> R<Vec<Job>> {
+    s.engine.list_open_failures(limit.unwrap_or(2000).min(2000)).map_err(e)
+}
+
+#[tauri::command]
+fn mark_notifications_seen(s: State<'_, AppState>, at: Option<String>) -> R<()> {
+    s.engine.mark_notifications_seen(at).map_err(e)
+}
+
+#[tauri::command]
 fn retry(s: State<'_, AppState>, job: String) -> R<()> {
     s.engine.retry(&job).map_err(e)
 }
@@ -384,19 +399,32 @@ fn bridge_events(app: AppHandle, engine: Arc<Engine>, tray: tray::TrayRefresh) {
     let rx = engine.subscribe();
     std::thread::spawn(move || {
         let mut last_notif = Instant::now() - Duration::from_secs(60);
+        // Échecs non annoncés (limite de 30 s) : cumulés, annoncés « (+N autres) » au prochain envoi.
+        let mut suppressed: usize = 0;
         for ev in rx {
+            let is_failure = matches!(&ev, Event::JobUpdated { job } if job.state == JobState::Failed && job.acked_at.is_none());
             let notif = match &ev {
                 Event::JobUpdated { job } if job.state == JobState::NeedsReview => Some(format!("À revoir : {}", job.source.name)),
                 Event::JobUpdated { job } if job.state == JobState::WaitingBudget => {
                     Some("Budget atteint : les jobs attendent".to_string())
                 }
-                Event::JobUpdated { job } if job.state == JobState::Failed => Some(format!("Échec : {}", job.source.name)),
+                Event::JobUpdated { job } if job.state == JobState::Failed && job.acked_at.is_none() => {
+                    Some(format!("Échec : {}", job.source.name))
+                }
                 _ => None,
             };
-            if let Some(body) = notif {
+            if let Some(mut body) = notif {
                 if last_notif.elapsed() > Duration::from_secs(30) {
                     last_notif = Instant::now();
+                    if is_failure && suppressed > 0 {
+                        body = format!("{body} (+{suppressed} autres)");
+                    }
+                    if is_failure {
+                        suppressed = 0;
+                    }
                     let _ = app.notification().builder().title("Vault Keeper").body(body).show();
+                } else if is_failure {
+                    suppressed += 1;
                 }
             }
             // Tray : rafraîchi par événement (fusionné côté fil dédié), jamais par sondage.
@@ -460,6 +488,9 @@ pub fn run() {
             reject,
             send_to_inbox,
             retry,
+            ack_jobs,
+            list_open_failures,
+            mark_notifications_seen,
             cancel,
             purge,
             history,
