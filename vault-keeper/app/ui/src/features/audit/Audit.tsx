@@ -3,15 +3,21 @@ import type { EgressRecord } from "../../ipc/api";
 import { useVk } from "../../store";
 import { Empty, Panel } from "../../components/ui";
 
+const PAGE = 50;
+
 /** Audit & Sécurité : chaque sortie réseau (jamais le contenu), hôtes autorisés, trousseau, exceptions. */
 export function Audit() {
   const { b, status } = useVk();
   const [rows, setRows] = useState<EgressRecord[]>([]);
   const [updates, setUpdates] = useState(false);
+  const [filter, setFilter] = useState<"all" | "ok" | "denied">("all");
+  const [limit, setLimit] = useState(PAGE);
   useEffect(() => {
     b?.audit(500).then(setRows);
     b?.profileJson().then((p) => setUpdates(p.app.updates));
   }, [b, status]);
+  const filtered = rows.filter((r) => (filter === "all" ? true : filter === "ok" ? r.allowed : !r.allowed));
+  const shown = filtered.slice(0, limit);
   return (
     <div className="stack stagger">
       <Panel title="Garanties">
@@ -37,38 +43,81 @@ export function Audit() {
           <Empty>Aucun : l'app ne peut contacter aucun hôte.</Empty>
         )}
       </Panel>
-      <Panel title={`Journal des sorties réseau (${rows.length})`}>
-        {rows.length === 0 && <Empty>Aucune sortie réseau enregistrée.</Empty>}
-        <table className="table">
-          <thead>
-            <tr>
-              <th>Heure</th>
-              <th />
-              <th>Fournisseur</th>
-              <th>Hôte</th>
-              <th>↑ octets</th>
-              <th>↓ octets</th>
-              <th>Empreinte du contenu</th>
-              <th>Motif</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((r, i) => (
-              <tr key={i} className={r.allowed ? "" : "row-danger"}>
-                <td>{r.at}</td>
-                <td>{r.allowed ? "OK" : "REFUS"}</td>
-                <td>{r.provider}</td>
-                <td>{r.host}</td>
-                <td>{r.bytes_out}</td>
-                <td>{r.bytes_in}</td>
-                <td>
-                  <code title={r.payload_sha256}>{r.payload_sha256.slice(0, 12)}…</code>
-                </td>
-                <td>{r.reason}</td>
-              </tr>
+      <Panel
+        title={`Journal des sorties réseau (${filtered.length})`}
+        actions={
+          <div className="chips" role="tablist" aria-label="Filtrer les sorties réseau">
+            {(
+              [
+                ["all", "Toutes"],
+                ["ok", "Autorisées"],
+                ["denied", "Refusées"],
+              ] as const
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                role="tab"
+                aria-selected={filter === id}
+                className={`chip ${filter === id ? "on" : ""}`}
+                onClick={() => {
+                  setFilter(id);
+                  setLimit(PAGE);
+                }}
+              >
+                {label}
+              </button>
             ))}
-          </tbody>
-        </table>
+          </div>
+        }
+      >
+        {filtered.length === 0 ? (
+          <Empty>Aucune sortie réseau enregistrée.</Empty>
+        ) : (
+          <>
+            <div style={{ overflowX: "auto" }}>
+              <table className="table">
+                <thead>
+                  <tr>
+                    <th>Heure</th>
+                    <th />
+                    <th>Fournisseur</th>
+                    <th>Hôte</th>
+                    <th>↑ octets</th>
+                    <th>↓ octets</th>
+                    <th>Empreinte du contenu</th>
+                    <th>Motif</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {shown.map((r, i) => (
+                    <tr key={i} className={r.allowed ? "" : "row-danger"}>
+                      <td>{r.at}</td>
+                      <td>{r.allowed ? "OK" : "REFUS"}</td>
+                      <td>{r.provider}</td>
+                      <td>{r.host}</td>
+                      <td>{r.bytes_out}</td>
+                      <td>{r.bytes_in}</td>
+                      <td>
+                        <code title={r.payload_sha256}>{r.payload_sha256.slice(0, 12)}…</code>
+                      </td>
+                      <td>{r.reason}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {filtered.length > limit && (
+              <div className="row" style={{ marginTop: 12, justifyContent: "space-between" }}>
+                <span className="muted">
+                  {shown.length} affichées sur {filtered.length}
+                </span>
+                <button className="btn btn-sm" onClick={() => setLimit((n) => n + PAGE)}>
+                  Afficher {Math.min(PAGE, filtered.length - limit)} de plus
+                </button>
+              </div>
+            )}
+          </>
+        )}
       </Panel>
     </div>
   );

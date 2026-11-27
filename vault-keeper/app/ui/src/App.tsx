@@ -99,8 +99,10 @@ function Shell() {
 
   const tokensToday = status?.providers.reduce((a, p) => a + p.tokens_today, 0) ?? 0;
   const costToday = status?.providers.reduce((a, p) => a + p.cost_today, 0) ?? 0;
-  const review = jobs.filter((j) => j.state === "needs_review").length;
-  const running = jobs.filter((j) => j.state === "running" || j.state === "queued").length;
+  const review = status ? (status.counts.needs_review ?? 0) : jobs.filter((j) => j.state === "needs_review").length;
+  const running = status
+    ? (status.counts.running ?? 0) + (status.counts.queued ?? 0)
+    : jobs.filter((j) => j.state === "running" || j.state === "queued").length;
   const { page, section } = findPage(screen);
   const Current = page.C;
   // un onglet (Machine, Sécurité) allume son parent dans le menu
@@ -108,6 +110,9 @@ function Shell() {
   const tabs = tabsOf(page.id);
   const head = tabs[0] ?? page;
   const firstRun = status !== null && status.vaults.length === 0;
+  useEffect(() => {
+    if (firstRun && screen !== "onboarding") setScreen("onboarding");
+  }, [firstRun, screen]);
   const counts: Record<string, number> = { review, queue: running };
 
   // le surlignage de l'élément actif glisse d'une entrée à l'autre (au lieu de sauter)
@@ -185,9 +190,9 @@ function Shell() {
             </div>
             <span className="dock-sep" aria-hidden="true" />
             <Bell />
-            <button className="btn btn-ghost search-btn" onClick={() => setPalette(true)} title="Palette de commandes">
+            <button className="btn btn-ghost search-btn" onClick={() => setPalette(true)} title="Palette de commandes (⌘K)">
               <Icon name="search" size={15} />
-              Rechercher <span className="kbd">⌘K</span>
+              Commandes <span className="kbd">⌘K</span>
             </button>
             <button className={`btn ${globalPaused ? "btn-warn" : ""}`} onClick={() => b?.setPause({ scope: "global" }, !globalPaused)} title="⌘/Ctrl+Shift+P">
               <Icon name={globalPaused ? "play" : "pause"} size={15} />

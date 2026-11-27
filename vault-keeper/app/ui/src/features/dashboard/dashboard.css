@@ -59,11 +59,14 @@
 .hm-state i { width: 6px; height: 6px; border-radius: 50%; background: var(--fg-faint); }
 .hm-state.live i { background: var(--signal); animation: pulse 1.6s infinite; }
 .hm-state.paused i { background: var(--warn); }
+.hm-pauses { display: flex; flex-wrap: wrap; gap: 6px; max-width: 260px; }
+.hm-pause-pill { padding: 3px 8px; border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent); border-radius: var(--radius-sm); background: color-mix(in srgb, var(--warn) 10%, var(--bg-raised)); color: var(--fg); font: 11px var(--font-mono); cursor: pointer; }
+.hm-pause-pill:hover { background: color-mix(in srgb, var(--warn) 18%, var(--bg-raised)); }
 
 /* ---------- activité : une colonne d'instrument, prolongement du cortex (pas une carte posée dessus).
    Filet vertical comme le réticule, nœuds comme ceux du graphe, progression en pointillés comme le nuage.
    Elle s'efface devant l'inspecteur d'une note. */
-.hm-feed { position: absolute; top: 0; right: 0; bottom: 0; z-index: 8; width: 316px; overflow-y: auto; padding: 28px 24px 24px 22px; border-left: 1px solid var(--border); background: linear-gradient(90deg, #0e0e0e00 0%, #0e0e0ecc 28%, #0e0e0ee6 100%); scrollbar-width: none; transition: opacity var(--motion) var(--ease-out), transform var(--motion) var(--ease-out); }
+.hm-feed { position: absolute; top: 0; right: 0; bottom: 0; z-index: 8; width: 316px; overflow-y: auto; overflow-x: hidden; padding: 28px 24px 24px 22px; border-left: 1px solid var(--border); background: linear-gradient(90deg, #0e0e0e00 0%, #0e0e0ecc 28%, #0e0e0ee6 100%); scrollbar-width: none; transition: opacity var(--motion) var(--ease-out), transform var(--motion) var(--ease-out); }
 .hm.inspecting .hm-feed { opacity: 0; transform: translateX(12px); pointer-events: none; }
 .hm-feed-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 10px; }
 .hm-feed-head + .hm-log { margin-top: 0; }
@@ -78,9 +81,10 @@
 .hm-link:hover { text-decoration-color: var(--fg); }
 
 /* le fil : une arête verticale qui relie les nœuds */
-.hm-trail { position: relative; list-style: none; margin: 0; padding: 0; }
+.hm-trail { position: relative; list-style: none; margin: 0; padding: 0; overflow: hidden; }
 .hm-trail::before { content: ""; position: absolute; left: 4.5px; top: 14px; bottom: 14px; width: 1px; background: linear-gradient(var(--border-strong), var(--border) 80%, transparent); }
-.hm-node-btn { position: relative; display: grid; grid-template-columns: 10px minmax(0, 1fr); gap: 12px; width: calc(100% + 16px); margin: 0 -8px; padding: 8px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; transition: background var(--motion-fast); }
+.hm-node { min-width: 0; overflow: hidden; }
+.hm-node-btn { position: relative; display: grid; grid-template-columns: 10px minmax(0, 1fr); gap: 12px; width: 100%; margin: 0; padding: 8px 6px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; transition: background var(--motion-fast); }
 .hm-node-btn:hover, .hm-node-btn:focus-visible { background: var(--hover); }
 .hm-dot { position: relative; top: 4px; width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid var(--fg-faint); background: #0e0e0e; transition: transform var(--motion) var(--ease-spring); }
 .hm-node-btn:hover .hm-dot { transform: scale(1.3); }

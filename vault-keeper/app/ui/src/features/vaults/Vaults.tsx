@@ -229,6 +229,15 @@ function AddExisting({
   const errs = Object.fromEntries(chosen.map((c, i) => [c.path, idError(ids[i], [...taken, ...ids.filter((_, j) => j !== i)])]));
   const ok = chosen.length > 0 && Object.values(errs).every((e) => !e) && !blocked;
 
+  useEffect(() => {
+    if (!onCancel) return;
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onCancel();
+    };
+    window.addEventListener("keydown", onEsc);
+    return () => window.removeEventListener("keydown", onEsc);
+  }, [onCancel]);
+
   return (
     <div className="vx-card vx-add" aria-label="Ajouter un coffre existant">
       <header className="vx-head">
@@ -869,6 +878,13 @@ function Advanced({ p, v, set }: { p: ProfileJson; v: VaultCfg; set: SetV }) {
 }
 
 function Lint({ r, onClose }: { r: LintReport; onClose: () => void }) {
+  useEffect(() => {
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onEsc);
+    return () => window.removeEventListener("keydown", onEsc);
+  }, [onClose]);
   const total = r.missing_fields.length + r.broken_links.length + r.orphans.length + r.outside_allowed.length;
   return (
     <div className="vx-lint">

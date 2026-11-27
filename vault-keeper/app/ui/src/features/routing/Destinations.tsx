@@ -34,19 +34,38 @@ export function Destinations({ p, setP }: { p: ProfileJson; setP: (p: ProfileJso
         <tbody>
           {rules.map((r, i) => {
             const v = p.vaults.find((x) => x.id === r.vault);
+            let regexErr: string | null = null;
+            if (r.pattern) {
+              try {
+                new RegExp(r.pattern);
+              } catch (err) {
+                regexErr = err instanceof Error ? err.message : "Regex invalide";
+              }
+            }
             return (
               <tr key={i}>
                 <td>
-                  <input value={r.pattern} onChange={(e) => upd(i, { pattern: e.target.value })} aria-label="Regex" />
+                  <input
+                    value={r.pattern}
+                    onChange={(e) => upd(i, { pattern: e.target.value })}
+                    aria-label="Regex"
+                    aria-invalid={!!regexErr}
+                    title={regexErr ?? r.pattern}
+                  />
+                  {regexErr && (
+                    <div className="job-err" role="alert">
+                      {regexErr}
+                    </div>
+                  )}
                 </td>
                 <td>
-                  <select value={r.on} onChange={(e) => upd(i, { on: e.target.value as RoutingRule["on"] })}>
+                  <select value={r.on} onChange={(e) => upd(i, { on: e.target.value as RoutingRule["on"] })} aria-label="Cible">
                     <option value="name">nom</option>
                     <option value="content">contenu</option>
                   </select>
                 </td>
                 <td>
-                  <select value={r.action} onChange={(e) => upd(i, { action: e.target.value as RoutingRule["action"] })}>
+                  <select value={r.action} onChange={(e) => upd(i, { action: e.target.value as RoutingRule["action"] })} aria-label="Action">
                     <option value="route">ranger</option>
                     <option value="inbox">inbox</option>
                     <option value="skip">ignorer</option>
@@ -54,16 +73,16 @@ export function Destinations({ p, setP }: { p: ProfileJson; setP: (p: ProfileJso
                   </select>
                 </td>
                 <td>
-                  <select value={r.vault ?? ""} onChange={(e) => upd(i, { vault: e.target.value || undefined })}>
-                    <option value="" />
+                  <select value={r.vault ?? ""} onChange={(e) => upd(i, { vault: e.target.value || undefined })} aria-label="Coffre">
+                    <option value="">(auto)</option>
                     {p.vaults.map((x) => (
                       <option key={x.id}>{x.id}</option>
                     ))}
                   </select>
                 </td>
                 <td>
-                  <select value={r.folder ?? ""} onChange={(e) => upd(i, { folder: e.target.value || undefined })} disabled={r.action !== "route"}>
-                    <option value="" />
+                  <select value={r.folder ?? ""} onChange={(e) => upd(i, { folder: e.target.value || undefined })} disabled={r.action !== "route"} aria-label="Dossier">
+                    <option value="">{r.action === "route" ? "(automatique)" : "(non applicable)"}</option>
                     {Object.keys(v?.folders ?? {}).map((f) => (
                       <option key={f}>{f}</option>
                     ))}
@@ -76,7 +95,11 @@ export function Destinations({ p, setP }: { p: ProfileJson; setP: (p: ProfileJso
                   <button className="btn btn-sm" onClick={() => move(i, 1)} aria-label="Descendre">
                     ↓
                   </button>
-                  <button className="btn btn-sm btn-danger" onClick={() => setP({ ...p, routing: { rules: rules.filter((_, k) => k !== i) } })}>
+                  <button
+                    className="btn btn-sm btn-danger"
+                    aria-label="Supprimer la règle"
+                    onClick={() => setP({ ...p, routing: { rules: rules.filter((_, k) => k !== i) } })}
+                  >
                     ✕
                   </button>
                 </td>
