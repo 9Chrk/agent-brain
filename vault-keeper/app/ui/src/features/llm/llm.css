@@ -5,9 +5,13 @@
 .llm-stats .stat { padding: var(--space-3) var(--space-4); border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-raised); }
 
 /* cartes fournisseurs */
-.llm-card header .llm-idx { font: 600 11px var(--font-mono); color: var(--fg-faint); letter-spacing: 0.04em; }
-.llm-card header .switch { margin-left: auto; }
-.llm-card .llm-model { font-family: var(--font-mono); font-size: 12px; color: var(--fg-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.llm-card header.llm-head { flex-wrap: nowrap; min-width: 0; }
+.llm-card header .llm-idx { font: 600 11px var(--font-mono); color: var(--fg-faint); letter-spacing: 0.04em; flex: none; }
+.llm-card header .llm-id { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.llm-card header .switch { margin-left: auto; flex: none; }
+.llm-meta-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 20px; }
+.llm-badges { display: inline-flex; align-items: center; gap: 4px; flex: none; }
+.llm-card .llm-model { font-family: var(--font-mono); font-size: 12px; color: var(--fg-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .llm-spark { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--space-2); }
 .llm-spark .dots { height: 32px; }
 .llm-spark .l { font: 600 10px var(--font-mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--fg-faint); text-align: right; }

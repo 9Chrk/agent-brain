@@ -5,7 +5,7 @@ import { advanceCarve, bootSteps, SLOW_MS, SPLASH_GUARD_MS, stamp } from "./spla
 import "./splash.css";
 
 const COLS = 46, ROWS = 17;
-const EXIT_MS = 560;
+const EXIT_MS = 260;
 
 const reducedMotion = () => typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 

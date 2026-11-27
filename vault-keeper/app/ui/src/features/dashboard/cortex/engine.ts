@@ -515,13 +515,14 @@ export function createCortex(host: HTMLElement, graph: CortexGraph, dust: DustCl
     const fp = proj[st.focus];
     const fx = fp?.x ?? 0;
     const fy = fp?.y ?? 0;
+    const left = opts.leftInset?.() ?? 0;
+    const minLeft = Math.min(left + 12, Math.max(12, right - 12));
     if (fp?.visible) {
       show(ov.reticle, 1);
       for (const r of ov.rings) set(r, { cx: fx, cy: fy });
       if (st.crosshair) {
         const gap = 36;
         show(ov.crosshair, 1);
-        const left = opts.leftInset?.() ?? 0;
         set(ov.chLeft, { x1: left, y1: fy, x2: Math.max(left, fx - gap), y2: fy });
         set(ov.chRight, { x1: Math.min(right, fx + gap), y1: fy, x2: right, y2: fy });
         set(ov.chTop, { x1: fx, y1: 0, x2: fx, y2: Math.max(0, fy - gap) });
@@ -532,7 +533,8 @@ export function createCortex(host: HTMLElement, graph: CortexGraph, dust: DustCl
       const ph = pr.height || 30;
       let px = fx + 36;
       if (px + pw > right - 12) px = fx - pw - 36;
-      px = clamp(px, 12, Math.max(12, right - 12 - pw));
+      const tagMinX = Math.min(minLeft, Math.max(12, right - 12 - pw));
+      px = clamp(px, tagMinX, Math.max(tagMinX, right - 12 - pw));
       const py = clamp(fy - ph - 22, 12, H - 76 - ph);
       show(ov.primaryTag, 1);
       ov.primaryTag.style.transform = `translate3d(${px.toFixed(1)}px, ${py.toFixed(1)}px, 0)`;
@@ -549,7 +551,7 @@ export function createCortex(host: HTMLElement, graph: CortexGraph, dust: DustCl
         fx,
         fy,
         { x: px, y: py, w: pw, h: ph },
-        { minX: 12, maxX: right - 12, minY: 12, maxY: H - 72 },
+        { minX: minLeft, maxX: Math.max(minLeft + 80, right - 12), minY: 12, maxY: H - 72 },
       );
       boxes.forEach((b, i) => {
         const c = vis[i];
@@ -570,7 +572,7 @@ export function createCortex(host: HTMLElement, graph: CortexGraph, dust: DustCl
     const ghostVis = st.mode === "isolation" ? 0.16 : 1;
     for (const g of ghosts) {
       const p = proj[g.node];
-      const hidden = !p.visible || p.x < 24 || p.x > right - 50 || p.y < 20 || p.y > H - 80 || Math.hypot(p.x - fx, p.y - fy) < 92;
+      const hidden = !p.visible || p.x < left + 24 || p.x > right - 50 || p.y < 20 || p.y > H - 80 || Math.hypot(p.x - fx, p.y - fy) < 92;
       if (hidden) {
         show(g.el, 0);
         show(g.circle, 0);

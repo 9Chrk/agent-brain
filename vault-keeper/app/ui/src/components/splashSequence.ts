@@ -28,9 +28,9 @@ export function bootSteps(s: BootInput): BootStep[] {
 }
 
 /** Durée naturelle de la taille quand le démarrage traîne (s). */
-export const CARVE_SECONDS = 1.1;
+export const CARVE_SECONDS = 0.55;
 /** Une fois tout prêt, le reste de la taille est joué en au plus ce temps (s). */
-export const FINISH_SECONDS = 0.45;
+export const FINISH_SECONDS = 0.25;
 
 /**
  * Avance la progression `p` de la taille de `dt` secondes.

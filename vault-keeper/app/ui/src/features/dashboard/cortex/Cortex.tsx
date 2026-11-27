@@ -156,6 +156,15 @@ export function Cortex({ data, jobs, onInspector, onSize, reserveRight = 0, rese
     };
   }, [handle, graph]);
 
+  useEffect(() => {
+    if (!inspector) return;
+    const onEsc = (ev: KeyboardEvent) => {
+      if (ev.key === "Escape") setInspector(false);
+    };
+    window.addEventListener("keydown", onEsc);
+    return () => window.removeEventListener("keydown", onEsc);
+  }, [inspector]);
+
   const onKey = (ev: React.KeyboardEvent) => {
     if (ev.target !== ev.currentTarget) return;
     const e = engine.current;

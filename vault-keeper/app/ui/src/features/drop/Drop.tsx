@@ -276,7 +276,7 @@ export function Drop({ go }: ScreenProps) {
                 {!over && (
                   <span className="dp-safe">
                     <Icon name="check" size={13} />
-                    Rien n'est écrit dans un coffre sans plan révisable
+                    Tes notes ne sont modifiées qu'après revue (copie brute archivée)
                   </span>
                 )}
               </div>
@@ -382,7 +382,7 @@ export function Drop({ go }: ScreenProps) {
                     <StateTag job={j} />
                   </div>
                   <div className="dp-item-meta">
-                    <span className="dp-vault">{j.vault ?? "aiguillage…"}</span>
+                    <span className="dp-vault">{j.vault ?? "auto"}</span>
                     <span aria-hidden="true">·</span>
                     <time dateTime={j.created_at}>{timeAgo(j.created_at, now)}</time>
                   </div>

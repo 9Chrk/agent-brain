@@ -23,7 +23,7 @@ const hhmm = (at: number) => new Date(at).toLocaleTimeString("fr-FR", { hour: "2
  * (elle s'efface quand l'inspecteur d'une note s'ouvre), action principale en bas à gauche.
  */
 export function Dashboard({ go }: ScreenProps) {
-  const { jobs, feed, globalPaused, status } = useVk();
+  const { b, jobs, feed, globalPaused, status, toast, refresh } = useVk();
   const { failures, failureGroups, openCenter } = useNotifications();
   const [inspecting, setInspecting] = useState(false);
   const [notes, setNotes] = useState<number | null>(null);
@@ -32,11 +32,14 @@ export function Dashboard({ go }: ScreenProps) {
   const cx = useRef<CortexHandle | null>(null);
 
   const today = new Date().toDateString();
-  const running = jobs.filter((j) => j.state === "running" || j.state === "queued").length;
-  const review = jobs.filter((j) => j.state === "needs_review").length;
+  const activeRunning = status ? (status.counts.running ?? 0) : jobs.filter((j) => j.state === "running").length;
+  const activeQueued = status ? (status.counts.queued ?? 0) : jobs.filter((j) => j.state === "queued").length;
+  const running = activeRunning + activeQueued;
+  const review = status ? (status.counts.needs_review ?? 0) : jobs.filter((j) => j.state === "needs_review").length;
   const applied = jobs.filter((j) => j.state === "applied" && new Date(j.updated_at).toDateString() === today).length;
   const failed = failures; // compteur serveur (`failed_open`) affiné par le centre de notifications
   const recent = activityOrder(jobs.filter((j) => isInProgress(j.state)).slice(0, 8));
+  const scopedPauses = (status?.paused ?? []).filter((p) => p.scope !== "global");
 
   // Données réelles dans l'app (un domaine par coffre, une note par fichier ingéré) ;
   // jeu d'exemple avec le backend simulé. Le graphe n'est reconstruit que si sa forme change.
@@ -46,7 +49,19 @@ export function Dashboard({ go }: ScreenProps) {
   const cortex = useMemo(() => (isTauri() ? cortexFromVaults(vaults ?? [], jobs) : MOCK_CORTEX), [shape]);
   const vaultCount = cortex.domains.length;
 
-  const state = globalPaused ? "En pause — l'IA attend, la conversion continue." : running ? `${running} fichier(s) en route vers tes coffres` : "Au repos";
+  const state = globalPaused
+    ? "En pause — l'IA attend, la conversion continue."
+    : scopedPauses.length
+      ? `${scopedPauses.length} pause(s) ciblée(s) active(s)`
+      : running
+        ? `${running} fichier(s) en route vers tes coffres`
+        : "Au repos";
+
+  const resumeScope = (scope: (typeof scopedPauses)[number]) =>
+    b
+      ?.setPause(scope, false)
+      .then(() => refresh())
+      .catch((e) => toast(String(e), "error"));
 
   return (
     <div className={`hm${inspecting ? " inspecting" : ""}`}>
@@ -72,7 +87,11 @@ export function Dashboard({ go }: ScreenProps) {
         <button className="hm-stat" onClick={() => go("queue")}>
           <span className="hm-l">En cours</span>
           <span className="hm-v"><Count value={running} /></span>
-          <span className="hm-d">{status ? `≈ ${fmtTokens(status.pending_tokens)} tok en attente` : "…"}</span>
+          <span className="hm-d">
+            {status
+              ? `${activeRunning} actif · ${activeQueued} en file · ≈ ${fmtTokens(status.pending_tokens)} tok`
+              : "…"}
+          </span>
         </button>
         <button className="hm-stat" onClick={() => go("history")}>
           <span className="hm-l">Appliqués aujourd'hui</span>
@@ -96,10 +115,22 @@ export function Dashboard({ go }: ScreenProps) {
       </nav>
 
       <div className="hm-cta" data-ascii-mask>
-        <span className={`hm-state${running ? " live" : ""}${globalPaused ? " paused" : ""}`}>
+        <span className={`hm-state${running ? " live" : ""}${globalPaused || scopedPauses.length ? " paused" : ""}`}>
           <i aria-hidden="true" />
           {state}
         </span>
+        {scopedPauses.length > 0 && (
+          <div className="hm-pauses">
+            {scopedPauses.map((p) => {
+              const label = p.scope === "source" ? `source « ${p.id} »` : `modèle « ${p.id} »`;
+              return (
+                <button key={`${p.scope}:${p.id}`} className="hm-pause-pill" onClick={() => resumeScope(p)}>
+                  {label} en pause · <u>Reprendre</u>
+                </button>
+              );
+            })}
+          </div>
+        )}
         <button className="btn btn-primary" onClick={() => go("drop")}>
           <Icon name="drop" size={15} />
           Déposer des fichiers
