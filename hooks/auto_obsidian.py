@@ -1,0 +1,1 @@
+../legacy/hooks/auto_obsidian.py

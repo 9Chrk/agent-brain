@@ -1,0 +1,1 @@
+../legacy/hooks/watch_courses.py

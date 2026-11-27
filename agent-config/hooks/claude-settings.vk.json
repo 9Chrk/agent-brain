@@ -1,10 +1,10 @@
 {
   "hooks": {
-    "SessionStart": [{ "hooks": [{ "type": "command", "command": "sh ~/.agents/hooks/vk-session-start.sh" }] }],
-    "PreToolUse":   [{ "matcher": "*", "hooks": [{ "type": "command", "command": "sh ~/.agents/hooks/vk-guard.sh" }] }],
-    "PostToolUse":  [{ "matcher": "Write|Edit|MultiEdit", "hooks": [{ "type": "command", "command": "sh ~/.agents/hooks/post-tool-format.sh" }] }],
-    "Stop":         [{ "hooks": [{ "type": "command", "command": "sh ~/.agents/hooks/vk-capture.sh Stop" }] }],
-    "PreCompact":   [{ "hooks": [{ "type": "command", "command": "sh ~/.agents/hooks/vk-capture.sh PreCompact" }] }],
-    "SessionEnd":   [{ "hooks": [{ "type": "command", "command": "sh ~/.agents/hooks/vk-capture.sh SessionEnd" }] }]
+    "SessionStart": [{ "hooks": [{ "type": "command", "command": "sh ~/.agents/agent-config/hooks/vk-session-start.sh" }] }],
+    "PreToolUse":   [{ "matcher": "*", "hooks": [{ "type": "command", "command": "sh ~/.agents/agent-config/hooks/vk-guard.sh" }] }],
+    "PostToolUse":  [{ "matcher": "Write|Edit|MultiEdit", "hooks": [{ "type": "command", "command": "sh ~/.agents/agent-config/hooks/post-tool-format.sh" }] }],
+    "Stop":         [{ "hooks": [{ "type": "command", "command": "sh ~/.agents/agent-config/hooks/vk-capture.sh Stop" }] }],
+    "PreCompact":   [{ "hooks": [{ "type": "command", "command": "sh ~/.agents/agent-config/hooks/vk-capture.sh PreCompact" }] }],
+    "SessionEnd":   [{ "hooks": [{ "type": "command", "command": "sh ~/.agents/agent-config/hooks/vk-capture.sh SessionEnd" }] }]
   }
 }

@@ -18,7 +18,7 @@ trap 'rm -rf "$B"' EXIT
 export HOME="$B/home" VK_HOME="$B/vk" VK_PRESETS="$PWD/presets"
 mkdir -p "$HOME/.agents" "$HOME/Inbox-Obsidian"
 for v in AgentMemory PersonalVault ULBVault; do mkdir -p "$HOME/Obsidian/$v"; done
-cp -r "$REPO/kb" "$HOME/.agents/kb"
+cp -R "$REPO/legacy/kb" "$HOME/.agents/kb"
 rm -rf "$HOME/.agents/kb/state" "$HOME/.agents/kb/runtime"
 
 now() { date +%s.%N; }

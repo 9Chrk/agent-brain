@@ -24,7 +24,7 @@
 
 ## 6. Auto-génération du `AGENTS.md` de projet
 - Si tu travailles dans un répertoire de projet (`.git`, `package.json`, `pyproject.toml`, `Cargo.toml`, `go.mod`, etc.) et qu'il n'existe **pas encore** de fichier `AGENTS.md` à la racine :
-  1. Lis `~/.agents/templates/AGENTS.md.template`.
+  1. Lis `~/.agents/agent-config/templates/AGENTS.md.template`.
   2. Inspecte rapidement la racine du projet et les fichiers de configuration pour identifier la stack et les vraies commandes de test/build.
   3. Génère `./AGENTS.md` à la racine en remplaçant les variables `{{...}}` par les valeurs réelles du projet.
   4. Crée le lien symbolique `./CLAUDE.md -> AGENTS.md` (`ln -sf AGENTS.md CLAUDE.md`).
@@ -50,6 +50,6 @@
 - **Confirmation discrète** : ajoute simplement une petite mention entre crochets en fin de réponse uniquement lorsqu'une note a été enregistrée (ex. `[PersonalVault mis à jour]`).
 
 ## 10. Pipeline automatique `kb` (hooks Obsidian)
-- La capture est **automatique** : les hooks Stop / PreCompact / SessionEnd extraient les faits durables et les récaps de session vers les coffres (`~/.agents/kb/`, doc : `~/.agents/kb/README.md`). Pas besoin de demander à l'utilisateur s'il faut « ajouter au coffre ».
+- La capture est **automatique** : les hooks Stop / PreCompact / SessionEnd extraient les faits durables et les récaps de session vers les coffres (`~/.agents/legacy/kb/`, doc : `~/.agents/legacy/kb/README.md`). Pas besoin de demander à l'utilisateur s'il faut « ajouter au coffre ».
 - Les §8 et §9 restent valables pour les décisions importantes, mais n'écris jamais dans `00-Index/AUTO-INDEX.md`, `00-Index/QUALITE.md` ni les MOC de ULBVault (générés).
-- Nouveau dossier, couleur de graphe ou règle de routage → modifier `~/.agents/kb/config.json`, jamais le code. Diagnostic : `~/.agents/bin/kb status`.
+- Nouveau dossier, couleur de graphe ou règle de routage → modifier `~/.agents/legacy/kb/config.json`, jamais le code. Diagnostic : `~/.agents/legacy/bin/kb status`.

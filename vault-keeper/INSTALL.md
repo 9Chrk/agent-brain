@@ -55,8 +55,8 @@ Les presets personnalisés vivent dans `<config>/presets/` : les copier aussi.
 
 ## Depuis le pipeline `kb/` de ce dépôt (migration officielle)
 ```bash
-vk import-kb-config ~/.agents/kb/config.json --dry-run   # profil TOML + avertissements, rien n'est écrit
-vk import-kb-config ~/.agents/kb/config.json             # coffres, dossiers, couleurs, graphe, note_types,
+vk import-kb-config ~/.agents/legacy/kb/config.json --dry-run   # profil TOML + avertissements, rien n'est écrit
+vk import-kb-config ~/.agents/legacy/kb/config.json             # coffres, dossiers, couleurs, graphe, note_types,
                                                          # règles, Ollama, motifs secrets, seuils de capture
 ```
 Puis désactiver les jobs launchd de `kb` (`launchctl list | grep obsidian`, puis
@@ -70,16 +70,16 @@ Les hooks sont de petits scripts shell (aucun Python) qui appellent `vk` :
 
 | Événement | Script | Commande |
 |---|---|---|
-| `SessionStart` | `hooks/vk-session-start.sh` | `vk context --hook` (fiche projet / fichiers de suivi) |
-| `PreToolUse` | `hooks/vk-guard.sh` | `vk guard` (code 2 = bloqué) |
-| `Stop`, `PreCompact`, `SessionEnd` | `hooks/vk-capture.sh <Event>` | `vk capture --hook --event <Event>` (mise en file, quelques ms) |
-| `PostToolUse` (`Write\|Edit`) | `hooks/post-tool-format.sh` | ruff / prettier (facultatif) |
+| `SessionStart` | `agent-config/hooks/vk-session-start.sh` | `vk context --hook` (fiche projet / fichiers de suivi) |
+| `PreToolUse` | `agent-config/hooks/vk-guard.sh` | `vk guard` (code 2 = bloqué) |
+| `Stop`, `PreCompact`, `SessionEnd` | `agent-config/hooks/vk-capture.sh <Event>` | `vk capture --hook --event <Event>` (mise en file, quelques ms) |
+| `PostToolUse` (`Write\|Edit`) | `agent-config/hooks/post-tool-format.sh` | ruff / prettier (facultatif) |
 
 ```bash
-sh ../hooks/install-vk-hooks.sh   # copie dans ~/.agents/hooks et affiche le bloc pour ~/.claude/settings.json
+sh ../agent-config/hooks/install-vk-hooks.sh   # vérifie ~/.agents/agent-config/hooks et affiche le bloc pour ~/.claude/settings.json
 ```
-Fusionner le bloc affiché (aussi dans `hooks/claude-settings.vk.json`) dans
-`~/.claude/settings.json` à la place des entrées `lifecycle.sh` / `guard.py`.
+Fusionner le bloc affiché (aussi dans `agent-config/hooks/claude-settings.vk.json`) dans
+`~/.claude/settings.json` (et `~/.codex/hooks.json`, qui appelle aussi `lifecycle.sh`) à la place des entrées `lifecycle.sh` / `guard.py`.
 `vk` doit être dans le `PATH` (`just cli`, puis copier `target/release/vk` dans `~/.local/bin`),
 ou indiqué par `VK_BIN`. Les jobs de capture sont traités par l'app ou `vk daemon` ; sans eux,
 `VK_CAPTURE_RUN=1` fait lancer `vk run` en arrière-plan par le hook. Les agents lancés par

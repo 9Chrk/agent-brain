@@ -1,25 +1,63 @@
 # agent-brain
 
-Configuration partagée des agents de code (Claude Code, Codex) **et** mémoire Obsidian
-entretenue automatiquement. Un seul système s'occupe des coffres : **Vault Keeper**.
+Ce dépôt est cloné tel quel en **`~/.agents`**. Il contient trois choses distinctes, chacune dans sa zone.
 
-| Dossier | Rôle |
-|---|---|
-| [`vault-keeper/`](vault-keeper/) | **Vault Keeper** : app desktop + CLI `vk` (Rust). Ingestion, capture des sessions d'agents, recherche, jardinage, sauvegarde git des coffres. |
-| [`hooks/`](hooks/) | Hooks Claude Code : petits scripts shell qui appellent `vk` (`vk-capture.sh`, `vk-guard.sh`, `vk-session-start.sh`) + formatage de code. |
-| `AGENTS.md`, `rules/`, `skills/`, `templates/` | Règles et compétences communes des agents. |
-| [`docs/obsidian-maintainer/`](docs/obsidian-maintainer/) | Architecture de référence de Vault Keeper. |
-| `kb/`, `hooks/*.py`, `bin/kb`, `bootstrap.py` | ⚠️ **Déprécié** — ancien pipeline Python, conservé jusqu'à validation de la parité (voir plus bas). |
+| Zone | C'est quoi | Porte d'entrée |
+|---|---|---|
+| [`vault-keeper/`](vault-keeper/) | **L'app** Vault Keeper : app desktop + CLI `vk` (Rust, Tauri, React). Ingestion vers les coffres Obsidian, capture des sessions d'agents, recherche, jardinage, sauvegarde git. | [`README`](vault-keeper/README.md) · [`AGENTS.md`](vault-keeper/AGENTS.md) |
+| [`agent-config/`](agent-config/) | **La config de tes agents de code** (Claude Code, Codex) : charte globale, règles, modèles, hooks, installeurs. Aucun code de l'app. | [`README`](agent-config/README.md) |
+| [`legacy/`](legacy/) | **L'ancien pipeline Python `kb`**, déprécié et gelé, encore branché jusqu'à la validation de la parité. | [`README`](legacy/README.md) |
+| [`docs/`](docs/) | Décisions de niveau dépôt. La doc de l'app est dans `vault-keeper/docs/`. | [`adr/`](docs/adr/) |
+
+## Qui fait quoi
+
+```
+  Claude Code / Codex  (~/.claude, ~/.codex)
+        │  lisent la charte, les skills, déclenchent les hooks
+        ▼
+  ┌─ agent-config/ ──────────┐   hooks vk-*.sh    ┌─ vault-keeper/ ───────┐
+  │ charte, rules, templates │ ────────────────►  │ CLI `vk` + app        │──► coffres Obsidian
+  │ hooks, bootstrap         │                    │ (Rust / Tauri / React)│
+  └──────────────────────────┘                    └───────────────────────┘
+        │  encore branché aujourd'hui (liens kb/, hooks/, bin)
+        ▼
+  ┌─ legacy/ ────────────────┐
+  │ pipeline Python `kb`     │ ──► mêmes coffres (déprécié, sera supprimé)
+  └──────────────────────────┘
+  skills/ + .skill-lock.json : restent à la racine (outil `skills`, zone agent-config)
+```
+
+## Ce qui reste à la racine, et pourquoi
+
+| Entrée | Nature | Pourquoi | Jusqu'à |
+|---|---|---|---|
+| `skills/`, `.skill-lock.json` | vrais fichiers (zone agents) | emplacement standard `~/.agents/skills` (outil `skills`, `~/.claude/skills`) | toujours |
+| `rules` → `agent-config/rules` | lien | `codex-better-subagents` installe `~/.agents/rules/…` | toujours |
+| `AGENTS.md` → `agent-config/AGENTS.md` | lien | `~/.claude/CLAUDE.md` et `~/.codex/AGENTS.md` pointaient ici | phase 2 : devient la carte du dépôt |
+| `templates` → `agent-config/templates` | lien | ancien chemin de la charte | phase 2 |
+| `kb/`, `hooks/` | dossiers de liens vers `legacy/` | `settings.json`, `~/.codex/hooks.json`, launchd ; l'état d'exécution du Python reste ici | suppression du Python |
+| `bin` → `legacy/bin` | lien | job launchd d'ingestion | suppression du Python |
+
+N'édite jamais un lien : édite sa cible. Détails : [ADR dépôt 0001](docs/adr/0001-separation-app-agents-legacy.md).
+
+## « agents » : trois sens
+
+- `agent-config/` **configure** tes agents de code.
+- le crate `vault-keeper/crates/vk-agents` : l'app **lance** des agents CLI (claude, codex, gemini…) comme moteurs LLM, dans un bac à sable (seul crate à créer des sous-process : aussi OCR, whisper, git).
+- `~/.agents` : l'endroit où ce dépôt est cloné.
 
 ## Démarrer
 
 ```bash
 cd vault-keeper
-just setup && just cli                     # binaire target/release/vk (copier dans ~/.local/bin)
-vk import-kb-config ~/.agents/kb/config.json --dry-run   # relire, puis sans --dry-run
-vk daemon                                  # ou lancer l'app : just dev / installeur
-sh ../hooks/install-vk-hooks.sh            # hooks Claude Code → vk
+just setup && just cli                                          # binaire target/release/vk (copier dans ~/.local/bin)
+vk import-kb-config ~/.agents/legacy/kb/config.json --dry-run   # relire, puis sans --dry-run
+vk daemon                                                       # ou l'app : just dev / installeur
+sh ../agent-config/hooks/install-vk-hooks.sh                    # bloc de hooks Claude Code → vk
 ```
+
+Nouvelle machine : `python3 ~/.agents/agent-config/bootstrap.py`. Machine existante après la réorganisation :
+`sh agent-config/migrate-layout.sh` (dry-run) puis `--apply`.
 
 Détails : [`vault-keeper/INSTALL.md`](vault-keeper/INSTALL.md) (section « Hooks Claude Code »).
 
@@ -39,9 +77,5 @@ Une seule configuration : `profile.toml` de Vault Keeper (`vk profile show`).
 
 ## Ancien pipeline Python (déprécié)
 
-`kb/`, `hooks/guard.py`, `hooks/lifecycle.sh`, `hooks/watch_courses.py`,
-`hooks/git_backup_vaults.sh`, `hooks/auto_obsidian.py`, `hooks/import_chatgpt.py`,
-`hooks/post_tool_format.py`, `bin/kb` et les jobs launchd ne reçoivent plus d'évolution.
-Correspondance fonction par fonction, changements de comportement et recette de
-validation : [`vault-keeper/docs/architecture/MIGRATION-KB.md`](vault-keeper/docs/architecture/MIGRATION-KB.md).
-Ils seront supprimés après validation de la parité sur la machine de l'utilisateur.
+Voir [`legacy/README.md`](legacy/README.md) et
+[`vault-keeper/docs/architecture/MIGRATION-KB.md`](vault-keeper/docs/architecture/MIGRATION-KB.md).

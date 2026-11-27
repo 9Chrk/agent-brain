@@ -1,0 +1,1 @@
+../legacy/hooks/lifecycle.sh

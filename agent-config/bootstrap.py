@@ -38,8 +38,8 @@ def ensure_symlink(src, dst):
         else:
             shutil.copy2(src, dst)
 
-ensure_symlink(os.path.join(AGENTS_DIR, "AGENTS.md"), os.path.join(codex_dir, "AGENTS.md"))
-ensure_symlink(os.path.join(AGENTS_DIR, "AGENTS.md"), os.path.join(claude_dir, "CLAUDE.md"))
+ensure_symlink(os.path.join(AGENTS_DIR, "agent-config", "AGENTS.md"), os.path.join(codex_dir, "AGENTS.md"))
+ensure_symlink(os.path.join(AGENTS_DIR, "agent-config", "AGENTS.md"), os.path.join(claude_dir, "CLAUDE.md"))
 ensure_symlink(os.path.join(AGENTS_DIR, "skills"), os.path.join(codex_dir, "skills"))
 ensure_symlink(os.path.join(AGENTS_DIR, "skills"), os.path.join(claude_dir, "skills"))
 
@@ -73,4 +73,4 @@ with open(codex_toml_path, "w", encoding="utf-8") as f:
     f.write(toml_txt)
 
 print(f"Installation terminée sur {platform.system()} ({HOME}).")
-print("Pense à vérifier le chemin de ton dossier ULB dans ~/.agents/hooks/watch_courses.py si tu es sur Windows/Linux.")
+print("Pense à vérifier le chemin de ton dossier ULB dans ~/.agents/legacy/hooks/watch_courses.py si tu es sur Windows/Linux.")
