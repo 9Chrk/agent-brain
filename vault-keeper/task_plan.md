@@ -94,3 +94,8 @@ Phase 3               C (tutoriel posé sur la nouvelle UI) ← après fusion de
 * B et C touchent toute l'UI : en série, jamais en parallèle.
 * Ce qui ne se teste pas dans le cloud (barre de menus, état thermique macOS, fenêtre native) est
   livré avec des tests unitaires + une checklist de recette manuelle dans la PR.
+
+## Lot G — Refonte UX « Liquid Glass »  *(phase 4, après B)*
+
+Audit, plan en 4 phases et questions ouvertes : [`docs/ui/REFONTE-LIQUID-GLASS.md`](docs/ui/REFONTE-LIQUID-GLASS.md).
+Statut : plan en attente de validation utilisateur avant tout code.
