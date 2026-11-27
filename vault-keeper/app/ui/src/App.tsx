@@ -135,7 +135,7 @@ export function App() {
       <div className={`shell${collapsed ? " side-collapsed" : ""}${sideAnim ? " side-anim" : ""}`}>
         <header className="topbar">
           <div className="brand">
-            <Logo size={22} />
+            <Logo size={30} />
             <span className="brand-word">VAULT KEEPER</span>
           </div>
           <button

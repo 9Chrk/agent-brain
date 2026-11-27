@@ -60,6 +60,7 @@ export function Llm() {
       {adding && profile && <AddWizard profile={profile} onClose={() => setAdding(false)} />}
 
       <Panel
+        plain
         title="Fournisseurs"
         actions={
           !adding && (

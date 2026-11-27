@@ -3,7 +3,8 @@ import type { SearchHit } from "../../ipc/api";
 import type { ScreenProps } from "../../nav";
 import { useVk } from "../../store";
 import { EngravingBackground, type Tint } from "./EngravingBackground";
-import { filterHits, highlight, parseSnippet, pushRecent, queryTerms, relevance, splitPath, stepIndex, toggleVault, vaultCounts, vaultOptions, type Segment } from "./logic";
+import { Icon } from "../../components/Icon";
+import { filterHits, highlight, parseSnippet, pushRecent, queryTerms, relevance, splitPath, stepIndex, vaultCounts, vaultOptions, type Segment } from "./logic";
 import "./search.css";
 
 interface Turn {
@@ -14,8 +15,8 @@ interface Turn {
   ms?: number;
 }
 
-const EXAMPLES = ["sous-groupe distingué", "clé publique RSA", "rayon de convergence", "réindexation"];
-const TINTS: [Tint, string][] = [
+/** Teintes de la gravure (choisies dans Réglages › Apparence, mémorisées sous `vk.search.tint`). */
+export const TINTS: [Tint, string][] = [
   ["theme", "Thème"],
   ["nuit", "Nuit"],
   ["sepia", "Sépia"],
@@ -55,7 +56,7 @@ export function Search(_: ScreenProps) {
   const [turns, setTurns] = useState<Turn[]>([]);
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [recent, setRecent] = useState<string[]>(() => load("vk.search.recent", []));
-  const [tint, setTint] = useState<Tint>(() => load<Tint>("vk.search.tint", "theme"));
+  const [tint] = useState<Tint>(() => load<Tint>("vk.search.tint", "theme"));
   const [busy, setBusy] = useState(false);
   const [root, setRoot] = useState<HTMLElement | null>(null);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -67,7 +68,6 @@ export function Search(_: ScreenProps) {
   const allHits = useMemo(() => turns.flatMap((t) => t.hits ?? []), [turns]);
   const vaults = useMemo(() => vaultOptions(profileVaults, allHits), [profileVaults, allHits]);
 
-  useEffect(() => save("vk.search.tint", tint), [tint]);
   useEffect(() => save("vk.search.recent", recent), [recent]);
   const empty = turns.length === 0;
   // le composeur change de place (centre → bas) au premier tour : le champ est remonté, on lui rend le focus
@@ -188,7 +188,9 @@ export function Search(_: ScreenProps) {
   };
 
   const typed = q.trim().toLowerCase();
-  const suggestions = (typed ? recent.filter((r) => r.toLowerCase().includes(typed) && r.toLowerCase() !== typed) : [...recent, ...EXAMPLES.filter((x) => !recent.includes(x))]).slice(0, 6);
+  // seulement l'historique réel (pas d'exemples inventés) : 3 au repos, celles qui correspondent pendant la frappe
+  const suggestions = (typed ? recent.filter((r) => r.toLowerCase().includes(typed) && r.toLowerCase() !== typed) : recent).slice(0, 3);
+  const only = sel.size === 1 ? [...sel][0] : "";
 
   const composer = (
     <form
@@ -206,25 +208,27 @@ export function Search(_: ScreenProps) {
         ref={input}
         rows={1}
         value={q}
-        placeholder="Cherche une idée, un terme, une note…"
+        placeholder="Titres, tags, contenu… (Entrée pour lancer)"
         onChange={(e) => setQ(e.target.value)}
         onKeyDown={onKey}
         spellCheck={false}
         autoComplete="off"
       />
       <div className="composer-bar">
-        <div className="vault-filter" role="group" aria-label="Filtrer par coffre">
-          <button type="button" className={`vchip${sel.size === 0 ? " on" : ""}`} aria-pressed={sel.size === 0} onClick={() => setSel(new Set())}>
-            Tous les coffres
-          </button>
-          {vaults.map((v) => (
-            <button type="button" key={v} className={`vchip${sel.has(v) ? " on" : ""}`} aria-pressed={sel.has(v)} onClick={() => setSel((s) => toggleVault(s, v))}>
-              ▣ {v}
-            </button>
-          ))}
-        </div>
+        <label className="vault-select">
+          <span className="sr-only">Coffre</span>
+          <select value={only} onChange={(e) => setSel(e.target.value ? new Set([e.target.value]) : new Set())}>
+            <option value="">Tous les coffres</option>
+            {vaults.map((v) => (
+              <option key={v} value={v}>
+                {v}
+              </option>
+            ))}
+          </select>
+          <Icon name="chevron" size={12} />
+        </label>
         <button type="submit" className="send" disabled={!q.trim() || busy} aria-label="Lancer la recherche" title="Entrée">
-          {busy ? "◌" : "↑"}
+          {busy ? "◌" : <Icon name="send" size={15} />}
         </button>
       </div>
     </form>
@@ -235,34 +239,26 @@ export function Search(_: ScreenProps) {
       <EngravingBackground anchor={root} tint={tint} focus={empty ? "center" : "column"} />
 
       <div className="search-tools">
-        <div className="tint-pick" role="group" aria-label="Teinte de la gravure">
-          {TINTS.map(([id, label]) => (
-            <button key={id} type="button" data-tint={id} aria-pressed={tint === id} onClick={() => setTint(id)} title={label}>
-              <i aria-hidden="true" />
-              <span className="sr-only">{label}</span>
-            </button>
-          ))}
-        </div>
-        <button type="button" className="btn btn-sm ghost-btn" onClick={reindex} title="Relire les coffres et mettre l'index à jour">
-          ↻ Réindexer
+        <button type="button" className="btn btn-sm btn-ghost" onClick={reindex} title="Relire les coffres et mettre l'index à jour">
+          <Icon name="refresh" size={14} />
+          Réindexer
         </button>
       </div>
 
       {empty ? (
         <div className="search-hero">
           <h1>Que cherches-tu dans tes coffres ?</h1>
-          <p>Plein texte sur toutes tes notes : titres, tags et contenu. Sans réseau, depuis l'index local.</p>
           {composer}
-          <div className="suggest" aria-label="Suggestions">
-            {suggestions.map((s) => (
-              <button key={s} type="button" className="suggestion" onClick={() => void run(s)}>
-                <span aria-hidden="true">{recent.includes(s) ? "↺" : "→"}</span> {s}
-              </button>
-            ))}
-          </div>
-          <div className="hint">
-            <span className="kbd">/</span> chercher <span className="kbd">↵</span> lancer <span className="kbd">↑</span> dernière recherche
-          </div>
+          {suggestions.length > 0 && (
+            <div className="recent" aria-label="Recherches récentes">
+              <span className="recent-l">Récentes</span>
+              {suggestions.map((s) => (
+                <button key={s} type="button" className="recent-q" onClick={() => void run(s)}>
+                  {s}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       ) : (
         <>
@@ -274,19 +270,16 @@ export function Search(_: ScreenProps) {
             <div ref={end} />
           </div>
           <div className="dock">
+            {composer}
             {suggestions.length > 0 && typed && (
-              <div className="suggest small">
+              <div className="recent" aria-label="Recherches récentes">
                 {suggestions.map((s) => (
-                  <button key={s} type="button" className="suggestion" onClick={() => void run(s)}>
-                    ↺ {s}
+                  <button key={s} type="button" className="recent-q" onClick={() => void run(s)}>
+                    {s}
                   </button>
                 ))}
               </div>
             )}
-            {composer}
-            <div className="hint dock-hint">
-              <span className="kbd">↓</span> parcourir les résultats <span className="kbd">↵</span> ouvrir <span className="kbd">Échap</span> revenir au champ
-            </div>
           </div>
         </>
       )}
@@ -325,7 +318,7 @@ function TurnView({ t, sel, onOpen, onCopy, onFilter }: { t: Turn; sel: Set<stri
                 <span className="by-vault">
                   {counts.map(([v, n]) => (
                     <button key={v} type="button" className="vcount" onClick={() => onFilter(v)} title={`Ne garder que ${v}`}>
-                      ▣ {v} <b>{n}</b>
+                      {v} <b>{n}</b>
                     </button>
                   ))}
                 </span>
@@ -351,7 +344,7 @@ function TurnView({ t, sel, onOpen, onCopy, onFilter }: { t: Turn; sel: Set<stri
                         </span>
                       </div>
                       <div className="hit-meta">
-                        <span className="vault-tag">▣ {h.vault}</span>
+                        <span className="vault-tag">{h.vault}</span>
                         <span className="path">
                           <Marked segs={highlight(folder ? `${folder}/${name}` : name, terms)} />
                         </span>
@@ -361,10 +354,12 @@ function TurnView({ t, sel, onOpen, onCopy, onFilter }: { t: Turn; sel: Set<stri
                       </p>
                       <div className="hit-actions">
                         <button type="button" className="btn btn-sm" onClick={() => onOpen(h)}>
-                          ◆ Ouvrir dans Obsidian
+                          <Icon name="open" size={14} />
+                          Ouvrir dans Obsidian
                         </button>
                         <button type="button" className="btn btn-sm" onClick={() => onCopy(h)}>
-                          [[ ]] Copier le lien
+                          <Icon name="link" size={14} />
+                          Copier le lien
                         </button>
                       </div>
                     </li>

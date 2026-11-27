@@ -50,22 +50,12 @@
 
 /* ---------- outils (teinte, réindexation) */
 .search-tools { position: sticky; top: 0; z-index: 2; display: flex; justify-content: flex-end; align-items: center; gap: var(--space-2); margin: -8px 0 var(--space-2); }
-.tint-pick { display: inline-flex; gap: 4px; padding: 4px; border-radius: 999px; background: var(--sq-glass); border: 1px solid var(--sq-line); }
-.tint-pick button { width: 20px; height: 20px; padding: 0; border-radius: 50%; border: 1px solid transparent; background: none; cursor: pointer; display: grid; place-items: center; transition: transform var(--motion-fast) var(--ease-spring); }
-.tint-pick button:hover { transform: scale(1.15); }
-.tint-pick button[aria-pressed="true"] { border-color: var(--sq-ring); }
-.tint-pick i { width: 14px; height: 14px; border-radius: 50%; display: block; background: linear-gradient(135deg, var(--sw-ink) 0 45%, var(--sw-paper) 55%); box-shadow: 0 0 0 1px #0003 inset; }
-.tint-pick [data-tint="theme"] i { --sw-ink: var(--accent); --sw-paper: var(--bg); }
-.tint-pick [data-tint="nuit"] i { --sw-ink: #9dbcff; --sw-paper: #04081a; }
-.tint-pick [data-tint="sepia"] i { --sw-ink: #4a3014; --sw-paper: #efe3cb; }
-.tint-pick [data-tint="amethyste"] i { --sw-ink: #ebc9f0; --sw-paper: #241429; }
-.tint-pick [data-tint="ocre"] i { --sw-ink: #f1b65a; --sw-paper: #1f1303; }
-.ghost-btn { background: var(--sq-glass); border-color: var(--sq-line); }
+.search-tools .btn { color: var(--fg-muted); }
+.search-tools .btn:hover { color: var(--fg); }
 
 /* ---------- état vide : tout au centre */
 .search-hero { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: var(--space-3); padding-bottom: 8vh; animation: page-in var(--motion-slow) var(--ease-out) both; }
-.search-hero h1 { font-size: 30px; font-weight: 600; letter-spacing: -0.02em; margin: 0; }
-.search-hero > p { margin: 0 0 var(--space-4); color: var(--fg-muted); max-width: 52ch; font-size: 14px; }
+.search-hero h1 { font-size: 28px; font-weight: 600; letter-spacing: -0.025em; margin: 0 0 var(--space-4); }
 .search-hero .composer { width: 100%; }
 
 /* ---------- composeur */
@@ -83,28 +73,22 @@
 /* neutralise l'anneau violet global (app.css : textarea:focus / :focus-visible) : le composeur porte le focus */
 .composer textarea, .composer textarea:focus, .composer textarea:focus-visible { resize: none; border: 0; outline: 0; box-shadow: none; background: none; color: var(--fg); font: 16px/1.5 var(--font-ui); padding: 2px 0; min-height: 28px; max-height: 160px; field-sizing: content; }
 .composer textarea::placeholder { color: var(--fg-faint); }
-.composer-bar { display: flex; align-items: center; gap: var(--space-2); }
-.vault-filter { display: flex; flex-wrap: wrap; gap: 4px; flex: 1; min-width: 0; }
-.vchip { border: 1px solid var(--sq-line); background: none; color: var(--fg-muted); border-radius: 999px; padding: 2px 10px; font: 12px var(--font-mono); cursor: pointer; transition: background var(--motion-fast), color var(--motion-fast), border-color var(--motion-fast); }
-.vchip:hover { border-color: var(--border-strong); color: var(--fg); }
-.vchip.on { background: var(--sq-hl); color: var(--fg); border-color: var(--sq-line-hi); }
-.send { width: 34px; height: 34px; border-radius: 50%; border: 0; cursor: pointer; background: var(--fg); color: var(--bg); font: 600 16px/1 var(--font-mono); display: grid; place-items: center; transition: transform var(--motion-fast) var(--ease-spring), opacity var(--motion-fast); flex: none; }
-.send:hover:not(:disabled) { transform: scale(1.06); }
-.send:active:not(:disabled) { transform: scale(0.94); }
+.composer-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+/* sélecteur de coffre façon Codex (pilule discrète dans la barre du composeur) */
+.vault-select { position: relative; display: inline-flex; align-items: center; height: 28px; border-radius: 8px; color: var(--fg-muted); transition: background var(--motion-fast), color var(--motion-fast); }
+.vault-select:hover, .vault-select:focus-within { background: var(--hover); color: var(--fg); }
+.vault-select select { appearance: none; -webkit-appearance: none; height: 100%; border: 0; background: none; color: inherit; font: 500 12.5px var(--font-ui); padding: 0 24px 0 9px; cursor: pointer; box-shadow: none; }
+.vault-select select:focus { outline: none; box-shadow: none; }
+.vault-select:focus-within { outline: 2px solid var(--sq-ring); outline-offset: 1px; }
+.vault-select .ico { position: absolute; right: 7px; pointer-events: none; opacity: 0.8; }
+.send { width: 30px; height: 30px; border-radius: 8px; border: 0; cursor: pointer; background: var(--fg); color: var(--bg); display: grid; place-items: center; transition: opacity var(--motion-fast); }
+.send:hover:not(:disabled) { opacity: 0.88; }
+.send:active:not(:disabled) { opacity: 0.75; }
 .send:disabled { opacity: 0.25; cursor: default; }
 .send:focus-visible { outline: 2px solid var(--sq-ring); outline-offset: 2px; }
 
 /* ---------- suggestions */
-.suggest { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: var(--space-2); }
-.suggest.small { justify-content: flex-start; margin: 0 0 6px; }
-.suggestion { border: 1px solid var(--sq-line); background: var(--sq-glass); color: var(--fg-muted); border-radius: 999px; padding: 5px 13px; cursor: pointer; font-size: 13px; transition: color var(--motion-fast), border-color var(--motion-fast), transform var(--motion-fast) var(--ease-out); }
-.suggestion:hover { color: var(--fg); border-color: var(--sq-line-hi); transform: translateY(-1px); }
-.suggestion span { color: var(--fg-faint); font-family: var(--font-mono); }
 .search-screen :is(.suggestion, .vchip, .vcount, .tint-pick button, .hit-actions .btn, .ghost-btn):focus-visible { outline: 2px solid var(--sq-ring); outline-offset: 2px; }
-.hint { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 4px 6px; margin-top: var(--space-2); color: var(--fg-muted); font-size: 12px; }
-.hint .kbd:not(:first-child) { margin-left: 8px; }
-.dock-hint { justify-content: flex-start; margin: 8px 0 0 6px; opacity: 0; transition: opacity var(--motion); }
-.dock:focus-within .dock-hint, .thread:focus-within ~ .dock .dock-hint { opacity: 1; }
 
 /* ---------- fil de résultats */
 .thread { flex: 1; display: flex; flex-direction: column; gap: var(--space-8); padding: var(--space-2) 0 var(--space-6); }
@@ -162,3 +146,11 @@
   .dots-run i { animation: none; opacity: 0.7; }
   .hit, .hit:hover, .suggestion:hover, .send:hover:not(:disabled) { transform: none; }
 }
+
+
+/* recherches récentes : du texte, pas des pilules (seulement l'historique réel) */
+.recent { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: center; gap: 4px 14px; margin-top: var(--space-4); font-size: 13px; }
+.dock .recent { justify-content: flex-start; margin: 8px 0 0 4px; }
+.recent-l { font: 500 11px var(--font-mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--fg-faint); }
+.recent-q { border: 0; background: none; padding: 0; color: var(--fg-muted); font: inherit; cursor: pointer; text-decoration: underline; text-decoration-color: transparent; text-underline-offset: 3px; transition: color var(--motion-fast), text-decoration-color var(--motion-fast); }
+.recent-q:hover, .recent-q:focus-visible { color: var(--fg); text-decoration-color: var(--border-strong); }

@@ -38,7 +38,7 @@ export function AsciiBackground({ state, enabled }: { state: Partial<SceneState>
       return {
         color: c.getPropertyValue("--glyph").trim() || "#8884",
         hot: c.getPropertyValue("--glyph-hot").trim() || "#a8f8",
-        hot2: c.getPropertyValue("--accent-2").trim() || "#fff",
+        hot2: c.getPropertyValue("--glyph-hot2").trim() || "#fff",
       };
     };
     const off = el.transferControlToOffscreen();

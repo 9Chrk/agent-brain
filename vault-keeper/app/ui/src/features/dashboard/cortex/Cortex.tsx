@@ -17,8 +17,9 @@ const MODES: { id: CortexMode; label: string }[] = [
 
 const INSPECTOR_W = 348;
 
-/** Cerveau 3D des coffres : nœuds = notes, réticule sur la note focale, inspecteur à droite. */
-export function Cortex({ data, jobs, caption }: { data: CortexData; jobs: Job[]; caption?: string }) {
+/** Cerveau 3D des coffres : nœuds = notes, réticule sur la note focale, inspecteur à droite.
+ *  La scène est transparente et remplit son parent : c'est l'Accueil qui pose le titre et les panneaux. */
+export function Cortex({ data, jobs, onInspector, onSize, reserveRight = 0, reserveLeft = 0 }: { data: CortexData; jobs: Job[]; onInspector?: (open: boolean) => void; onSize?: (notes: number) => void; /** largeurs occupées par les panneaux de l'hôte : le cerveau se cadre entre les deux */ reserveRight?: number; reserveLeft?: number }) {
   const graph = useMemo(() => buildGraph(data), [data]);
   const host = useRef<HTMLDivElement>(null);
   const r = {
@@ -43,11 +44,20 @@ export function Cortex({ data, jobs, caption }: { data: CortexData; jobs: Job[];
   const [inspector, setInspector] = useState(false);
   const inspectorRef = useRef(false);
   inspectorRef.current = inspector;
+  const reserveRef = useRef(reserveRight);
+  reserveRef.current = reserveRight;
+  const leftRef = useRef(reserveLeft);
+  leftRef.current = reserveLeft;
+  // l'ouverture de l'inspecteur recadre le cerveau : relancer une image
+  useEffect(() => engine.current?.kick(), [inspector]);
   const [mode, setMode] = useState<CortexMode>("cortex");
   const [crosshair, setCrosshair] = useState(true);
   const [rotate, setRotate] = useState(true);
   const [failed, setFailed] = useState(false);
   const prev = useRef<Map<string, string> | null>(null);
+
+  useEffect(() => onInspector?.(inspector), [inspector, onInspector]);
+  useEffect(() => onSize?.(graph.nodes.length), [graph, onSize]);
 
   useEffect(() => {
     const el = host.current;
@@ -76,7 +86,8 @@ export function Cortex({ data, jobs, caption }: { data: CortexData; jobs: Job[];
         reducedMotion: reduced.matches,
         onFocus: setFocus,
         onToggleInspector: () => setInspector((o) => !o),
-        rightInset: () => (inspectorRef.current ? INSPECTOR_W + 16 : 0),
+        rightInset: () => (inspectorRef.current ? INSPECTOR_W + 16 : reserveRef.current),
+        leftInset: () => leftRef.current,
       });
     } catch (err) {
       console.error("Cortex : WebGL indisponible", err);
@@ -205,16 +216,7 @@ export function Cortex({ data, jobs, caption }: { data: CortexData; jobs: Job[];
       </div>
       <div ref={r.hoverTag} className="cx-hover" />
 
-      <div className="cx-mark">
-        <span className="cx-mark-a">Cortex</span>
-        <span className="cx-mark-b">
-          {graph.nodes.length} notes · {data.domains.length} coffre{data.domains.length > 1 ? "s" : ""}
-          {data.demo ? " · exemple" : ""}
-        </span>
-        {caption && <span className="cx-mark-b">{caption}</span>}
-      </div>
-
-      <aside className="cx-inspector glass-hi" aria-label="Détail de la note" aria-hidden={!inspector} style={{ width: INSPECTOR_W }}>
+      <aside className="cx-inspector cx-panel" data-ascii-mask aria-label="Détail de la note" aria-hidden={!inspector} style={{ width: INSPECTOR_W }}>
         {node && (
           <>
             <header className="cx-insp-head">
@@ -298,7 +300,7 @@ export function Cortex({ data, jobs, caption }: { data: CortexData; jobs: Job[];
         )}
       </aside>
 
-      <div className="cx-dock glass">
+      <div className="cx-dock cx-panel" data-ascii-mask>
         <div className="cx-seg" role="tablist" aria-label="Mode de visualisation">
           {MODES.map((m) => (
             <button

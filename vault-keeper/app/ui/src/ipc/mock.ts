@@ -25,7 +25,7 @@ function job(id: string, name: string, state: Job["state"], stage: Stage, err: s
     attempts: 0,
     priority: 0,
     est_tokens: 1800,
-    vault: "main",
+    vault: "etude",
     pipeline: "ingest-default",
     last_error: err,
     created_at: now(),
@@ -118,7 +118,7 @@ export function mockBackend(): Backend {
     listJobs: async (state) => jobs.filter((j) => !state || j.state === state),
     submitPaths: async (paths, vault) => {
       const created = paths.map((p, i) => job(`${Date.now().toString(16)}${i}`.slice(0, 16).padEnd(16, "0"), p.split(/[\\/]/).pop() ?? p, "queued", "detect"));
-      created.forEach((j) => (j.vault = vault ?? "main"));
+      created.forEach((j) => (j.vault = vault ?? "etude"));
       jobs.unshift(...created);
       created.forEach((j) => {
         emit({ type: "job_updated", job: j });
@@ -141,7 +141,7 @@ export function mockBackend(): Backend {
         after: "---\ntitle: Algèbre — chapitre 3\ntype: fiche\ntags: [maths]\n---\n# Algèbre — chapitre 3\n\n## Définitions\n- Un sous-groupe…",
       },
     ],
-    planOf: async (id) => ({ job_id: id, vault: "main", ops: [], confidence: 0.72, rationale: "Cours de mathématiques (chapitre 3).", provider_usage: [], base: [] }),
+    planOf: async (id) => ({ job_id: id, vault: "etude", ops: [], confidence: 0.72, rationale: "Cours de mathématiques (chapitre 3).", provider_usage: [], base: [] }),
     promptOf: async () => "[système]\nTu es l'assistant de classement…\n\n[document]\nChapitre 3 — Groupes…",
     approve: async (id) => {
       const j = jobs.find((x) => x.id === id)!;
@@ -208,7 +208,7 @@ export function mockBackend(): Backend {
       if ("scope" in scope && scope.scope === "global") paused = p;
       emit({ type: "pause_changed", scope, paused: p });
     },
-    getProfile: async () => 'version = 1\n\n[[vaults]]\nid = "main"\npath = "~/Obsidian/Main"\n',
+    getProfile: async () => 'version = 1\n\n[[vaults]]\nid = "etude"\npath = "~/Obsidian/ULBVault"\ndefault = true\n\n[[vaults]]\nid = "perso"\npath = "~/Obsidian/PersonalVault"\n\n[[vaults]]\nid = "dev"\npath = "~/Obsidian/AgentsVault"\n',
     saveProfile: async () => {},
     profileJson: async () => profile,
     saveProfileJson: async (p) => {
@@ -297,8 +297,8 @@ const MOCK_HISTORY: HistoryEntry[] = [
     source_name: "algebre-ch3.pdf",
     state: "applied",
     updated_at: "2026-11-25T18:02:00Z",
-    vault_name: "Coffre",
-    vault_id: "main",
+    vault_name: "ULBVault",
+    vault_id: "etude",
     last_error: null,
     files: [
       { path: "01-Cours/Algèbre — chapitre 3.md", kind: "created", reverted: false },
@@ -310,8 +310,8 @@ const MOCK_HISTORY: HistoryEntry[] = [
     source_name: "facture-edf.pdf",
     state: "applied",
     updated_at: "2026-11-24T09:15:00Z",
-    vault_name: "Coffre",
-    vault_id: "main",
+    vault_name: "PersonalVault",
+    vault_id: "perso",
     last_error: null,
     files: [{ path: "04-Admin/Facture EDF.md", kind: "created", reverted: true }],
   },

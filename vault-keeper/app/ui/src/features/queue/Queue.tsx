@@ -3,15 +3,20 @@ import { STATE_LABEL, fmtTokens, type JobState } from "../../ipc/api";
 import { useVk } from "../../store";
 import { isPurged, purgeMessage } from "./purge";
 import { Empty, Panel, StageBar, StateTag } from "../../components/ui";
+import { Icon } from "../../components/Icon";
+import type { ScreenProps } from "../../nav";
 
-const FILTERS: (JobState | "all")[] = ["all", "queued", "running", "paused", "waiting_budget", "needs_review", "failed", "applied", "skipped", "cancelled"];
+/** États « en cours » : ce qui demande encore du travail. À revoir → À réviser ; terminé → Historique. */
+export const ACTIVE: JobState[] = ["queued", "running", "paused", "waiting_budget", "failed"];
 
-/** File : jobs par état, estimation tokens, réessayer / annuler / prioriser / défaire. */
-export function Queue() {
+/** En cours : jobs actifs, estimation tokens, réessayer / annuler / prioriser. Une fonction, un seul écran. */
+export function Queue({ go }: ScreenProps) {
   const { b, jobs, status, toast, refresh } = useVk();
   const [f, setF] = useState<JobState | "all">("all");
   const [confirmId, setConfirmId] = useState<string | null>(null);
-  const list = jobs.filter((j) => f === "all" || j.state === f);
+  const active = jobs.filter((j) => ACTIVE.includes(j.state));
+  const list = active.filter((j) => f === "all" || j.state === f);
+  const toReview = jobs.filter((j) => j.state === "needs_review").length;
   const act = async (p: Promise<unknown>, msg: string) => {
     try {
       await p;
@@ -32,21 +37,38 @@ export function Queue() {
   };
   return (
     <Panel
-      title="Jobs"
+      plain
+      title="Jobs en cours"
       actions={
-        <span className="muted">
-          {status?.pending_jobs ?? 0} job(s) en attente ≈ {fmtTokens(status?.pending_tokens ?? 0)} tokens
-        </span>
+        <>
+          <div className="chips" role="tablist" aria-label="Filtrer par état">
+            {(["all", ...ACTIVE] as const).map((x) => {
+              const n = x === "all" ? active.length : (status?.counts[x] ?? 0);
+              return (
+                <button key={x} role="tab" aria-selected={f === x} className={`chip ${f === x ? "on" : ""}`} onClick={() => setF(x)}>
+                  {x === "all" ? "Tous" : STATE_LABEL[x]}
+                  {n > 0 && <span className="chip-n">{n}</span>}
+                </button>
+              );
+            })}
+          </div>
+          <div className="row">
+            <span className="muted">≈ {fmtTokens(status?.pending_tokens ?? 0)} tokens en attente</span>
+            {toReview > 0 && (
+              <button className="btn btn-sm btn-ghost" onClick={() => go("review")}>
+                {toReview} à réviser
+                <Icon name="chevron" size={12} className="ico-next" />
+              </button>
+            )}
+            <button className="btn btn-sm btn-ghost" onClick={() => go("history")}>
+              Terminés
+              <Icon name="chevron" size={12} className="ico-next" />
+            </button>
+          </div>
+        </>
       }
     >
-      <div className="chips" role="tablist">
-        {FILTERS.map((x) => (
-          <button key={x} role="tab" aria-selected={f === x} className={`chip ${f === x ? "on" : ""}`} onClick={() => setF(x)}>
-            {x === "all" ? "tous" : STATE_LABEL[x]} {x !== "all" && status?.counts[x] ? `(${status.counts[x]})` : ""}
-          </button>
-        ))}
-      </div>
-      {list.length === 0 && <Empty>Aucun job dans cet état.</Empty>}
+      {list.length === 0 && <Empty>{f === "all" ? "Rien en cours. Les fichiers déposés ou détectés apparaissent ici le temps de leur traitement." : "Aucun job dans cet état."}</Empty>}
       <table className="table">
         <thead>
           <tr>
@@ -81,15 +103,15 @@ export function Queue() {
                 )}
                 {["queued", "paused", "waiting_budget"].includes(j.state) && (
                   <>
-                    <button className="btn btn-sm" onClick={() => act(b!.setPriority(j.id, j.priority + 10), "Priorité augmentée")} title="Prioriser">
-                      ↑
+                    <button className="btn btn-sm" onClick={() => act(b!.setPriority(j.id, j.priority + 10), "Priorité augmentée")} title="Passer devant" aria-label="Prioriser">
+                      <Icon name="send" size={13} />
                     </button>
                     <button className="btn btn-sm" onClick={() => act(b!.cancel(j.id), "Annulé")}>
                       Annuler
                     </button>
                   </>
                 )}
-                {!isPurged(j) &&
+                {j.state === "failed" && !isPurged(j) &&
                   (confirmId === j.id ? (
                     <span className="row" role="alertdialog" aria-label="Confirmer la purge">
                       <span className="muted">Purger ce job ? Ses écritures dans le coffre seront annulées et son archive brute supprimée.</span>
@@ -105,19 +127,6 @@ export function Queue() {
                       Purger
                     </button>
                   ))}
-                {j.state === "applied" && (
-                  <button
-                    className="btn btn-sm btn-danger"
-                    onClick={() =>
-                      act(
-                        b!.undoJob(j.id).then(([, c]) => c.length && toast(`${c.length} fichier(s) modifié(s) depuis : non annulé(s)`, "warn")),
-                        "Écritures annulées",
-                      )
-                    }
-                  >
-                    Défaire
-                  </button>
-                )}
               </td>
             </tr>
           ))}

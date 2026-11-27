@@ -1,6 +1,7 @@
 import { useId, useState, type ReactNode } from "react";
 import { STATE_LABEL, type Job } from "../ipc/api";
 import { panelKey, usePref } from "./collapse";
+import { Icon } from "./Icon";
 
 export interface PanelProps {
   title: string;
@@ -12,13 +13,15 @@ export interface PanelProps {
   collapsible?: boolean;
   /** État au premier affichage (défaut : déplié). */
   defaultOpen?: boolean;
+  /** Bloc unique d'un écran : ni cadre ni titre visible (le titre de page suffit), seulement la barre d'outils. */
+  plain?: boolean;
 }
 
 /**
  * Panneau. L'en-tête est un bouton qui replie / déplie le contenu ; l'état est mémorisé par id
  * (`vk.panel.<id>`). Les actions restent cliquables à part et sont masquées une fois replié.
  */
-export function Panel({ title, actions, children, id, collapsible = true, defaultOpen = true }: PanelProps) {
+export function Panel({ title, actions, children, id, collapsible = true, defaultOpen = true, plain = false }: PanelProps) {
   const bodyId = useId();
   const [open, setOpen] = usePref<boolean>(panelKey(id, title), defaultOpen);
   const [opening, setOpening] = useState(false);
@@ -27,15 +30,20 @@ export function Panel({ title, actions, children, id, collapsible = true, defaul
     setOpening(!open);
     setOpen(!open);
   };
+  if (plain)
+    return (
+      <section className="panel-plain" aria-label={title}>
+        {actions && <div className="toolbar">{actions}</div>}
+        {children}
+      </section>
+    );
   return (
     <section className={`panel${isOpen ? "" : " folded"}`}>
       <header className="panel-head">
         {collapsible ? (
           <h2>
             <button type="button" className="panel-toggle" aria-expanded={isOpen} aria-controls={bodyId} onClick={toggle}>
-              <span className="chev" aria-hidden="true">
-                ▾
-              </span>
+              <Icon name="chevron" size={13} className="chev" />
               {title}
             </button>
           </h2>

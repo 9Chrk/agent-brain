@@ -27,6 +27,7 @@ export function Watchers() {
 
   return (
     <Panel
+      plain
       title="Surveillés"
       actions={
         <>

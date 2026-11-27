@@ -36,8 +36,11 @@ export interface CortexOptions {
   onFocus: (index: number) => void;
   /** Clic sur le nœud déjà focal : ouvrir / fermer l'inspecteur. */
   onToggleInspector: () => void;
-  /** Largeur réservée à droite (inspecteur ouvert). */
+  /** Largeur réservée à droite (inspecteur ouvert, panneau de l'hôte). */
   rightInset: () => number;
+  /** Largeur réservée à gauche (titre et compteurs de l'hôte). Le cerveau se centre et se met
+   *  à l'échelle dans l'espace libre entre les deux réserves. */
+  leftInset?: () => number;
 }
 
 export interface CortexEngine {
@@ -49,6 +52,8 @@ export interface CortexEngine {
   setAutoRotate(on: boolean): void;
   resetView(): void;
   setReducedMotion(on: boolean): void;
+  /** Redemande une image (ex. : réserves de l'hôte modifiées). */
+  kick(): void;
   dispose(): void;
 }
 
@@ -516,7 +521,8 @@ export function createCortex(host: HTMLElement, graph: CortexGraph, dust: DustCl
       if (st.crosshair) {
         const gap = 36;
         show(ov.crosshair, 1);
-        set(ov.chLeft, { x1: 0, y1: fy, x2: Math.max(0, fx - gap), y2: fy });
+        const left = opts.leftInset?.() ?? 0;
+        set(ov.chLeft, { x1: left, y1: fy, x2: Math.max(left, fx - gap), y2: fy });
         set(ov.chRight, { x1: Math.min(W, fx + gap), y1: fy, x2: W, y2: fy });
         set(ov.chTop, { x1: fx, y1: 0, x2: fx, y2: Math.max(0, fy - gap) });
         set(ov.chBottom, { x1: fx, y1: Math.min(H, fy + gap), x2: fx, y2: H });
@@ -663,8 +669,33 @@ export function createCortex(host: HTMLElement, graph: CortexGraph, dust: DustCl
   };
 
   /** Avance l'état ; renvoie vrai s'il reste quelque chose à animer. */
+  // Cadrage : centre le cerveau dans l'espace libre (entre les réserves gauche / droite de l'hôte)
+  // et le réduit si cet espace est étroit. Décalage de vue + zoom caméra, amortis (pas de saut
+  // quand l'inspecteur s'ouvre). Le cerveau occupe ~0,86 × la hauteur en largeur à zoom 1.
+  const fit = { ox: 0, zoom: 1 };
+  const reframe = (dt: number): boolean => {
+    const W = host.clientWidth, H = host.clientHeight;
+    if (!W || !H) return false;
+    const L = opts.leftInset?.() ?? 0, R = opts.rightInset();
+    const free = Math.max(1, W - L - R);
+    const tOx = (R - L) / 2;
+    const tZoom = Math.min(1, Math.max(0.6, free / (H * 0.86)));
+    const k = reduced || !dt ? 1 : 1 - Math.exp(-dt * 9);
+    fit.ox += (tOx - fit.ox) * k;
+    fit.zoom += (tZoom - fit.zoom) * k;
+    const settled = Math.abs(tOx - fit.ox) < 0.5 && Math.abs(tZoom - fit.zoom) < 0.002;
+    if (settled) {
+      fit.ox = tOx;
+      fit.zoom = tZoom;
+    }
+    camera.zoom = fit.zoom;
+    camera.setViewOffset(W, H, fit.ox, 0, W, H);
+    camera.updateProjectionMatrix();
+    return !settled;
+  };
+
   const step = (dt: number): boolean => {
-    let busy = false;
+    let busy = reframe(dt);
     const rate = reduced ? 1 : Math.min(1, dt * 5.2);
     for (const k of ["brain", "graph", "iso"] as const) {
       st.cur[k] += (st.target[k] - st.cur[k]) * rate;
@@ -764,7 +795,7 @@ export function createCortex(host: HTMLElement, graph: CortexGraph, dust: DustCl
     const h = host.clientHeight;
     if (!w || !h) return;
     camera.aspect = w / h;
-    camera.updateProjectionMatrix();
+    reframe(0);
     renderer.setPixelRatio(dpr());
     renderer.setSize(w, h);
     for (const u of [dustU, nodeU, pearlMat.back.uniforms, pearlMat.front.uniforms]) u.uPixelRatio.value = dpr();
@@ -851,6 +882,7 @@ export function createCortex(host: HTMLElement, graph: CortexGraph, dust: DustCl
       reduced = on;
       kick();
     },
+    kick,
     dispose() {
       disposed = true;
       cancelAnimationFrame(raf);

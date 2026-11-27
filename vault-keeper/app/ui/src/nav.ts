@@ -68,7 +68,7 @@ export const SECTIONS: Section[] = [
     label: "Activité",
     pages: [
       { id: "review", label: "À réviser", icon: "review", key: "2", blurb: "Les écritures qui attendent ton accord avant d'arriver dans le coffre.", C: Review },
-      { id: "queue", label: "En cours", icon: "queue", key: "3", blurb: "Tout ce qui est en traitement : priorité, pause, annulation, purge.", C: Queue },
+      { id: "queue", label: "En cours", icon: "queue", key: "3", blurb: "Ce qui est en traitement : priorité, pause, annulation, relance.", C: Queue },
       { id: "history", label: "Historique", icon: "history", key: "4", blurb: "Ce qui a été écrit, fichier par fichier — et comment l'annuler.", C: History },
     ],
   },

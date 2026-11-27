@@ -37,8 +37,10 @@
   --ok: #047857;
   --warn: #b45309;
   --danger: #b91c1c;
-  --glyph: #00000014;
-  --glyph-hot: #00000033;
+  /* fond ASCII : il garde ses couleurs (traînée et ondes violettes) — c'est l'identité de l'app */
+  --glyph: #18181b17;
+  --glyph-hot: #6d4aff50;
+  --glyph-hot2: #8b6cff;
   --facet: none;
   --shadow: none;
   --shadow-pop: 0 1px 2px #0000000d, 0 12px 32px -12px #00000026;
@@ -113,7 +115,8 @@
     --warn: #fbbf24;
     --danger: #f87171;
     --glyph: #ffffff12;
-    --glyph-hot: #ffffff33;
+    --glyph-hot: #a598ff4d;
+    --glyph-hot2: #a598ff;
     --shadow-pop: 0 0 0 1px #ffffff12, 0 16px 40px -12px #000000cc;
     --scrim: #00000099;
     --ring: #737373;
@@ -151,7 +154,8 @@
   --warn: #fbbf24;
   --danger: #f87171;
   --glyph: #ffffff12;
-  --glyph-hot: #ffffff33;
+  --glyph-hot: #a598ff4d;
+  --glyph-hot2: #a598ff;
   --shadow-pop: 0 0 0 1px #ffffff12, 0 16px 40px -12px #000000cc;
   --scrim: #00000099;
   --ring: #737373;
