@@ -183,7 +183,7 @@ export function failureFor(r: Rng, name: string, path: string, vault: string): F
     () => ({ stage: "convert", error: `tesseract : Error in pixReadStream: Pdf reading is not supported Leptonica Error in pixRead: pix not read: ${path} Error in pixRead: image file not found` }),
     () => ({ stage: "convert", error: `${name} : PDF illisible (PDF error: failed parsing cross reference table: invalid start value)` }),
     () => ({ stage: "distill", error: "anthropic : HTTP 429 Too Many Requests — rate_limit_error : le nombre de tokens par minute est dépassé pour cette organisation (retry-after : 34 s) ; requête abandonnée après 4 tentatives" }),
-    () => ({ stage: "distill", error: "openai : délai dépassé après 120 s (timeout) en attente de la réponse de https://api.openai.com/v1/chat/completions ; la requête a été annulée côté client" }),
+    () => ({ stage: "distill", error: "openai : délai dépassé après 120 s (timeout) en attente de la réponse de api.openai.com/v1/chat/completions ; la requête a été annulée côté client" }),
     () => ({ stage: "distill", error: "quota mensuel atteint : 5,00 $ dépensés sur 5,00 $ (budget « anthropic », mode strict) — le job reprendra au prochain cycle ou après relèvement du budget dans Modèles" }),
     () => ({ stage: "convert", error: `permission refusée (os error 13) : impossible de lire ${path} — Operation not permitted. Accorder l'accès complet au disque à Vault Keeper dans Réglages Système › Confidentialité et sécurité` }),
     () => ({ stage: "classify", error: "ollama : connexion refusée (http://127.0.0.1:11434) — Connection refused (os error 61) ; le démon est-il lancé ? (commande « ollama serve »)" }),

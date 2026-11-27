@@ -107,7 +107,7 @@ export function buildProfile(spec: ScenarioSpec, choice: ScenarioChoice): Profil
           { id: "lmstudio", kind: "local", flavor: "openai_compat", base_url: "http://127.0.0.1:1234", model_fast: "llama-3.2-3b-instruct", timeout_s: 90, enabled: false, priority: 15 },
           { id: "anthropic", kind: "api", flavor: "anthropic", model_fast: "claude-haiku-4-5", model_smart: "claude-sonnet-4-5", budget: { monthly_cost: 5, mode: "hard" }, timeout_s: 120, priority: 20 },
           { id: "openai", kind: "api", flavor: "openai", model_fast: "gpt-5-mini", model_smart: "gpt-5", budget: { daily_tokens: 2_000_000, mode: "soft" }, timeout_s: 120, priority: 30 },
-          { id: "openrouter", kind: "api", flavor: "openai_compat", base_url: "https://openrouter.ai/api/v1", model_fast: "meta-llama/llama-3.3-70b-instruct", timeout_s: 90, enabled: false, priority: 50 },
+          { id: "openrouter", kind: "api", flavor: "openai_compat", base_url: "openrouter.ai/api/v1", model_fast: "meta-llama/llama-3.3-70b-instruct", timeout_s: 90, enabled: false, priority: 50 },
           { id: "claude-code", kind: "agent", command: "claude", adapter: "claude-code", timeout_s: 300, priority: 40 },
         ] as ProfileJson["providers"])),
   ];

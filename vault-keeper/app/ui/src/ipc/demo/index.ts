@@ -266,7 +266,7 @@ export function demoBackend(search: string = typeof location !== "undefined" ? l
       paused: pauses.slice(),
       providers,
       vaults: w.profile.vaults.map((v) => [v.id, v.path, !vaultMissing(v.id)] as [string, string, boolean]),
-      allowed_hosts: w.profile.providers.filter((p) => p.kind !== "agent").map((p) => [p.id, p.base_url ?? (p.flavor === "openai" ? "https://api.openai.com:443" : "https://api.anthropic.com:443")] as [string, string]),
+      allowed_hosts: w.profile.providers.filter((p) => p.kind !== "agent").map((p) => [p.id, p.base_url ?? (p.flavor === "openai" ? "api.openai.com:443" : "api.anthropic.com:443")] as [string, string]),
       profile_errors: spec.errors
         ? [
             "providers[3] « openai » : clé API absente (aucune entrée dans le trousseau pour vault-keeper/openai)",
