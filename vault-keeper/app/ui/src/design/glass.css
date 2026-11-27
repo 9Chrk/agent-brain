@@ -1,0 +1,53 @@
+/* Liquid Glass (lot G, phase 1) : matériaux. Les jetons sont dans tokens.css.
+   Règle : UN seul backdrop-filter par pile. Seul .glass-1 floute ; .surface-2 est posé à plat
+   sur le canvas (qui, lui, n'a rien à flouter : uni + halos). Une surface .glass-1 contenue dans
+   une autre .glass-1 perd son flou (sinon double verre, rendu gris). */
+
+/* ---------- canvas : uni + 3 halos statiques + grain très léger (1,5 %, components/Grain.tsx) */
+html { background: var(--canvas); }
+body { background: var(--canvas); }
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(48% 42% at 12% 8%, var(--halo-1), transparent 70%),
+    radial-gradient(42% 46% at 88% 18%, var(--halo-2), transparent 72%),
+    radial-gradient(60% 50% at 55% 108%, var(--halo-3), transparent 70%);
+}
+.canvas-grain {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  width: 100vw;
+  height: 100vh;
+  pointer-events: none;
+  opacity: var(--noise-opacity);
+}
+
+/* ---------- niveau 1 : verre flottant */
+.glass-1 {
+  position: relative;
+  background: var(--glass-1-bg);
+  -webkit-backdrop-filter: var(--glass-1-filter);
+  backdrop-filter: var(--glass-1-filter);
+  border: 1px solid var(--glass-1-border);
+  box-shadow: var(--glass-1-shadow);
+}
+.glass-1 .glass-1 { -webkit-backdrop-filter: none; backdrop-filter: none; }
+
+/* ---------- niveau 2 : carte de contenu, sans flou */
+.surface-2 {
+  position: relative;
+  background: var(--surface-2);
+  border: 1px solid var(--surface-2-border);
+  box-shadow: var(--surface-2-inset);
+}
+
+/* ---------- macOS (Tauri) : barre de titre en surimpression. Les feux de signalisation occupent
+   ~78 px à gauche de la barre du haut. La fenêtre est transparente pour la vibrancy native, mais le
+   canvas reste peint ici : la phase 2 (nouvelle barre latérale) laissera passer le matériau natif
+   sous la seule barre latérale. Hors macOS / hors Tauri, cette classe n'est jamais posée. */
+html.platform-macos .topbar { padding-left: 84px; }

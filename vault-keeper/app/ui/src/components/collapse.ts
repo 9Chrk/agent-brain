@@ -1,4 +1,4 @@
-// Replis mémorisés (barre latérale, sections de navigation, panneaux) : logique PURE + un hook.
+// Replis mémorisés (barre latérale, sections de navigation) : logique PURE + un hook.
 // Toutes les préférences vivent dans localStorage sous `vk.*` ; stockage indisponible = défaut.
 import { useCallback, useState } from "react";
 
@@ -45,18 +45,6 @@ export function usePref<T>(k: string, d: T): [T, (v: T | ((p: T) => T)) => void]
     [k],
   );
   return [v, set];
-}
-
-/** Identifiant stable d'un panneau : `id` explicite, sinon titre sans compteur (« En attente (3) »). */
-export function panelKey(id: string | undefined, title: string): string {
-  const base = (id ?? title)
-    .replace(/\s*\(\d+\)\s*$/, "")
-    .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-|-$/g, "");
-  return `vk.panel.${base || "sans-titre"}`;
 }
 
 export interface KeyLike {

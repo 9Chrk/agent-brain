@@ -6,6 +6,7 @@ import { fmtCost, fmtTokens } from "./ipc/api";
 import { PAGES, SECTIONS, findPage, type ScreenId } from "./nav";
 import { Palette } from "./components/Palette";
 import { Splash } from "./components/Splash";
+import { Grain } from "./components/Grain";
 import { Ticker, Toasts } from "./components/Live";
 import { Logo } from "./brand/Logo";
 import { Icon } from "./components/Icon";
@@ -88,9 +89,10 @@ export function App() {
 
   return (
     <>
+      <Grain />
       <AsciiBackground state={scene} enabled={ascii} />
       <div className={`shell${collapsed ? " side-collapsed" : ""}${sideAnim ? " side-anim" : ""}`}>
-        <header className="topbar">
+        <header className="topbar" data-tauri-drag-region>
           <div className="brand">
             <Logo size={22} />
             <span className="brand-word">VAULT KEEPER</span>
@@ -104,7 +106,7 @@ export function App() {
           >
             <Icon name="sidebar" size={17} />
           </button>
-          <nav className="crumbs" aria-label="Fil d'Ariane">
+          <nav className="crumbs" aria-label="Fil d'Ariane" data-tauri-drag-region>
             {section.label && (
               <>
                 <span>{section.label}</span>

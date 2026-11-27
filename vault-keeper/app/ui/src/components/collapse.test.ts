@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isSidebarToggle, panelKey, readPref, toggleIn, visiblePages, writePref, type KvStore } from "./collapse";
+import { isSidebarToggle, readPref, toggleIn, visiblePages, writePref, type KvStore } from "./collapse";
 
 const mem = (): KvStore & { m: Map<string, string> } => {
   const m = new Map<string, string>();
@@ -18,14 +18,6 @@ describe("replis mémorisés", () => {
     expect(readPref("vk.x", 1, null)).toBe(1);
     const broken: KvStore = { getItem: () => null, setItem: () => { throw new Error("plein"); } };
     expect(() => writePref("vk.y", 1, broken)).not.toThrow();
-  });
-
-  it("clé de panneau stable : id prioritaire, titre sans compteur ni accents", () => {
-    expect(panelKey(undefined, "En attente (3)")).toBe("vk.panel.en-attente");
-    expect(panelKey(undefined, "En attente (12)")).toBe(panelKey(undefined, "En attente"));
-    expect(panelKey(undefined, "Hôtes autorisés")).toBe("vk.panel.hotes-autorises");
-    expect(panelKey("llm-providers", "Fournisseurs")).toBe("vk.panel.llm-providers");
-    expect(panelKey(undefined, "!!")).toBe("vk.panel.sans-titre");
   });
 
   it("raccourci ⌘B / ⌘\\ (Ctrl ailleurs), pas avec Maj ou Alt", () => {
