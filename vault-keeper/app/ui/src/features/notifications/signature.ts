@@ -54,7 +54,7 @@ export const RULES: readonly Rule[] = [
     cause: "Le fichier a été déplacé ou supprimé après le dépôt.", actions: ["dismiss"] },
   { id: "permission", test: /permission refusée|os error 13|operation not permitted/i, title: "Lecture refusée par macOS",
     cause: "Accorde l'accès complet au disque à Vault Keeper (Réglages Système › Confidentialité et sécurité), puis relance.", actions: RD },
-  { id: "conflict", test: /modifié depuis la planification|a changé depuis la planification/i, title: "Note modifiée entre-temps",
+  { id: "conflict", test: /modifiée? depuis la planification|a changé depuis la planification/i, title: "Note modifiée entre-temps",
     cause: "La note cible a changé depuis la préparation.", actions: RD },
   { id: "security", test: /jail|dossier non autorisé|sensibilité|réseau refusé|politique/i, title: "Bloqué par une règle",
     cause: "Une règle de sécurité a refusé l'opération (jamais relancée automatiquement).", actions: ["open_routing", "dismiss"] },
