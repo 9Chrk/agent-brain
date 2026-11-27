@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Job } from "../../ipc/api";
-import { recentDrops, splitPaths } from "./model";
+import { recentDrops, splitPaths, timeAgo } from "./model";
 
 describe("splitPaths", () => {
   it("découpe par ligne, retire guillemets, vides et doublons", () => {
@@ -18,5 +18,19 @@ describe("recentDrops", () => {
   });
   it("respecte la limite", () => {
     expect(recentDrops([j("a", "drop", "1"), j("b", "drop", "2"), j("c", "drop", "3")], 2).map((x) => x.id)).toEqual(["c", "b"]);
+  });
+});
+
+describe("timeAgo", () => {
+  const now = Date.parse("2026-11-27T12:00:00Z");
+  it("arrondit vers le bas par palier", () => {
+    expect(timeAgo("2026-11-27T11:59:30Z", now)).toBe("à l'instant");
+    expect(timeAgo("2026-11-27T11:55:00Z", now)).toBe("il y a 5 min");
+    expect(timeAgo("2026-11-27T09:00:00Z", now)).toBe("il y a 3 h");
+    expect(timeAgo("2026-11-24T12:00:00Z", now)).toBe("il y a 3 j");
+  });
+  it("tolère une date future ou invalide", () => {
+    expect(timeAgo("2026-11-27T12:05:00Z", now)).toBe("à l'instant");
+    expect(timeAgo("pas une date", now)).toBe("");
   });
 });

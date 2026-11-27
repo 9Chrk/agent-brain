@@ -4,6 +4,7 @@ import type { CSSProperties } from "react";
 import type { ScreenProps } from "../../nav";
 import type { ThermalMode, ThermalStatus } from "../../ipc/api";
 import { Panel } from "../../components/ui";
+import { Icon } from "../../components/Icon";
 import { useVk } from "../../store";
 import {
   arcDash,
@@ -36,6 +37,9 @@ const TICKS = gaugeTicks(GAUGE, 20, 5);
 const ARC = arcPath(GAUGE);
 
 const tone = (t: Tone) => `mc-tone-${t}`;
+/** Pastille d'état assortie à la tonalité (le texte du libellé porte l'état : jamais la couleur seule). */
+const TAG: Record<Tone, string> = { ok: "tag-ok", warn: "tag-warn", danger: "tag-danger", accent: "tag-accent", muted: "" };
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 export function Machine(_: ScreenProps) {
   const { b, toast } = useVk();
@@ -97,9 +101,7 @@ export function Machine(_: ScreenProps) {
   const level = LEVEL[sample?.thermal ?? "unknown"];
   const regime = st ? REGIME[st.regime] : null;
   const th = st?.throttle;
-  const slots = Math.max(th?.max_concurrent_jobs ?? 0, 1);
   const pad = Math.max(0, HISTORY_CAP - hist.length);
-  const activeMode = MODES.find((m) => m.id === st?.mode);
 
   return (
     <div className="stack stagger mc">
@@ -176,77 +178,82 @@ export function Machine(_: ScreenProps) {
         </div>
       </Panel>
 
-      <div className="grid-2">
-        <Panel title="Profil de régulation">
-          <div className="segmented mc-modes" role="group" aria-label="Profil thermique">
-            {MODES.map((m) => (
-              <button
-                key={m.id}
-                type="button"
-                aria-pressed={st?.mode === m.id}
-                disabled={!st || busy != null}
-                onClick={() => void choose(m.id)}
-              >
-                {m.label}
-              </button>
-            ))}
-          </div>
-          <ul className="mc-explain">
-            {MODES.map((m) => (
-              <li key={m.id} className={st?.mode === m.id ? "on" : undefined}>
-                <span className="mc-label">{m.label}</span>
-                <span>{m.explain}</span>
-              </li>
-            ))}
-          </ul>
-          <p className="mc-reason">
-            <span className="mc-label">Pourquoi</span>
-            <span>{st?.reason ?? "…"}</span>
-          </p>
-          {activeMode && <p className="hint">Un changement de profil s'applique immédiatement ; un retour au calme attend 60 s.</p>}
-        </Panel>
-
-        <Panel title="Bridage appliqué">
-          <div className="stack">
-            <div>
-              <div className="row mc-history-head">
-                <span className="mc-label">Jobs simultanés</span>
-                <span className={`mono ${th && th.max_concurrent_jobs === 0 ? "mc-tone-danger" : ""}`}>
-                  {th ? `${th.max_concurrent_jobs} / ${slots}` : "—"}
+      <Panel title="Profil de régulation" actions={busy ? <span className="hint">Application…</span> : undefined}>
+        <div className="mc-modes" role="radiogroup" aria-label="Profil de régulation" aria-busy={busy != null}>
+          {MODES.map((m) => {
+            const on = st?.mode === m.id;
+            return (
+              <label key={m.id} className={`mc-mode${on ? " on" : ""}${st ? "" : " off"}`}>
+                <input
+                  type="radio"
+                  name="mc-mode"
+                  value={m.id}
+                  checked={on}
+                  disabled={!st}
+                  onChange={() => void choose(m.id)}
+                />
+                <span className="mc-mode-head">
+                  <span className="mc-radio" aria-hidden="true" />
+                  <span className="mc-mode-name">{m.label}</span>
                 </span>
-              </div>
-              <div className="ticks mc-slots" aria-hidden="true">
-                {Array.from({ length: slots }, (_, i) => (
-                  <i key={i} className={th && i < th.max_concurrent_jobs ? "on" : undefined} />
-                ))}
-              </div>
-              {th?.max_concurrent_jobs === 0 && <p className="hint">Plus aucun job ne démarre tant que la machine n'a pas refroidi.</p>}
-            </div>
-            <dl className="kv">
-              <dt>LLM local</dt>
-              <dd>
-                {th ? (
-                  <span className={`tag ${th.local_llm_paused ? "tag-danger" : "tag-ok"}`}>{th.local_llm_paused ? "en pause" : "actif"}</span>
-                ) : (
-                  "—"
-                )}
-              </dd>
-              <dt>Pause entre jobs</dt>
-              <dd>{th ? formatCooldown(th.cooldown_ms) : "—"}</dd>
-              <dt>Ollama num_thread</dt>
-              <dd>{th ? (th.local.num_thread ?? "défaut") : "—"}</dd>
-              <dt>Ollama num_ctx</dt>
-              <dd>{th ? (th.local.num_ctx ?? "défaut") : "—"}</dd>
-            </dl>
-          </div>
-        </Panel>
-      </div>
+                <span className="mc-mode-desc">{m.explain}</span>
+              </label>
+            );
+          })}
+        </div>
+        <p className="hint mc-modes-foot">Un changement de profil s'applique tout de suite ; le retour au calme attend 60 s.</p>
+      </Panel>
 
-      <p className="hint mc-note">
-        <span className="mc-label">Note</span>{" "}
-        {st && !st.fan_speed_readable
-          ? "La vitesse des ventilateurs n'est pas lisible sans droits administrateur sur Apple Silicon (ni de façon portable ailleurs). Vault Keeper se fonde sur l'état thermique rapporté par l'OS, la charge CPU et l'alimentation."
-          : "Vault Keeper se fonde sur l'état thermique rapporté par l'OS, la charge CPU et l'alimentation."}
+      <Panel
+        title="Bridage appliqué"
+        actions={regime ? <span className={`tag ${TAG[regime.tone]}`}>{regime.label}</span> : undefined}
+      >
+        <p className="mc-cause">
+          <span className="mc-cause-k">Cause</span>
+          <span>{st?.reason ?? "en attente de la sonde…"}</span>
+        </p>
+        <dl className="mc-limits">
+          <div className={th?.max_concurrent_jobs === 0 ? "mc-limit-alert" : undefined}>
+            <dt>Jobs simultanés</dt>
+            <dd className="mc-limit-v">{th ? th.max_concurrent_jobs : "—"}</dd>
+            <dd className="mc-limit-d">{th?.max_concurrent_jobs === 0 ? "aucun ne démarre" : "en parallèle, au plus"}</dd>
+          </div>
+          <div>
+            <dt>LLM local</dt>
+            <dd className="mc-limit-v">
+              {th ? (
+                <span className={`tag ${th.local_llm_paused ? "tag-danger" : "tag-ok"}`}>{th.local_llm_paused ? "En pause" : "Actif"}</span>
+              ) : (
+                "—"
+              )}
+            </dd>
+            <dd className="mc-limit-d">{th?.local_llm_paused ? "reprend au calme" : "via Ollama"}</dd>
+          </div>
+          <div>
+            <dt>Pause entre jobs</dt>
+            <dd className="mc-limit-v">{th ? cap(formatCooldown(th.cooldown_ms)) : "—"}</dd>
+            <dd className="mc-limit-d">temps de refroidissement</dd>
+          </div>
+          <div>
+            <dt>Threads Ollama</dt>
+            <dd className="mc-limit-v">{th ? (th.local.num_thread ?? "Par défaut") : "—"}</dd>
+            <dd className="mc-limit-d mono">num_thread</dd>
+          </div>
+          <div>
+            <dt>Contexte Ollama</dt>
+            <dd className="mc-limit-v">{th ? (th.local.num_ctx?.toLocaleString("fr-FR") ?? "Par défaut") : "—"}</dd>
+            <dd className="mc-limit-d mono">num_ctx</dd>
+          </div>
+        </dl>
+      </Panel>
+
+      <p className="mc-note">
+        <Icon name="info" size={15} />
+        <span>
+          {st && !st.fan_speed_readable
+            ? "La vitesse des ventilateurs n'est pas lisible sans droits administrateur sur Apple Silicon (ni de façon portable ailleurs). Vault Keeper se fonde sur l'état thermique rapporté par l'OS, la charge CPU et l'alimentation."
+            : "Vault Keeper se fonde sur l'état thermique rapporté par l'OS, la charge CPU et l'alimentation."}
+        </span>
       </p>
     </div>
   );
