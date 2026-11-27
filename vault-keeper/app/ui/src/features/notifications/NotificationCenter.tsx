@@ -62,7 +62,11 @@ function Drawer({ go }: { go?: (s: ScreenId) => void }) {
     return () => window.removeEventListener("keydown", onKey);
   }, [closeCenter]);
   useEffect(() => {
+    setFilter(openFilter);
+  }, [openFilter]);
+  useEffect(() => {
     if (!focusKey) return;
+    setExpanded((s) => (s.has(focusKey) ? s : new Set([...s, focusKey])));
     [...(root.current?.querySelectorAll<HTMLElement>("[data-nc-head]") ?? [])].find((h) => h.dataset.ncHead === focusKey)?.scrollIntoView?.({ block: "nearest" });
   }, [focusKey]);
 
@@ -211,7 +215,7 @@ function GroupView({ g, seenAt, isOpen, tab, limit, details, copied, onToggle, o
   const label = `${g.title}, ${n} ${n > 1 ? "notifications" : "notification"}${g.unseen ? `, ${g.unseen} ${g.unseen > 1 ? "nouvelles" : "nouvelle"}` : ""}`;
   const subtitle = g.key.startsWith("session:") ? "" : groupSubtitle(g);
   return (
-    <section className={`nc-group lv-${g.level}`}>
+    <section className={`nc-group nc-lv-${g.level}`}>
       <button className="nc-ghead" data-nc-head={g.key} aria-expanded={isOpen} aria-label={label} tabIndex={tab ? 0 : -1} onClick={onToggle}>
         <span className="nc-chev" aria-hidden="true">{isOpen ? "▾" : "▸"}</span>
         <span className={`nc-dot${g.unseen ? " new" : ""}`} aria-hidden="true">{g.unseen ? "●" : g.level === "error" ? "⨯" : " "}</span>
@@ -224,7 +228,7 @@ function GroupView({ g, seenAt, isOpen, tab, limit, details, copied, onToggle, o
       <div className="nc-acts">
         {canRetry && <button className="nc-btn" onClick={() => onRetry(jobIds)}>{jobIds.length > 1 ? `Relancer les ${jobIds.length}` : "Relancer"}</button>}
         {g.actions.map((a) => LINKS[a] && <button key={a} className="nc-btn" onClick={() => onGo(LINKS[a]!.screen)}>{LINKS[a]!.label}</button>)}
-        <button className="nc-btn" onClick={() => onDismiss(ids)}>{n > 1 || g.key.startsWith("session:") ? "Effacer le groupe" : "Effacer"}</button>
+        <button className="nc-btn nc-btn-subtle" onClick={() => onDismiss(ids)}>{n > 1 || g.key.startsWith("session:") ? "Effacer le groupe" : "Effacer"}</button>
       </div>
       {isOpen && (
         <ul className="nc-rows">
