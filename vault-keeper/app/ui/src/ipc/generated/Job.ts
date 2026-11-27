@@ -12,4 +12,8 @@ vault: string | null,
 /**
  * Pipeline appliqué (nom de `presets/pipelines/*.toml`).
  */
-pipeline: string, last_error: string | null, created_at: string, updated_at: string, };
+pipeline: string, last_error: string | null, created_at: string, updated_at: string, 
+/**
+ * Acquittement de la notification d'échec ; NULL dès que le job quitte `failed`.
+ */
+acked_at: string | null, };

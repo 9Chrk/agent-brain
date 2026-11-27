@@ -1,16 +1,38 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { isTauri } from "../../ipc/api";
 import { useVk } from "../../store";
-import { StageBar, StateTag } from "../../components/ui";
+import { Empty, Panel, StageBar, StateTag } from "../../components/ui";
+import { Icon, type IconName } from "../../components/Icon";
 import type { ScreenProps } from "../../nav";
 import { Logo } from "../../brand/Logo";
 import { fxRipple } from "../../ascii/bus";
-import { recentDrops, splitPaths } from "./model";
+import { recentDrops, splitPaths, timeAgo } from "./model";
 import "./drop.css";
 
-/** Déposer : fichiers (glisser-déposer ou chemins), texte collé, coffre cible, derniers dépôts. */
+type Tab = "files" | "paths" | "text";
+const TABS: { id: Tab; label: string; icon: IconName }[] = [
+  { id: "files", label: "Fichiers", icon: "drop" },
+  { id: "paths", label: "Chemins", icon: "link" },
+  { id: "text", label: "Texte", icon: "pencil" },
+];
+
+/** Rappel du raccourci d'envoi, aligné à droite sous le champ. */
+function Shortcut() {
+  return (
+    <span className="dp-key">
+      <span className="kbd">⌘↵</span> pour envoyer
+    </span>
+  );
+}
+
+/**
+ * Déposer : un seul compositeur (onglets Fichiers / Chemins / Texte) avec le coffre cible dans son en-tête
+ * et l'action principale dans son pied ; à côté, le fil des derniers dépôts. Glisser des fichiers n'importe
+ * où sur l'écran bascule sur l'onglet Fichiers et allume la zone.
+ */
 export function Drop({ go }: ScreenProps) {
-  const { b, jobs, status, setHover, toast, globalPaused } = useVk();
+  const { b, jobs, setHover, toast, globalPaused, status } = useVk();
+  const [tab, setTab] = useState<Tab>("files");
   const [over, setOver] = useState(false);
   const [vault, setVault] = useState(""); // "" = laisser l'aiguillage décider
   const [paths, setPaths] = useState("");
@@ -20,10 +42,16 @@ export function Drop({ go }: ScreenProps) {
   const zone = useRef<HTMLDivElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const pathField = useRef<HTMLTextAreaElement>(null);
+  const textField = useRef<HTMLTextAreaElement>(null);
+  const tabRefs = useRef<Record<Tab, HTMLButtonElement | null>>({ files: null, paths: null, text: null });
+  const dragDepth = useRef(0);
   const vaultRef = useRef(vault);
   vaultRef.current = vault;
 
   const vaults = status?.vaults ?? [];
+  const tauri = isTauri();
+  const pathList = splitPaths(paths);
+  const target = vault ? `le coffre « ${vault} »` : "l'aiguillage automatique";
 
   /** Le fond « avale » le dépôt : anneau qui se referme sur le point de chute. */
   const dropFx = (x?: number, y?: number) => {
@@ -31,21 +59,34 @@ export function Drop({ go }: ScreenProps) {
     fxRipple("drop", x ?? (r ? r.left + r.width / 2 : undefined), y ?? (r ? r.top + r.height / 2 : undefined));
   };
 
+  const dragOn = () => {
+    setTab("files");
+    setOver(true);
+    setHover(true);
+  };
+  const dragOff = () => {
+    dragDepth.current = 0;
+    setOver(false);
+    setHover(false);
+  };
+
   const submit = async (list: string[], demo = false) => {
-    if (!b || list.length === 0) return;
+    if (!b || list.length === 0) return false;
     setBusy(true);
     try {
       const js = await b.submitPaths(list, vaultRef.current || undefined);
       const where = vaultRef.current ? ` vers « ${vaultRef.current} »` : "";
       toast(`${js.length} fichier(s) ajouté(s) à la file${where}${demo ? " (démo)" : ""}`, "ok");
+      return true;
     } catch (e) {
       toast(`Dépôt refusé : ${String(e)}`, "error");
+      return false;
     } finally {
       setBusy(false);
     }
   };
 
-  // Glisser-déposer natif (Tauri fournit les chemins réels des fichiers).
+  // Glisser-déposer natif (Tauri fournit les chemins réels des fichiers), actif sur toute la fenêtre.
   useEffect(() => {
     if (!isTauri() || !b) return;
     let un: (() => void) | undefined;
@@ -54,18 +95,12 @@ export function Drop({ go }: ScreenProps) {
       getCurrentWebview()
         .onDragDropEvent((e) => {
           const p = e.payload;
-          if (p.type === "enter" || p.type === "over") {
-            setOver(true);
-            setHover(true);
-          } else if (p.type === "drop") {
-            setOver(false);
-            setHover(false);
+          if (p.type === "enter" || p.type === "over") dragOn();
+          else if (p.type === "drop") {
+            dragOff();
             dropFx(p.position.x / devicePixelRatio, p.position.y / devicePixelRatio);
             submit(p.paths);
-          } else {
-            setOver(false);
-            setHover(false);
-          }
+          } else dragOff();
         })
         .then((u) => (gone ? u() : (un = u))),
     );
@@ -77,10 +112,20 @@ export function Drop({ go }: ScreenProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [b, setHover, toast]);
 
-  /** Clavier : Entrée / Espace ouvre le sélecteur (démo navigateur) ou le champ « chemins » (app). */
-  const activate = () => {
-    if (isTauri()) pathField.current?.focus();
+  const focusTab = (t: Tab) => {
+    setTab(t);
+    // le panneau est rendu au prochain cycle : on attend qu'il existe pour poser le focus
+    requestAnimationFrame(() => (t === "paths" ? pathField.current : t === "text" ? textField.current : zone.current)?.focus());
+  };
+
+  /** Zone (clic, Entrée, Espace) : sélecteur de fichiers en démo navigateur, saisie de chemins dans l'app. */
+  const pickFiles = () => {
+    if (tauri) focusTab("paths");
     else picker.current?.click();
+  };
+
+  const sendPaths = async () => {
+    if (await submit(pathList)) setPaths("");
   };
 
   const sendText = async () => {
@@ -88,8 +133,8 @@ export function Drop({ go }: ScreenProps) {
     setBusy(true);
     try {
       const t = title.trim() || `Note du ${new Date().toLocaleDateString("fr-FR")}`;
-      await b.submitText(t, text);
-      toast(`Texte « ${t} » ajouté à la file`, "ok");
+      await b.submitText(t, text, vaultRef.current || undefined);
+      toast(`Texte « ${t} » ajouté à la file${vaultRef.current ? ` vers « ${vaultRef.current} »` : ""}`, "ok");
       dropFx();
       setText("");
       setTitle("");
@@ -100,67 +145,255 @@ export function Drop({ go }: ScreenProps) {
     }
   };
 
-  const recent = recentDrops(jobs, 12);
+  /** ⌘↵ / Ctrl+↵ envoie depuis n'importe quel champ du compositeur. */
+  const onSubmitKey = (e: KeyboardEvent, send: () => void) => {
+    if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+      e.preventDefault();
+      send();
+    }
+  };
+
+  /** Onglets : flèches gauche / droite, Début / Fin (motif ARIA « tabs », activation automatique). */
+  const onTabKey = (e: KeyboardEvent) => {
+    const i = TABS.findIndex((t) => t.id === tab);
+    const next =
+      e.key === "ArrowRight" ? (i + 1) % TABS.length : e.key === "ArrowLeft" ? (i + TABS.length - 1) % TABS.length : e.key === "Home" ? 0 : e.key === "End" ? TABS.length - 1 : -1;
+    if (next < 0) return;
+    e.preventDefault();
+    const id = TABS[next].id;
+    setTab(id);
+    tabRefs.current[id]?.focus();
+  };
+
+  const recent = recentDrops(jobs, 8);
+  const now = Date.now();
+
+  const action =
+    tab === "files" ? (
+      tauri ? (
+        <button type="button" className="btn btn-sm" onClick={() => focusTab("paths")}>
+          Saisir des chemins
+        </button>
+      ) : (
+        <button type="button" className="btn btn-sm btn-primary" disabled={busy} onClick={pickFiles}>
+          Choisir des fichiers…
+        </button>
+      )
+    ) : tab === "paths" ? (
+      <button type="button" className="btn btn-sm btn-primary" disabled={busy || pathList.length === 0} onClick={() => void sendPaths()}>
+        {pathList.length === 0 ? "Ajouter" : `Ajouter ${pathList.length} fichier${pathList.length > 1 ? "s" : ""}`}
+      </button>
+    ) : (
+      <button type="button" className="btn btn-sm btn-primary" disabled={busy || !text.trim()} onClick={() => void sendText()}>
+        Envoyer
+      </button>
+    );
 
   return (
-    <div className="dp">
-      <div className="dp-target">
-        <label htmlFor="dp-vault">Coffre cible</label>
-        <select id="dp-vault" value={vault} onChange={(e) => setVault(e.target.value)}>
-          <option value="">Automatique (règles d'aiguillage)</option>
-          {vaults.map(([name, path, ok]) => (
-            <option key={name} value={name} disabled={!ok}>
-              {name} — {path}
-              {ok ? "" : " (introuvable)"}
-            </option>
-          ))}
-        </select>
-        <button className="dp-link" onClick={() => go("routing")}>
-          Voir les règles
-        </button>
+    <div
+      className="dp"
+      onDragEnter={(e) => {
+        if (tauri || !e.dataTransfer.types.includes("Files")) return;
+        e.preventDefault();
+        dragDepth.current += 1;
+        dragOn();
+      }}
+      onDragOver={(e) => {
+        if (!tauri && e.dataTransfer.types.includes("Files")) e.preventDefault();
+      }}
+      onDragLeave={() => {
+        if (tauri) return;
+        dragDepth.current = Math.max(0, dragDepth.current - 1);
+        if (dragDepth.current === 0) dragOff();
+      }}
+      onDrop={(e) => {
+        if (tauri) return; // dans l'app, l'événement natif (chemins réels) prend le relais
+        e.preventDefault();
+        dragOff();
+        dropFx(e.clientX, e.clientY);
+        void submit(Array.from(e.dataTransfer.files).map((f) => f.name), true);
+      }}
+    >
+      {globalPaused && (
+        <div className="dp-banner" role="status">
+          <Icon name="pause" size={16} />
+          <span>
+            <b>Ingestion en pause.</b> Les dépôts sont acceptés : conversion et masquage continuent, l'IA attend la reprise.
+          </span>
+          <button type="button" className="btn btn-sm" onClick={() => b?.setPause({ scope: "global" }, false)}>
+            <Icon name="play" size={14} />
+            Reprendre
+          </button>
+        </div>
+      )}
+
+      <div className="dp-layout">
+        <section className="panel dp-composer" aria-label="Nouveau dépôt" aria-busy={busy}>
+          <header className="dp-head">
+            <div className="segmented dp-tabs" role="tablist" aria-label="Type de dépôt">
+              {TABS.map((t) => (
+                <button
+                  key={t.id}
+                  ref={(el) => {
+                    tabRefs.current[t.id] = el;
+                  }}
+                  type="button"
+                  role="tab"
+                  id={`dp-tab-${t.id}`}
+                  aria-selected={tab === t.id}
+                  aria-controls="dp-panel"
+                  tabIndex={tab === t.id ? 0 : -1}
+                  onClick={() => setTab(t.id)}
+                  onKeyDown={onTabKey}
+                >
+                  <Icon name={t.icon} size={14} />
+                  {t.label}
+                </button>
+              ))}
+            </div>
+          </header>
+
+          <div className="dp-body" id="dp-panel" role="tabpanel" aria-labelledby={`dp-tab-${tab}`}>
+            {tab === "files" && (
+              <div
+                ref={zone}
+                className={`dp-zone${over ? " over" : ""}`}
+                role="button"
+                tabIndex={0}
+                aria-label={tauri ? "Zone de dépôt : glisse des fichiers ici, ou appuie sur Entrée pour saisir des chemins" : "Zone de dépôt : glisse des fichiers ici, ou appuie sur Entrée pour en choisir"}
+                onClick={pickFiles}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    pickFiles();
+                  }
+                }}
+              >
+                <Logo size={44} />
+                <span className="dp-title">{over ? "Lâche, je m'en occupe" : "Glisse tes fichiers ici"}</span>
+                <span className="dp-sub">{over ? `Destination : ${target}` : "PDF, Word, Markdown, HTML, images, exports ChatGPT / Claude…"}</span>
+                {!over && <span className="dp-sub">Ils partent dès que tu les lâches.</span>}
+                {!over && (
+                  <span className="dp-safe">
+                    <Icon name="check" size={13} />
+                    Rien n'est écrit dans un coffre sans plan révisable
+                  </span>
+                )}
+              </div>
+            )}
+
+            {tab === "paths" && (
+              <div className="dp-fields">
+                <label className="dp-label" htmlFor="dp-paths">
+                  Chemins de fichiers
+                </label>
+                <textarea
+                  id="dp-paths"
+                  ref={pathField}
+                  className="dp-input dp-mono dp-grow"
+                  placeholder={"/Users/moi/Documents/cours.pdf\n~/Téléchargements/export.zip"}
+                  value={paths}
+                  onChange={(e) => setPaths(e.target.value)}
+                  onKeyDown={(e) => onSubmitKey(e, () => void sendPaths())}
+                  spellCheck={false}
+                />
+                <span className="dp-help">
+                  {pathList.length === 0 ? "Un chemin par ligne ; guillemets retirés, doublons ignorés." : `${pathList.length} chemin${pathList.length > 1 ? "s" : ""} reconnu${pathList.length > 1 ? "s" : ""}`}
+                  <Shortcut />
+                </span>
+              </div>
+            )}
+
+            {tab === "text" && (
+              <div className="dp-fields">
+                <label className="dp-label" htmlFor="dp-title">
+                  Titre <span className="dp-opt">facultatif</span>
+                </label>
+                <input
+                  id="dp-title"
+                  className="dp-input"
+                  placeholder={`Note du ${new Date().toLocaleDateString("fr-FR")}`}
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  onKeyDown={(e) => onSubmitKey(e, () => void sendText())}
+                />
+                <label className="dp-label" htmlFor="dp-text">
+                  Contenu
+                </label>
+                <textarea
+                  id="dp-text"
+                  ref={textField}
+                  className="dp-input dp-grow"
+                  placeholder="Colle ici une conversation, des notes, un article…"
+                  value={text}
+                  onChange={(e) => setText(e.target.value)}
+                  onKeyDown={(e) => onSubmitKey(e, () => void sendText())}
+                />
+                <span className="dp-help">
+                  {text ? `${text.length.toLocaleString("fr-FR")} caractères` : "Les secrets sont masqués, puis le texte est traité comme un fichier."}
+                  <Shortcut />
+                </span>
+              </div>
+            )}
+          </div>
+
+          <footer className="dp-foot">
+            <div className="dp-dest">
+              <label htmlFor="dp-vault">Vers</label>
+              <select id="dp-vault" value={vault} onChange={(e) => setVault(e.target.value)}>
+                <option value="">Automatique (aiguillage)</option>
+                {vaults.map(([name, path, ok]) => (
+                  <option key={name} value={name} disabled={!ok} title={path}>
+                    {name}
+                    {ok ? "" : " (introuvable)"}
+                  </option>
+                ))}
+              </select>
+              <button type="button" className="dp-link" onClick={() => go("routing")}>
+                Voir les règles
+              </button>
+            </div>
+            <span className="dp-send">
+              {action}
+            </span>
+          </footer>
+        </section>
+
+        <Panel
+          title="Derniers dépôts"
+          id="drop-recent"
+          collapsible={false}
+          actions={
+            <button type="button" className="dp-link" onClick={() => go("queue")}>
+              File complète →
+            </button>
+          }
+        >
+          {recent.length === 0 ? (
+            <Empty>Rien de déposé pour l'instant. Glisse un fichier pour le voir avancer ici, étape par étape.</Empty>
+          ) : (
+            <ul className="dp-feed">
+              {recent.map((j) => (
+                <li key={j.id} className="dp-item">
+                  <div className="dp-item-top">
+                    <span className="dp-name" title={j.source.path ?? j.source.name}>
+                      {j.source.name}
+                    </span>
+                    <StateTag job={j} />
+                  </div>
+                  <div className="dp-item-meta">
+                    <span className="dp-vault">{j.vault ?? "aiguillage…"}</span>
+                    <span aria-hidden="true">·</span>
+                    <time dateTime={j.created_at}>{timeAgo(j.created_at, now)}</time>
+                  </div>
+                  <StageBar job={j} />
+                </li>
+              ))}
+            </ul>
+          )}
+        </Panel>
       </div>
 
-      <div
-        ref={zone}
-        className={`dp-zone ${over ? "over" : ""}`}
-        role="button"
-        tabIndex={0}
-        aria-label="Zone de dépôt : glisse des fichiers ici, ou appuie sur Entrée pour en choisir"
-        aria-busy={busy}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" || e.key === " ") {
-            e.preventDefault();
-            activate();
-          }
-        }}
-        onClick={activate}
-        onDragEnter={(e) => {
-          e.preventDefault();
-          setOver(true);
-          setHover(true);
-        }}
-        onDragOver={(e) => e.preventDefault()}
-        onDragLeave={() => {
-          setOver(false);
-          setHover(false);
-        }}
-        onDrop={(e) => {
-          e.preventDefault();
-          setOver(false);
-          setHover(false);
-          dropFx(e.clientX, e.clientY);
-          // dans l'app, l'événement natif (chemins réels) prend le relais
-          if (!isTauri()) submit(Array.from(e.dataTransfer.files).map((f) => f.name), true);
-        }}
-      >
-        <Logo size={56} />
-        <span className="dp-title">{over ? "Lâche, je m'en occupe" : "Glisse tes fichiers ici"}</span>
-        <span className="dp-sub">PDF, Word, Markdown, HTML, exports ChatGPT / Claude… Rien n'est écrit dans un coffre sans plan révisable.</span>
-        <span className="dp-keys">
-          <span className="kbd">Entrée</span> choisir des fichiers
-        </span>
-        {globalPaused && <span className="dp-paused">En pause : conversion et masquage continuent, l'IA attend.</span>}
-      </div>
       <input
         ref={picker}
         type="file"
@@ -171,87 +404,10 @@ export function Drop({ go }: ScreenProps) {
           e.target.value = "";
           if (names.length) {
             dropFx();
-            submit(names, true);
+            void submit(names, true);
           }
         }}
       />
-
-      <div className="dp-cols">
-        <section className="dp-block" aria-labelledby="dp-paths-h">
-          <h3 id="dp-paths-h">Par chemin</h3>
-          <textarea
-            ref={pathField}
-            className="dp-input"
-            rows={3}
-            placeholder={"/Users/moi/Documents/cours.pdf\n~/Téléchargements/export.zip"}
-            value={paths}
-            onChange={(e) => setPaths(e.target.value)}
-            aria-label="Chemins de fichiers, un par ligne"
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
-                e.preventDefault();
-                submit(splitPaths(paths)).then(() => setPaths(""));
-              }
-            }}
-          />
-          <div className="dp-actions">
-            <span className="dp-hint">Un chemin par ligne · ⌘↵</span>
-            <button className="btn btn-sm" disabled={busy || splitPaths(paths).length === 0} onClick={() => submit(splitPaths(paths)).then(() => setPaths(""))}>
-              Ajouter {splitPaths(paths).length || ""}
-            </button>
-          </div>
-        </section>
-
-        <section className="dp-block" aria-labelledby="dp-text-h">
-          <h3 id="dp-text-h">Coller du texte</h3>
-          <input className="dp-input" placeholder="Titre (facultatif)" value={title} onChange={(e) => setTitle(e.target.value)} aria-label="Titre du texte" />
-          <textarea
-            className="dp-input"
-            rows={5}
-            placeholder="Colle ici une conversation, des notes, un article…"
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            aria-label="Texte à ingérer"
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
-                e.preventDefault();
-                sendText();
-              }
-            }}
-          />
-          <div className="dp-actions">
-            <span className="dp-hint">{text ? `${text.length.toLocaleString("fr-FR")} caractères · ⌘↵` : "Le coffre est choisi par l'aiguillage"}</span>
-            <button className="btn btn-sm" disabled={busy || !text.trim()} onClick={sendText}>
-              Envoyer
-            </button>
-          </div>
-        </section>
-      </div>
-
-      <section className="dp-recent" aria-labelledby="dp-recent-h">
-        <h3 id="dp-recent-h">
-          Derniers dépôts
-          <button className="dp-link" onClick={() => go("queue")}>
-            File complète →
-          </button>
-        </h3>
-        {recent.length === 0 ? (
-          <p className="dp-hint">Aucun dépôt pour l'instant.</p>
-        ) : (
-          <ul>
-            {recent.map((j) => (
-              <li key={j.id} className="dp-row">
-                <span className="dp-name" title={j.source.path ?? j.source.name}>
-                  {j.source.name}
-                </span>
-                <span className="dp-vault">{j.vault ?? "—"}</span>
-                <StageBar job={j} />
-                <StateTag job={j} />
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
     </div>
   );
 }

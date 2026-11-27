@@ -12,11 +12,23 @@ import { Icon } from "./components/Icon";
 import { Decode } from "./components/Decode";
 import { installSpotlight } from "./components/spotlight";
 import { Onboarding } from "./features/onboarding/Onboarding";
+import { NotificationsProvider, useNotifications } from "./features/notifications/NotificationsProvider";
+import { NotificationCenter } from "./features/notifications/NotificationCenter";
+import { Bell } from "./features/notifications/Bell";
 import { isSidebarToggle, readPref, toggleIn, usePref, visiblePages } from "./components/collapse";
 
 export type { ScreenId, ScreenProps } from "./nav";
 
 export function App() {
+  return (
+    <NotificationsProvider>
+      <Shell />
+    </NotificationsProvider>
+  );
+}
+
+function Shell() {
+  const notif = useNotifications();
   const { status, scene, b, globalPaused, jobs } = useVk();
   const [screen, setScreen] = useState<ScreenId>(() => {
     const s = readPref("vk.screen", "home");
@@ -66,6 +78,10 @@ export function App() {
       } else if (mod && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setPalette((p) => !p);
+      } else if (mod && e.shiftKey && e.key.toLowerCase() === "n") {
+        e.preventDefault();
+        if (notif.centerOpen) notif.closeCenter();
+        else notif.openCenter();
       } else if (mod && e.shiftKey && e.key.toLowerCase() === "p") {
         e.preventDefault();
         b?.setPause({ scope: "global" }, !globalPaused);
@@ -168,6 +184,7 @@ export function App() {
               </span>
             </div>
             <span className="dock-sep" aria-hidden="true" />
+            <Bell />
             <button className="btn btn-ghost search-btn" onClick={() => setPalette(true)} title="Palette de commandes">
               <Icon name="search" size={15} />
               Rechercher <span className="kbd">⌘K</span>
@@ -235,6 +252,7 @@ export function App() {
         <Ticker />
       </div>
       <Toasts />
+      <NotificationCenter go={go} />
       {palette && <Palette onClose={() => setPalette(false)} go={go} />}
       <Splash />
     </>
