@@ -311,3 +311,10 @@ fn ocr_lang_anglais_sans_francais() {
 fn message_ocr_absent_est_actionnable() {
     assert!(tools::OCR_MISSING.contains("brew install tesseract") && tools::OCR_MISSING.contains("vk retry --failed"));
 }
+
+#[test]
+fn outil_absent_est_reconnu_par_son_message() {
+    assert!(tools::is_tool_missing(tools::OCR_MISSING));
+    assert!(tools::is_tool_missing("transcription indisponible : installez whisper.cpp (optionnel)"));
+    assert!(!tools::is_tool_missing("document vide"));
+}

@@ -71,6 +71,33 @@ pub fn load(user: &Path, bundled: &Path, name: &str) -> VkResult<PipelineCfg> {
     Err(VkError::Config(format!("pipeline introuvable : {name}")))
 }
 
+/// Estimation de tokens d'un job selon son pipeline : 0 sans étape LLM ; sinon distill
+/// (`doc` borné à `max_input_chars`/4 + sortie/2) + classify (borné au classeur + 200).
+pub(crate) fn estimate_pipeline_tokens(pipe: &PipelineCfg, classifier_chars: usize, doc_tokens: u64) -> u64 {
+    let mut t = 0;
+    if pipe.stages.contains(&Stage::Distill) {
+        t += doc_tokens.min(pipe.max_input_chars as u64 / 4) + pipe.max_output_tokens as u64 / 2;
+    }
+    if pipe.stages.contains(&Stage::Classify) {
+        t += doc_tokens.min(classifier_chars as u64 / 4) + 200;
+    }
+    t
+}
+
+impl Engine {
+    /// Estimation d'un job (`doc_tokens` = tokens du texte, ou des octets bruts avant `Convert`).
+    pub(crate) fn estimate_job_tokens(&self, pipeline: &str, doc_tokens: u64) -> u64 {
+        let profile = self.profile();
+        if profile.llm.policy == vk_config::LlmPolicy::Off {
+            return 0;
+        }
+        match self.pipeline(pipeline) {
+            Ok(pipe) => estimate_pipeline_tokens(&pipe, profile.llm.classifier.max_input_chars, doc_tokens),
+            Err(_) => 0,
+        }
+    }
+}
+
 pub(crate) enum Flow {
     Next,
     /// S'arrête dans cet état (non terminal ou terminal).
@@ -140,7 +167,10 @@ impl Engine {
                 }
                 Err(e) => {
                     job.attempts += 1;
-                    let st = if job.attempts < 3 && !matches!(e, VkError::Config(_)) { JobState::Queued } else { JobState::Failed };
+                    // Une conversion (PDF illisible, outil local en échec…) se reproduira à coup sûr :
+                    // pas de réessai. Les réessais restent pour les étapes LLM (réseau 5xx, délai).
+                    let deterministic = job.stage == Stage::Convert || matches!(e, VkError::Config(_));
+                    let st = if job.attempts < 3 && !deterministic { JobState::Queued } else { JobState::Failed };
                     return self.finish(&mut job, st, Some(e.to_string()));
                 }
             }
@@ -152,6 +182,10 @@ impl Engine {
         match job.stage.next() {
             Some(s) => {
                 job.stage = s;
+                // Les étapes LLM sont derrière nous : plus rien à estimer pour ce job.
+                if s > Stage::Distill {
+                    job.est_tokens = 0;
+                }
                 match self.queue.update_unless_cancelled(job) {
                     Ok(Some(j)) => {
                         *job = j;
@@ -259,7 +293,11 @@ impl Engine {
                 let mut docs = match conv {
                     Converted::Docs(d) => d,
                     Converted::NeedsTool(tool) => match self.run_needed_tool(job, &tool, &raw)? {
-                        Ok(doc) => vec![doc],
+                        Ok(mut doc) => {
+                            // Même normalisation que `Registry::convert` (borne `MAX_TEXT`, sans `\0`).
+                            vk_ingest::normalize_doc(&mut doc);
+                            vec![doc]
+                        }
                         Err(msg) => return Ok(Flow::Stop(JobState::Skipped, Some(msg))),
                     },
                 };
@@ -275,8 +313,9 @@ impl Engine {
                     }
                 }
                 let d = docs.remove(0);
-                job.est_tokens =
-                    estimate_tokens(&d.text.chars().take(pipe.max_input_chars).collect::<String>()) + pipe.max_output_tokens as u64 / 2;
+                let classifier_chars = self.profile().llm.classifier.max_input_chars;
+                let doc_tokens = estimate_tokens(&d.text.chars().take(pipe.max_input_chars.max(classifier_chars)).collect::<String>());
+                job.est_tokens = self.estimate_job_tokens(&job.pipeline, doc_tokens);
                 self.queue.put_json(&id, "doc", &d)?;
                 Ok(Flow::Next)
             }

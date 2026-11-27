@@ -157,15 +157,21 @@ impl Registry {
         let mut out = c.convert(name, bytes)?;
         if let Converted::Docs(docs) = &mut out {
             for d in docs.iter_mut() {
-                if d.text.chars().count() > MAX_TEXT {
-                    d.text = d.text.chars().take(MAX_TEXT).collect();
-                    d.meta.push(("tronque".into(), "oui".into()));
-                }
-                d.text = d.text.replace('\0', "");
+                normalize_doc(d);
             }
         }
         Ok((kind, out))
     }
+}
+
+/// Normalisation commune de tout texte converti (convertisseur ou outil local comme l'OCR) :
+/// borné à `MAX_TEXT` caractères (meta `tronque`) et sans `\0`.
+pub fn normalize_doc(d: &mut Doc) {
+    if d.text.chars().count() > MAX_TEXT {
+        d.text = d.text.chars().take(MAX_TEXT).collect();
+        d.meta.push(("tronque".into(), "oui".into()));
+    }
+    d.text = d.text.replace('\0', "");
 }
 
 /// Titre par défaut : nom de fichier sans extension.

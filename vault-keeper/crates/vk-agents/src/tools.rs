@@ -56,6 +56,12 @@ pub fn run(tool: &str, input: &Path, lang: &str, cancel: &CancelToken) -> VkResu
 pub const OCR_MISSING: &str = "OCR indisponible : tesseract n'est pas installé. macOS : `brew install tesseract tesseract-lang` · \
 Linux : `sudo apt install tesseract-ocr tesseract-ocr-fra` · puis relance les jobs : `vk retry --failed`";
 
+/// Le message d'un job `Skipped` indique-t-il un outil local absent (OCR, transcription) ?
+/// Ces jobs repartent avec `vk retry --failed` une fois l'outil installé.
+pub fn is_tool_missing(message: &str) -> bool {
+    message.starts_with("OCR indisponible") || message.starts_with("transcription indisponible")
+}
+
 /// Commande d'installation conseillée (diagnostic `vk doctor`).
 pub const OCR_INSTALL_HINT: &str =
     "macOS : `brew install tesseract tesseract-lang` · Linux : `sudo apt install tesseract-ocr tesseract-ocr-fra`";

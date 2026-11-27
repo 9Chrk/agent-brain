@@ -86,8 +86,16 @@ enum Cmd {
         #[command(subcommand)]
         action: ReviewCmd,
     },
-    /// Relancer un job échoué / annulé / bloqué.
-    Retry { job: String },
+    /// Relancer un job échoué / annulé / bloqué, ou `--failed` : tous les échecs et les jobs
+    /// ignorés faute d'outil (OCR / transcription).
+    Retry {
+        /// Identifiant du job (inutile avec `--failed`).
+        #[arg(conflicts_with = "failed")]
+        job: Option<String>,
+        /// Relancer tous les jobs échoués (et ignorés faute d'outil local).
+        #[arg(long)]
+        failed: bool,
+    },
     /// Annuler un job (en attente) ou défaire ses écritures (`--undo`).
     Cancel { job: String },
     /// Purger un job : annule ses écritures dans le coffre et supprime son archive brute.
@@ -492,7 +500,14 @@ fn main() -> Result<()> {
             ReviewCmd::Reject { job } => e.reject(&job)?,
             ReviewCmd::Inbox { job } => print_job(&e.send_to_inbox(&job)?),
         },
-        Cmd::Retry { job } => e.retry(&job)?,
+        Cmd::Retry { job: Some(job), .. } => e.retry(&job)?,
+        Cmd::Retry { job: None, failed: true } => {
+            let n = e.retry_failed()?;
+            out(json, &serde_json::json!({ "relances": n }), || println!("{n} jobs relancés"));
+        }
+        Cmd::Retry { job: None, failed: false } => {
+            bail!("indiquez un job (`vk retry <job>`) ou `--failed` pour relancer tous les échecs");
+        }
         Cmd::Cancel { job } => e.cancel(&job)?,
         Cmd::Purge { job } => {
             let r = e.purge(&job)?;

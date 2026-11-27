@@ -76,7 +76,7 @@ impl Engine {
     /// Exécute l'outil demandé par un convertisseur. `Ok(Err(message))` = outil absent : job `Skipped`.
     pub(crate) fn run_needed_tool(&self, job: &Job, tool: &str, raw: &[u8]) -> VkResult<Result<Doc, String>> {
         let id = job.id.clone();
-        let cancel = self.cancel_token_for_job(&id, "local-tools");
+        let cancel = self.cancel_token_for_tools(&id);
         let lang = self.profile().app.language.clone();
         let title = vk_ingest::title_from_name(&job.source.name);
         if tool == "ocr" {

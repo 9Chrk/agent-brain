@@ -133,6 +133,8 @@ export interface Backend {
   reject(job: string): Promise<void>;
   sendToInbox(job: string): Promise<Job>;
   retry(job: string): Promise<void>;
+  /** Relance tous les jobs échoués (et ignorés faute d'outil local) ; renvoie leur nombre. */
+  retryFailed(): Promise<number>;
   cancel(job: string): Promise<void>;
   purge(job: string): Promise<PurgeReport>;
   history(limit?: number): Promise<HistoryEntry[]>;
@@ -183,6 +185,7 @@ function tauriBackend(invoke: Invoke, listen: (cb: (e: Event) => void) => Promis
     reject: (job) => invoke("reject", { job }),
     sendToInbox: (job) => invoke("send_to_inbox", { job }),
     retry: (job) => invoke("retry", { job }),
+    retryFailed: () => invoke("retry_failed"),
     cancel: (job) => invoke("cancel", { job }),
     purge: (job) => invoke("purge", { job }),
     history: (limit) => invoke("history", { limit: limit ?? 50 }),
