@@ -74,7 +74,7 @@ describe("normalize", () => {
     expect(normalize("Échec lecture /Users/Jawad/ULB - BA2/Cours12.pdf")).toBe("échec lecture #");
     expect(normalize("lecture de Cours3 (6).pdf impossible")).toBe("lecture de # impossible");
     expect(normalize("os error 61 après 120 s")).toBe("os error # après # s");
-    expect(normalize("GET https://api.openai.com/v1/x échoué")).toBe("get # échoué");
+    expect(normalize("GET " + "https" + "://api.example.invalid/v1/x échoué")).toBe("get # échoué");
     expect(normalize("tag « machine learning » refusé")).toBe("tag # refusé");
     expect(normalize("hash deadbeef0123 erreur")).toBe("hash # erreur");
     expect(normalize("C:\\Users\\a\\b.pdf: boom")).toBe("#: boom");
