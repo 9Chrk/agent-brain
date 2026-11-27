@@ -13,7 +13,7 @@ export const EMPTY: Record<string, EmptyText> = {
   queue: {
     title: "Rien dans la file d'attente",
     why: "Ici, tu vois chaque fichier en cours de traitement. C'est vide parce qu'aucun fichier n'est arrivé (ou aucun ne correspond à ce filtre).",
-    action: { label: "Déposer un fichier sur l'accueil", to: "home" },
+    action: { label: "Déposer un fichier", to: "drop" },
   },
   review: {
     title: "Rien à revoir pour l'instant",
@@ -23,7 +23,7 @@ export const EMPTY: Record<string, EmptyText> = {
   history: {
     title: "Aucune écriture pour l'instant",
     why: "Chaque note écrite dans un coffre est listée ici, avec un bouton pour l'annuler. C'est vide parce qu'aucun fichier n'a encore été traité jusqu'au bout.",
-    action: { label: "Déposer un fichier", to: "home" },
+    action: { label: "Déposer un fichier", to: "drop" },
   },
   watch: {
     title: "Aucun dossier suivi",

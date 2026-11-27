@@ -50,20 +50,13 @@ impl Converter for PdfConverter {
         k == FileKind::Pdf
     }
     fn convert(&self, name: &str, bytes: &[u8]) -> VkResult<Converted> {
-        // pdf-extract peut paniquer sur des PDF malformés : on isole.
-        let owned = bytes.to_vec();
-        let res = std::panic::catch_unwind(move || pdf_extract::extract_text_from_mem(&owned));
-        let text = match res {
-            Ok(Ok(t)) => t,
-            Ok(Err(e)) => return Err(VkError::Other(format!("{name} : PDF illisible ({e})"))),
-            Err(_) => return Err(VkError::Other(format!("{name} : PDF malformé"))),
-        };
-        let text = text.lines().map(str::trim_end).collect::<Vec<_>>().join("\n");
-        if text.trim().is_empty() {
-            // PDF scanné : OCR possible si tesseract est installé.
-            return Ok(Converted::NeedsTool("ocr".into()));
+        // Texte direct, puis réparation de la xref, puis OCR rasterisé (`vk-agents`, page par page).
+        match crate::pdf::analyze(name, bytes)? {
+            crate::pdf::PdfText::Text(text) => {
+                Ok(Converted::Docs(vec![Doc { title: title_from_name(name), text, meta: vec![("format".into(), "pdf".into())] }]))
+            }
+            crate::pdf::PdfText::NeedsOcr => Ok(Converted::NeedsTool("ocr".into())),
         }
-        Ok(Converted::Docs(vec![Doc { title: title_from_name(name), text, meta: vec![("format".into(), "pdf".into())] }]))
     }
 }
 

@@ -23,12 +23,12 @@ describe("glossaire", () => {
     for (const k of ["coffre", "pipeline", "revue", "sensibilite", "budget", "routage", "thermique"]) expect(GLOSSARY[k], k).toBeDefined();
   });
   it("chaque terme utilisé dans le code existe", () => {
-    const uses = [...used(/<Help\s+term="([^"]+)"/g), ...used(/\bhelp="([^"]+)"/g)];
+    const uses = [...used(/<Help\s+term="([^"]+)"/g), ...used(/<Panel\b[^>]*?\bhelp="([^"]+)"/gs)];
     expect(uses.length).toBeGreaterThanOrEqual(8);
     for (const u of uses) expect(GLOSSARY[u.key], `${u.key} (${u.file})`).toBeDefined();
   });
   it("aucun terme du glossaire inutilisé (hors visite)", () => {
-    const keys = new Set([...used(/<Help\s+term="([^"]+)"/g), ...used(/\bhelp="([^"]+)"/g)].map((u) => u.key));
+    const keys = new Set([...used(/<Help\s+term="([^"]+)"/g), ...used(/<Panel\b[^>]*?\bhelp="([^"]+)"/gs)].map((u) => u.key));
     const unused = Object.keys(GLOSSARY).filter((k) => !keys.has(k));
     expect(unused).toEqual([]);
   });

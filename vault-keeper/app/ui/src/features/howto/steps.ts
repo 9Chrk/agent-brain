@@ -36,10 +36,10 @@ export const HOWTO_STEPS: HowtoStep[] = [
     id: "arrive",
     glyph: "◎",
     title: "Un fichier arrive",
-    body: "Tu le glisses sur l'accueil, ou il tombe dans un dossier suivi. L'app le repère tout de suite et le met dans la file.",
+    body: "Tu le déposes dans Déposer, ou il tombe dans une source suivie. L'app le repère tout de suite et le met dans la file.",
     where: [
-      { page: "watch", label: "Dossiers suivis" },
-      { page: "home", label: "Accueil" },
+      { page: "drop", label: "Déposer" },
+      { page: "watch", label: "Sources" },
     ],
   },
   {

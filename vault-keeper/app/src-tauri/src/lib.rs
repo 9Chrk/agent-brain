@@ -68,8 +68,8 @@ fn submit_paths(s: State<'_, AppState>, paths: Vec<String>, vault: Option<String
 }
 
 #[tauri::command]
-fn submit_text(s: State<'_, AppState>, title: String, text: String) -> R<Job> {
-    s.engine.submit_text(&title, &text, None, None).map(|(j, _)| j).map_err(e)
+fn submit_text(s: State<'_, AppState>, title: String, text: String, vault: Option<String>) -> R<Job> {
+    s.engine.submit_text(&title, &text, vault.as_deref(), None).map(|(j, _)| j).map_err(e)
 }
 
 #[tauri::command]
@@ -103,8 +103,29 @@ fn send_to_inbox(s: State<'_, AppState>, job: String) -> R<Job> {
 }
 
 #[tauri::command]
+fn ack_jobs(s: State<'_, AppState>, ids: Vec<String>, acked: bool) -> R<usize> {
+    s.engine.ack_jobs(&ids, acked).map_err(e)
+}
+
+#[tauri::command]
+fn list_open_failures(s: State<'_, AppState>, limit: Option<usize>) -> R<Vec<Job>> {
+    s.engine.list_open_failures(limit.unwrap_or(2000).min(2000)).map_err(e)
+}
+
+#[tauri::command]
+fn mark_notifications_seen(s: State<'_, AppState>, at: Option<String>) -> R<()> {
+    s.engine.mark_notifications_seen(at).map_err(e)
+}
+
+#[tauri::command]
 fn retry(s: State<'_, AppState>, job: String) -> R<()> {
     s.engine.retry(&job).map_err(e)
+}
+
+/// Relance tous les jobs échoués (et ignorés faute d'outil local) ; renvoie leur nombre.
+#[tauri::command]
+fn retry_failed(s: State<'_, AppState>) -> R<usize> {
+    s.engine.retry_failed().map_err(e)
 }
 
 #[tauri::command]
@@ -223,6 +244,56 @@ fn save_profile_json(s: State<'_, AppState>, profile: Profile) -> R<()> {
     restart_daemon(&s)
 }
 
+// ------------------------------------------------------------ coffres (multi-coffres)
+
+/// Un dossier est-il un coffre, ou en contient-il plusieurs ? (lecture seule)
+#[tauri::command]
+fn detect_vaults(s: State<'_, AppState>, path: String) -> vk_config::VaultDetection {
+    vk_config::vaults::detect_vaults(&s.engine.profile(), &path)
+}
+
+#[tauri::command]
+fn vaults_health(s: State<'_, AppState>) -> Vec<vk_config::VaultHealth> {
+    s.engine.profile().vaults_health()
+}
+
+#[derive(serde::Deserialize)]
+struct NewVault {
+    id: String,
+    path: String,
+    #[serde(default)]
+    folders: Vec<String>,
+}
+
+/// Ajoute des coffres existants (profil seul : aucun fichier touché).
+#[tauri::command]
+fn add_vaults(s: State<'_, AppState>, vaults: Vec<NewVault>) -> R<Profile> {
+    let mut p = s.engine.profile();
+    for v in vaults.into_iter().take(50) {
+        p.add_vault(vk_config::VaultCfg::new_existing(&v.id, &v.path, &v.folders)).map_err(e)?;
+    }
+    s.engine.set_profile(p).map_err(e)?;
+    restart_daemon(&s)?;
+    Ok(s.engine.profile())
+}
+
+#[tauri::command]
+fn rename_vault(s: State<'_, AppState>, old: String, new: String) -> R<Profile> {
+    s.engine.rename_vault(&old, &new).map_err(e)?;
+    restart_daemon(&s)?;
+    Ok(s.engine.profile())
+}
+
+/// Retire un coffre du profil (refusé tant qu'une source y mène ; aucun fichier touché).
+#[tauri::command]
+fn remove_vault(s: State<'_, AppState>, id: String) -> R<Profile> {
+    let mut p = s.engine.profile();
+    p.remove_vault(&id).map_err(e)?;
+    s.engine.set_profile(p).map_err(e)?;
+    restart_daemon(&s)?;
+    Ok(s.engine.profile())
+}
+
 /// Écriture seule : la clé va au trousseau ; aucune commande ne la relit.
 #[tauri::command]
 fn set_secret(s: State<'_, AppState>, provider: String, key: String) -> R<()> {
@@ -266,6 +337,22 @@ fn garden(s: State<'_, AppState>, vault: String) -> R<usize> {
 #[tauri::command]
 fn search_notes(s: State<'_, AppState>, query: String, vault: Option<String>, limit: Option<usize>) -> R<Vec<vk_queue::SearchHit>> {
     s.engine.search(&query, vault.as_deref(), limit.unwrap_or(10).clamp(1, 100)).map_err(e)
+}
+
+/// Ouvre une note trouvée par la recherche (coffre + chemin relatif). Le moteur
+/// vérifie que la note existe dans la jail du coffre ; schéma `obsidian://` seul.
+#[tauri::command]
+fn open_note(app: AppHandle, s: State<'_, AppState>, vault: String, path: String) -> R<()> {
+    let url = s.engine.obsidian_url_for_note(&vault, &path).map_err(e)?;
+    if !url.starts_with("obsidian://open?") {
+        return Err("URL Obsidian invalide".into());
+    }
+    app.opener().open_url(url, None::<&str>).map_err(e)
+}
+
+#[tauri::command]
+fn reindex_notes(s: State<'_, AppState>, vault: Option<String>) -> R<usize> {
+    s.engine.reindex(vault.as_deref()).map_err(e)
 }
 
 #[tauri::command]
@@ -347,19 +434,32 @@ fn bridge_events(app: AppHandle, engine: Arc<Engine>, tray: tray::TrayRefresh) {
     let rx = engine.subscribe();
     std::thread::spawn(move || {
         let mut last_notif = Instant::now() - Duration::from_secs(60);
+        // Échecs non annoncés (limite de 30 s) : cumulés, annoncés « (+N autres) » au prochain envoi.
+        let mut suppressed: usize = 0;
         for ev in rx {
+            let is_failure = matches!(&ev, Event::JobUpdated { job } if job.state == JobState::Failed && job.acked_at.is_none());
             let notif = match &ev {
                 Event::JobUpdated { job } if job.state == JobState::NeedsReview => Some(format!("À revoir : {}", job.source.name)),
                 Event::JobUpdated { job } if job.state == JobState::WaitingBudget => {
                     Some("Budget atteint : les jobs attendent".to_string())
                 }
-                Event::JobUpdated { job } if job.state == JobState::Failed => Some(format!("Échec : {}", job.source.name)),
+                Event::JobUpdated { job } if job.state == JobState::Failed && job.acked_at.is_none() => {
+                    Some(format!("Échec : {}", job.source.name))
+                }
                 _ => None,
             };
-            if let Some(body) = notif {
+            if let Some(mut body) = notif {
                 if last_notif.elapsed() > Duration::from_secs(30) {
                     last_notif = Instant::now();
+                    if is_failure && suppressed > 0 {
+                        body = format!("{body} (+{suppressed} autres)");
+                    }
+                    if is_failure {
+                        suppressed = 0;
+                    }
                     let _ = app.notification().builder().title("Vault Keeper").body(body).show();
+                } else if is_failure {
+                    suppressed += 1;
                 }
             }
             // Tray : rafraîchi par événement (fusionné côté fil dédié), jamais par sondage.
@@ -423,6 +523,10 @@ pub fn run() {
             reject,
             send_to_inbox,
             retry,
+            retry_failed,
+            ack_jobs,
+            list_open_failures,
+            mark_notifications_seen,
             cancel,
             purge,
             history,
@@ -442,6 +546,11 @@ pub fn run() {
             save_profile,
             profile_json,
             save_profile_json,
+            detect_vaults,
+            vaults_health,
+            add_vaults,
+            rename_vault,
+            remove_vault,
             set_secret,
             delete_secret,
             test_provider,
@@ -450,6 +559,8 @@ pub fn run() {
             lint,
             garden,
             search_notes,
+            open_note,
+            reindex_notes,
             route_test,
             questionnaire,
             finish_onboarding,

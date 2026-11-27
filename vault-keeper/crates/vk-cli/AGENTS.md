@@ -9,3 +9,5 @@
 **Tests** : `cargo test -p vk-cli` — scénario complet + test **zéro réseau** (proxy espion).
 
 `vk sync <watcher> [--run]` : scan one-shot d'un dossier suivi (met en file les fichiers éligibles ; `--run` les traite). Test : `tests/sync.rs`.
+
+`vk retry <job>` ou `vk retry --failed` (échecs + jobs ignorés faute d'OCR/transcription ; affiche « N jobs relancés », `--json` : `{"relances": N}`) ; l'un des deux est obligatoire.

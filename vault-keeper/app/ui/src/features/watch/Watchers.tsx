@@ -29,6 +29,7 @@ export function Watchers({ go }: ScreenProps) {
 
   return (
     <Panel
+      plain
       title="Surveillés"
       help="dossier-suivi"
       actions={

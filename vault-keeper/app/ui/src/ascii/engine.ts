@@ -58,16 +58,22 @@ export function params(s: SceneState) {
   }
 }
 
+export type Params = ReturnType<typeof params>;
+
 /** Valeur 0..1 d'une cellule au temps t (secondes). */
 export function cell(col: number, row: number, cols: number, rows: number, t: number, s: SceneState): number {
-  const p = params(s);
+  return cellP(col, row, cols, rows, t, s, params(s));
+}
+
+/** Variante sans allocation : `p = params(s)` calculé une fois par image (Worker). */
+export function cellP(col: number, row: number, cols: number, rows: number, t: number, s: SceneState, p: Params): number {
   const nx = col / cols, ny = row / rows;
   let x = col * 0.08, y = row * 0.16;
   if (p.flow > 0) x -= t * p.flow * 2.2; // flux horizontal ∝ tokens/s
   if (p.converge > 0) {
     // les glyphes « tombent » vers la zone de dépôt
     const dx = nx - s.focusX, dy = ny - s.focusY;
-    const d = Math.hypot(dx, dy);
+    const d = Math.sqrt(dx * dx + dy * dy);
     x += (dx / (d + 0.05)) * p.converge * t * 0.6;
     y += (dy / (d + 0.05)) * p.converge * t * 0.6;
   }
@@ -75,7 +81,8 @@ export function cell(col: number, row: number, cols: number, rows: number, t: nu
   // onde circulaire à chaque nouveau job
   const since = (t * 1000 - s.pulseAt) / 1000;
   if (since >= 0 && since < 2.5) {
-    const d = Math.hypot((nx - 0.5) * (cols / rows) * 0.5, ny - 0.5);
+    const ax = (nx - 0.5) * (cols / rows) * 0.5, ay = ny - 0.5;
+    const d = Math.sqrt(ax * ax + ay * ay);
     const ring = Math.exp(-Math.pow((d - since * 0.45) * 14, 2)) * (1 - since / 2.5);
     v += ring * 0.9;
   }
@@ -99,8 +106,14 @@ export function frame(cols: number, rows: number, t: number, s: SceneState): str
   return out;
 }
 
-/** Limiteur d'images : 30 fps max, 0 en pause ou mouvement réduit (une seule image figée). */
-export function frameInterval(mode: Mode, reducedMotion: boolean, onBattery: boolean): number {
-  if (mode === "pause" || reducedMotion) return Infinity;
-  return onBattery ? 1000 / 12 : 1000 / 30;
+/**
+ * Limiteur d'images. Le champ seul dérive lentement : 15 fps suffisent (moitié moins de travail).
+ * Effets actifs (souris, ondes, flux) : 30 fps. Batterie : 10. Pause ou mouvement réduit : aucune
+ * image (le Worker ne redessine que si un effet est vivant).
+ */
+export function frameInterval(mode: Mode, reducedMotion: boolean, onBattery: boolean, fxLive = false): number {
+  if (reducedMotion) return Infinity;
+  if (mode === "pause" && !fxLive) return Infinity;
+  if (onBattery) return 1000 / 10;
+  return fxLive ? 1000 / 30 : 1000 / 15;
 }

@@ -1,10 +1,10 @@
 /* Bulle d'aide « ? » (lot C3) : variables de tokens.css uniquement. */
 .help { position: relative; display: inline-flex; align-items: center; vertical-align: middle; margin-left: var(--space-2); text-transform: none; letter-spacing: normal; }
 .help-btn { width: 18px; height: 18px; padding: 0; display: inline-grid; place-items: center; border-radius: 50%; border: 1px solid var(--border-strong); background: var(--bg-sunken); color: var(--fg-muted); font: 600 11px/1 var(--font-mono); cursor: pointer; transition: border-color var(--motion-fast), color var(--motion-fast), background var(--motion-fast), transform var(--motion-fast) var(--ease-out); }
-.help-btn:hover, .help-btn[aria-expanded="true"] { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+.help-btn:hover, .help-btn[aria-expanded="true"] { border-color: var(--signal-line); color: var(--signal); background: var(--signal-soft); }
 .help-btn:active { transform: scale(0.92); }
-.help-pop { position: absolute; z-index: 60; top: calc(100% + 8px); left: 0; width: 280px; max-width: calc(100vw - 24px); display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-3); background: var(--bg-hi); font: 400 13px/1.45 var(--font-ui); letter-spacing: normal; text-transform: none; color: var(--fg-muted); text-align: left; white-space: normal; animation: rise var(--motion) var(--ease-out) both; }
+.help-pop { position: absolute; z-index: 60; top: calc(100% + 8px); left: 0; width: 280px; max-width: calc(100vw - 24px); display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-3); background: var(--bg-hi); border-color: var(--border-strong); box-shadow: var(--shadow-pop); font: 400 13px/1.45 var(--font-ui); letter-spacing: normal; text-transform: none; color: var(--fg-muted); text-align: left; white-space: normal; animation: rise var(--motion) var(--ease-out) both; }
 .help-pop::before, .help-pop::after { display: none; }
 .help-pop b { color: var(--fg); font-size: 13px; }
-.panel:has(.help-pop), .page-head:has(.help-pop) { z-index: 20; }
+.panel:has(.help-pop), .page-head:has(.help-pop), .vx-list:has(.help-pop) { z-index: 20; }
 @media (prefers-reduced-motion: reduce) { .help-pop { animation: none; } }

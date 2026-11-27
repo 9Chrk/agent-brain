@@ -92,24 +92,34 @@ export function Review({ go }: ScreenProps) {
             Confiance <b>{Math.round(plan.confidence * 100)} %</b> — {plan.rationale}
           </p>
         )}
-        {pv.map((p, i) => (
-          <div key={i} className="op">
-            <div className="op-head">
-              <code>{p.op}</code> <span>{p.path}</span>
-              {p.op === "create_note" && (
-                <input className="inline-edit" placeholder="Renommer la note…" value={editTitle ?? ""} onChange={(e) => setEditTitle(e.target.value || null)} aria-label="Nouveau titre" />
-              )}
+        {pv.map((p, i) => {
+          const opLabel: Record<string, string> = {
+            create_note: "Créer la note",
+            update_note: "Mettre à jour",
+            append_bullet: "Ajouter une entrée",
+            append_section: "Ajouter une section",
+            move_to_inbox: "Envoyer en Inbox",
+            archive_raw: "Archiver le brut",
+          };
+          return (
+            <div key={i} className="op">
+              <div className="op-head">
+                <span className="tag">{opLabel[p.op] ?? p.op}</span> <span>{p.path}</span>
+                {p.op === "create_note" && (
+                  <input className="inline-edit" placeholder="Renommer la note…" value={editTitle ?? ""} onChange={(e) => setEditTitle(e.target.value || null)} aria-label="Nouveau titre" />
+                )}
+              </div>
+              <div className="diff" role="table" aria-label="Différences">
+                {diffLines(p.before ?? "", p.after).map((l, k) => (
+                  <div key={k} className={`dl dl-${l.kind}`}>
+                    <span className="dl-sign">{l.kind === "add" ? "+" : l.kind === "del" ? "−" : " "}</span>
+                    {l.text}
+                  </div>
+                ))}
+              </div>
             </div>
-            <div className="diff" role="table" aria-label="Différences">
-              {diffLines(p.before ?? "", p.after).map((l, k) => (
-                <div key={k} className={`dl dl-${l.kind}`}>
-                  <span className="dl-sign">{l.kind === "add" ? "+" : l.kind === "del" ? "−" : " "}</span>
-                  {l.text}
-                </div>
-              ))}
-            </div>
-          </div>
-        ))}
+          );
+        })}
         {prompt && (
           <div className="prompt">
             <button className="btn btn-ghost" onClick={() => setShowPrompt((s) => !s)}>

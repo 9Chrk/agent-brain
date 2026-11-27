@@ -1,11 +1,12 @@
 import { useMemo, useState } from "react";
 import { PAGES, SECTIONS, type ScreenId } from "../nav";
-import { TOUR_UI } from "../features/tour/steps";
 import { useVk } from "../store";
+import { TOUR_UI } from "../features/tour/steps";
+import { Icon, type IconName } from "./Icon";
 
 interface Item {
   label: string;
-  glyph: string;
+  icon: IconName;
   group: string;
   where?: string;
   run: () => unknown;
@@ -19,12 +20,12 @@ export function Palette({ onClose, go }: { onClose: () => void; go: (s: ScreenId
   const items = useMemo(() => {
     const sectionOf = (id: string) => SECTIONS.find((s) => s.pages.some((p) => p.id === id))?.label ?? "";
     const base: Item[] = [
-      ...PAGES.map((p) => ({ label: p.label, glyph: p.glyph, group: "Aller à", where: [sectionOf(p.id), p.key ? `⌘${p.key}` : ""].filter(Boolean).join(" · "), run: () => go(p.id) })),
-      { label: globalPaused ? "Reprendre tout" : "Mettre tout en pause", glyph: "❚❚", group: "Actions", where: "⌘⇧P", run: () => b?.setPause({ scope: "global" }, !globalPaused) },
-      { label: "Annuler les écritures de la dernière heure", glyph: "↺", group: "Actions", where: "Historique", run: async () => toast(`${(await b!.undoHours(1))[0]} écriture(s) annulée(s)`, "ok") },
-      { label: TOUR_UI.restart, glyph: "✦", group: "Actions", run: startTour },
-      { label: "Rafraîchir", glyph: "⟳", group: "Actions", run: refresh },
-      ...(status?.vaults ?? []).map(([id]) => ({ label: `Jardiner le coffre ${id}`, glyph: "▣", group: "Coffres", run: async () => toast(`${await b!.garden(id)} fichier(s) mis à jour`, "ok") })),
+      ...PAGES.map((p) => ({ label: p.label, icon: p.icon, group: "Aller à", where: [sectionOf(p.id), p.key ? `⌘${p.key}` : ""].filter(Boolean).join(" · "), run: () => go(p.id) })),
+      { label: globalPaused ? "Reprendre tout" : "Mettre tout en pause", icon: globalPaused ? "play" : "pause", group: "Actions", where: "⌘⇧P", run: () => b?.setPause({ scope: "global" }, !globalPaused) },
+      { label: "Annuler les écritures de la dernière heure", icon: "history", group: "Actions", where: "Historique", run: async () => toast(`${(await b!.undoHours(1))[0]} écriture(s) annulée(s)`, "ok") },
+      { label: TOUR_UI.restart, icon: "onboarding", group: "Actions", run: startTour },
+      { label: "Rafraîchir", icon: "refresh", group: "Actions", run: refresh },
+      ...(status?.vaults ?? []).map(([id]) => ({ label: `Jardiner le coffre ${id}`, icon: "vaults" as IconName, group: "Coffres", run: async () => toast(`${await b!.garden(id)} fichier(s) mis à jour`, "ok") })),
     ];
     const n = q.trim().toLowerCase();
     return n ? base.filter((i) => `${i.label} ${i.where ?? ""}`.toLowerCase().includes(n)) : base;
@@ -40,9 +41,7 @@ export function Palette({ onClose, go }: { onClose: () => void; go: (s: ScreenId
     <div className="palette-backdrop" onClick={onClose}>
       <div className="palette" role="dialog" aria-label="Palette de commandes" onClick={(e) => e.stopPropagation()}>
         <div className="palette-input">
-          <span className="glyph" aria-hidden="true">
-            ›
-          </span>
+          <Icon name="search" size={17} className="glyph" />
           <input
             autoFocus
             placeholder="Aller à un écran, lancer une action…"
@@ -75,9 +74,7 @@ export function Palette({ onClose, go }: { onClose: () => void; go: (s: ScreenId
                 </li>
               ),
               <li key={it.label} id={`pal-${i}`} role="option" aria-selected={i === sel} className={`item ${i === sel ? "sel" : ""}`} onMouseEnter={() => setSel(i)} onClick={() => run(i)}>
-                <span className="glyph" aria-hidden="true">
-                  {it.glyph}
-                </span>
+                <Icon name={it.icon} size={16} className="glyph" />
                 {it.label}
                 {it.where && <span className="where">{it.where}</span>}
               </li>,

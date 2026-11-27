@@ -239,7 +239,7 @@ impl Engine {
         }
         let ctx: CaptureJobCtx =
             self.queue.get_json(&id, "capture_ctx")?.ok_or_else(|| VkError::Other("contexte de capture manquant".into()))?;
-        let profile = self.profile();
+        let profile = self.profile_for(job);
         let vault_id = job.vault.clone().unwrap_or_default();
         let vcfg = profile.vault(&vault_id).ok_or_else(|| VkError::Config("coffre inconnu".into()))?;
         if vcfg.policy == ReviewPolicy::NeverLlm || profile.llm.policy == vk_config::LlmPolicy::Off {

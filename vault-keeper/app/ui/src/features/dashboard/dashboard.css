@@ -1,0 +1,141 @@
+/* Accueil — la scène du cortex remplit tout le bloc de contenu (maquette « Obsidian Cortex »).
+   Le cerveau n'a pas de boîte : il est posé sur le fond de l'app (et le fond ASCII vit derrière lui).
+   Les panneaux reprennent les jetons de l'app (Synara : surfaces opaques, filets fins, rayon 13 px).
+   La scène est un écran sombre, même en thème clair : les jetons sombres sont redéfinis ici. */
+.content:has(.hm) { padding: 0; overflow: hidden; }
+.page:has(> .hm) { max-width: none; height: 100%; margin: 0; }
+
+.hm {
+  color-scheme: dark;
+  --fg: #f5f5f5;
+  --fg-muted: #8f8f8f;
+  --fg-faint: #5c5c5c;
+  --border: #ffffff0d;
+  --border-strong: #ffffff17;
+  --hover: #ffffff0a;
+  --active: #ffffff10;
+  --bg-raised: #141414;
+  --bg-hi: #1a1a1a;
+  --primary: #f5f5f5;
+  --primary-fg: #111111;
+  --accent: #f5f5f5;
+  --accent-2: #d4d4d4;
+  --accent-soft: #ffffff0f;
+  --accent-line: #ffffff24;
+  --ok: #34d399;
+  --warn: #fbbf24;
+  --danger: #f87171;
+  --hm-pad: 28px;
+  position: relative;
+  height: 100%;
+  min-height: 560px;
+  overflow: hidden;
+  border-radius: inherit;
+  color: var(--fg);
+}
+.hm .cx { position: absolute; inset: 0; height: auto; border-radius: 0; background: transparent; }
+.cx-wait { position: absolute; inset: 0; }
+
+/* ---------- titre (en haut à gauche, sans boîte) */
+.hm-intro { position: absolute; top: var(--hm-pad); left: var(--hm-pad); z-index: 8; display: flex; flex-direction: column; gap: 4px; pointer-events: none; }
+.hm-eyebrow { font: 500 11px var(--font-mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--fg-faint); }
+.hm-intro h1 { margin: 0; font-size: 22px; font-weight: 600; letter-spacing: -0.02em; }
+.hm-intro p { margin: 0; font: 11.5px var(--font-mono); color: var(--fg-muted); }
+
+/* ---------- compteurs (colonne à gauche) */
+.hm-stats { position: absolute; top: calc(var(--hm-pad) + 92px); left: calc(var(--hm-pad) - 12px); z-index: 8; display: flex; flex-direction: column; gap: 2px; width: 220px; }
+.hm-stat { position: relative; display: grid; grid-template-columns: 1fr auto; grid-template-rows: auto auto; column-gap: 12px; align-items: baseline; padding: 9px 12px; border: 0; border-radius: 10px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; transition: background var(--motion-fast); }
+.hm-stat:hover, .hm-stat:focus-visible { background: var(--hover); }
+.hm-l { grid-column: 1; font-size: 13px; color: var(--fg-muted); }
+.hm-v { grid-column: 2; grid-row: 1 / span 2; align-self: center; font-size: 22px; font-weight: 600; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.hm-d { grid-column: 1; font: 11px var(--font-mono); color: var(--fg-faint); }
+.hm-d.down { color: var(--danger); }
+.hm-stat.hot .hm-l { color: var(--fg); }
+.hm-stat.hot::before { content: ""; position: absolute; left: 0; top: 50%; width: 3px; height: 18px; margin-top: -9px; border-radius: 2px; background: var(--signal); }
+
+/* ---------- action principale + état (en bas à gauche) */
+.hm-cta { position: absolute; left: var(--hm-pad); bottom: var(--hm-pad); z-index: 8; display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
+.hm-state { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--fg-muted); }
+.hm-state i { width: 6px; height: 6px; border-radius: 50%; background: var(--fg-faint); }
+.hm-state.live i { background: var(--signal); animation: pulse 1.6s infinite; }
+.hm-state.paused i { background: var(--warn); }
+.hm-pauses { display: flex; flex-wrap: wrap; gap: 6px; max-width: 260px; }
+.hm-pause-pill { padding: 3px 8px; border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent); border-radius: var(--radius-sm); background: color-mix(in srgb, var(--warn) 10%, var(--bg-raised)); color: var(--fg); font: 11px var(--font-mono); cursor: pointer; }
+.hm-pause-pill:hover { background: color-mix(in srgb, var(--warn) 18%, var(--bg-raised)); }
+
+/* ---------- activité : une colonne d'instrument, prolongement du cortex (pas une carte posée dessus).
+   Filet vertical comme le réticule, nœuds comme ceux du graphe, progression en pointillés comme le nuage.
+   Elle s'efface devant l'inspecteur d'une note. */
+.hm-feed { position: absolute; top: 0; right: 0; bottom: 0; z-index: 8; width: 316px; overflow-y: auto; overflow-x: hidden; padding: 28px 24px 24px 22px; border-left: 1px solid var(--border); background: linear-gradient(90deg, #0e0e0e00 0%, #0e0e0ecc 28%, #0e0e0ee6 100%); scrollbar-width: none; transition: opacity var(--motion) var(--ease-out), transform var(--motion) var(--ease-out); }
+.hm.inspecting .hm-feed { opacity: 0; transform: translateX(12px); pointer-events: none; }
+.hm-feed-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 10px; }
+.hm-feed-head + .hm-log { margin-top: 0; }
+.hm-trail + .hm-feed-head, .hm-empty + .hm-feed-head { margin-top: 22px; padding-top: 16px; border-top: 1px dashed var(--border-strong); }
+.hm-feed h3 { margin: 0; font: 500 11px var(--font-mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--fg-faint); }
+.hm-live { display: inline-flex; align-items: center; gap: 6px; font: 10.5px var(--font-mono); color: var(--fg-faint); }
+.hm-live i { width: 5px; height: 5px; border-radius: 50%; background: var(--fg-faint); }
+.hm-live.on { color: var(--signal); }
+.hm-live.on i { background: var(--signal); box-shadow: var(--signal-glow); animation: pulse 1.6s infinite; }
+.hm-empty { margin: 0; font-size: 13px; color: var(--fg-muted); }
+.hm-link { border: 0; background: none; padding: 0; font: inherit; color: var(--fg); text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 3px; cursor: pointer; }
+.hm-link:hover { text-decoration-color: var(--fg); }
+
+/* le fil : une arête verticale qui relie les nœuds */
+.hm-trail { position: relative; list-style: none; margin: 0; padding: 0; overflow: hidden; }
+.hm-trail::before { content: ""; position: absolute; left: 4.5px; top: 14px; bottom: 14px; width: 1px; background: linear-gradient(var(--border-strong), var(--border) 80%, transparent); }
+.hm-node { min-width: 0; overflow: hidden; }
+.hm-node-btn { position: relative; display: grid; grid-template-columns: 10px minmax(0, 1fr); gap: 12px; width: 100%; margin: 0; padding: 8px 6px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; transition: background var(--motion-fast); }
+.hm-node-btn:hover, .hm-node-btn:focus-visible { background: var(--hover); }
+.hm-dot { position: relative; top: 4px; width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid var(--fg-faint); background: #0e0e0e; transition: transform var(--motion) var(--ease-spring); }
+.hm-node-btn:hover .hm-dot { transform: scale(1.3); }
+.hm-node-main { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.hm-node-line { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.hm-node-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 12.5px var(--font-mono); color: #e5e5e5; }
+.hm-node-meta { font: 10.5px var(--font-mono); color: var(--fg-faint); }
+.hm-node-meta b { font-weight: 500; color: var(--fg-muted); }
+.hm-go { display: inline-flex; align-items: center; gap: 2px; flex: none; font: 500 10.5px var(--font-mono); letter-spacing: 0.04em; color: var(--signal); }
+
+/* progression pointilliste (comme le nuage du cortex) */
+.hm-dots { display: flex; gap: 3px; margin-top: 3px; }
+.hm-dots i { width: 3px; height: 3px; border-radius: 50%; background: #ffffff17; }
+.hm-dots i.on { background: #ffffff59; }
+.hm-dots i.cur { background: var(--signal); box-shadow: var(--signal-glow); animation: pulse 1.2s infinite; }
+
+/* tons des nœuds : vivant (violet qui pulse), à toi (violet fixe), budget (ambre), erreur (rouge), fini (plein neutre) */
+.t-live .hm-dot { border-color: var(--signal); background: var(--signal); box-shadow: 0 0 0 3px var(--signal-soft), var(--signal-glow); }
+.t-live .hm-dot::after { content: ""; position: absolute; inset: -5px; border-radius: 50%; border: 1px solid var(--signal-line); animation: hm-ring 2.2s var(--ease-out) infinite; }
+.t-live .hm-dots i.on { background: color-mix(in srgb, var(--signal) 55%, transparent); }
+.t-await .hm-dot { border-color: var(--signal); background: #0e0e0e; box-shadow: 0 0 0 3px var(--signal-soft); }
+.t-await .hm-node-meta b { color: var(--signal); }
+.t-await .hm-dots i.on { background: color-mix(in srgb, var(--signal) 40%, transparent); }
+.t-warn .hm-dot { border-color: var(--warn); }
+.t-warn .hm-node-meta b { color: var(--warn); }
+.t-fail .hm-dot { border-color: var(--danger); background: color-mix(in srgb, var(--danger) 25%, #0e0e0e); }
+.t-fail .hm-node-meta b { color: var(--danger); }
+.t-fail .hm-dots i.on { background: color-mix(in srgb, var(--danger) 45%, transparent); }
+.t-done .hm-dot { border-color: var(--fg-muted); background: var(--fg-muted); }
+.t-done .hm-node-meta b { color: var(--ok); }
+.t-idle .hm-node-name { color: var(--fg-muted); }
+@keyframes hm-ring { 0% { transform: scale(0.6); opacity: 0.9; } 100% { transform: scale(1.6); opacity: 0; } }
+
+.hm-err { color: var(--danger); font-size: 11.5px; overflow-wrap: anywhere; }
+.hm-note { color: var(--fg-muted); font-size: 11.5px; }
+
+/* journal : relevé d'instrument, les lignes anciennes s'estompent */
+.hm-log { list-style: none; margin: 0; padding: 0; }
+.hm-log li { display: grid; grid-template-columns: 40px 1fr; gap: 8px; padding: 3px 0; font-size: 12px; color: var(--fg-muted); }
+.hm-log li time { padding-top: 1px; font: 10.5px var(--font-mono); color: var(--fg-faint); }
+.hm-log li.hm-note { display: block; }
+.lv-error { color: var(--danger); } .lv-warn { color: var(--warn); } .lv-ok { color: var(--ok); }
+
+@media (prefers-reduced-motion: reduce) {
+  .t-live .hm-dot::after, .hm-dots i.cur, .hm-live.on i { animation: none; }
+}
+@media (max-width: 1180px) {
+  .hm-feed { width: 276px; }
+  .hm-stats { width: 200px; }
+}
+@media (max-width: 900px) {
+  .hm-feed { display: none; }
+}
+.t-live .hm-node-meta b { color: var(--signal); }

@@ -48,10 +48,11 @@ export function hash2(a: number, b: number, c = 0): number {
   return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
 }
 
-const gauss = (x: number) => Math.exp(-x * x);
+/** exp(-x²), nulle au-delà de 3 σ (évite un `exp` inutile pour la majorité des cases). */
+const gauss = (x: number) => (x > 3 || x < -3 ? 0 : Math.exp(-x * x));
 
 export interface FxCell {
-  /** Luminosité ajoutée (0..~1.5). */
+  /** Luminosité ajoutée (0..~1). */
   v: number;
   /** Énergie : pilote la couleur chaude (0..1). */
   e: number;
@@ -59,30 +60,34 @@ export interface FxCell {
   alien: boolean;
 }
 
+/** Gain global des effets : le fond reste un décor (lot B2 : effets gardés mais plus fins). */
+export const FX_GAIN = 0.7;
+
 /**
  * Effet en un point (centre de case) au temps t.
  * `col`/`row` servent seulement aux tirages pseudo-aléatoires stables.
+ * `out` : objet réutilisé par le Worker (aucune allocation par case).
+ * Chaque effet rejette d'abord la case par un test de boîte / distance au carré, avant tout
+ * `sqrt` ou `exp` : la plupart des cases sortent en quelques comparaisons.
  */
-export function fxAt(px: number, py: number, col: number, row: number, t: number, fx: Fx): FxCell {
+export function fxAt(px: number, py: number, col: number, row: number, t: number, fx: Fx, out: FxCell = { v: 0, e: 0, alien: false }): FxCell {
   let v = 0;
   let e = 0;
   let churn = 0;
 
-  // 1. sillage : chaque point s'élargit en vieillissant → un V derrière le curseur,
-  //    avec des bords plus vifs que le cœur (vagues d'étrave).
+  // 1. sillage : chaque point s'élargit en vieillissant → un V fin derrière le curseur,
+  //    bords plus vifs que le cœur (vagues d'étrave).
   for (let i = 0; i < fx.trail.length; i++) {
     const p = fx.trail[i];
     const a = t - p.t;
     if (a < 0 || a > TRAIL_LIFE) continue;
-    const r = 14 + a * 95;
+    const r = 10 + a * 70;
     const dx = px - p.x, dy = (py - p.y) * 1.25;
-    if (Math.abs(dx) > r * 2.2 || Math.abs(dy) > r * 2.2) continue;
-    const d = Math.hypot(dx, dy);
+    const lim = r * 1.8;
+    if (dx > lim || dx < -lim || dy > lim || dy < -lim) continue;
+    const d = Math.sqrt(dx * dx + dy * dy);
     const life = 1 - a / TRAIL_LIFE;
-    const s = life * life;
-    const core = gauss(d / (r * 0.55)) * 0.35;
-    const edge = gauss((d - r * 0.75) / (r * 0.28)) * 0.75;
-    const c = (core + edge) * s;
+    const c = (gauss(d / (r * 0.5)) * 0.22 + gauss((d - r * 0.75) / (r * 0.22)) * 0.6) * life * life;
     v += c;
     e += c * 1.1;
     churn += c;
@@ -100,27 +105,38 @@ export function fxAt(px: number, py: number, col: number, row: number, t: number
     switch (rp.kind) {
       case "click": {
         const R = a * 520;
-        const d = Math.hypot(dx, dy * 1.2);
-        c = (gauss((d - R) / 20) + 0.45 * gauss((d - R * 0.62) / 14)) * Math.pow(k, 1.5);
+        const d2 = dx * dx + dy * dy * 1.44;
+        const hi = R + 50, lo = R * 0.62 - 36;
+        if (d2 > hi * hi || (lo > 0 && d2 < lo * lo)) continue;
+        const d = Math.sqrt(d2);
+        c = (gauss((d - R) / 16) + 0.4 * gauss((d - R * 0.62) / 12)) * Math.pow(k, 1.5);
         break;
       }
       case "drop": {
         // anneau qui se referme sur le point de dépôt (les glyphes « tombent » dedans)
         const R = k * 640;
-        const d = Math.hypot(dx, dy * 1.2);
-        c = gauss((d - R) / 26) * (0.4 + 0.6 * (1 - k)) + gauss(d / 40) * (1 - k) * 0.8;
+        const d2 = dx * dx + dy * dy * 1.44;
+        const hi = R + 70, lo = R - 70;
+        if (d2 > hi * hi && d2 > 120 * 120) continue;
+        if (lo > 120 && d2 < lo * lo) continue;
+        const d = Math.sqrt(d2);
+        c = gauss((d - R) / 22) * (0.4 + 0.6 * (1 - k)) + gauss(d / 40) * (1 - k) * 0.7;
         break;
       }
       case "bloom": {
         // losange qui s'ouvre (métrique L1 étirée) : la signature « diamant »
         const R = a * 430;
         const d = Math.abs(dx) * 0.8 + Math.abs(dy) * 1.5;
-        c = (gauss((d - R) / 18) + 0.5 * gauss((d - R * 0.7) / 12) + 0.25 * gauss((d - R * 0.45) / 10)) * k;
+        if (d > R + 50 || d < R * 0.45 - 30) continue;
+        c = (gauss((d - R) / 15) + 0.45 * gauss((d - R * 0.7) / 10) + 0.2 * gauss((d - R * 0.45) / 9)) * k;
         break;
       }
       case "error": {
-        const d = Math.hypot(dx, dy);
-        c = gauss((d - a * 900) / 60) * k * 0.8;
+        const R = a * 900;
+        const d2 = dx * dx + dy * dy;
+        const hi = R + 170, lo = R - 170;
+        if (d2 > hi * hi || (lo > 0 && d2 < lo * lo)) continue;
+        c = gauss((Math.sqrt(d2) - R) / 55) * k * 0.7;
         churn += c * 2;
         break;
       }
@@ -130,27 +146,29 @@ export function fxAt(px: number, py: number, col: number, row: number, t: number
     churn += c * 0.6;
   }
 
-  // 3. aura du bouton survolé : les glyphes se rangent autour de son contour
+  // 3. aura du bouton survolé : un liseré fin de glyphes autour du contour
   if (fx.focus) {
     const f = fx.focus;
     const ox = Math.max(f.x0 - px, 0, px - f.x1);
     const oy = Math.max(f.y0 - py, 0, py - f.y1);
-    const out = Math.hypot(ox, oy);
-    if (out < 60) {
-      const grow = Math.min(1, (t - f.t) / 0.28);
-      const inside = out === 0;
-      const c = inside ? 0.06 : gauss(out / 16) * 0.95 * grow + gauss(out / 42) * 0.25 * grow;
-      v += c;
-      e += c;
-      churn += inside ? 0 : c;
+    if (ox < 40 && oy < 40) {
+      const o = Math.sqrt(ox * ox + oy * oy);
+      if (o < 40) {
+        const grow = Math.min(1, (t - f.t) / 0.28);
+        const inside = o === 0;
+        const c = inside ? 0.04 : (gauss(o / 10) * 0.6 + gauss(o / 26) * 0.15) * grow;
+        v += c;
+        e += c;
+        churn += inside ? 0 : c;
+      }
     }
   }
 
-  // 4. balayage de navigation : une bande lumineuse traverse l'écran
+  // 4. balayage de navigation : une bande fine traverse l'écran
   const sa = t - fx.sweepAt;
   if (sa >= 0 && sa < 0.75 && fx.w > 0) {
     const X = (sa / 0.75) * (fx.w + 240) - 120;
-    const c = gauss((px - X) / 46) * 0.9 * (1 - sa / 0.9);
+    const c = gauss((px - X) / 32) * 0.6 * (1 - sa / 0.9);
     v += c;
     e += c;
     churn += c;
@@ -159,13 +177,13 @@ export function fxAt(px: number, py: number, col: number, row: number, t: number
   // 5. flux de données LLM : quelques lignes portent une comète qui défile
   if (fx.stream > 0) {
     const lane = hash2(row, 17);
-    if (lane < Math.min(0.08 + fx.stream * 0.05, 0.28)) {
+    if (lane < Math.min(0.06 + fx.stream * 0.04, 0.22)) {
       const speed = 160 + lane * 900 + fx.stream * 90;
       const span = fx.w + 300;
       const head = ((t * speed + hash2(row, 3) * span) % span) - 150;
       const behind = head - px;
-      if (behind >= 0 && behind < 220) {
-        const c = Math.pow(1 - behind / 220, 2) * 0.9;
+      if (behind >= 0 && behind < 180) {
+        const c = (1 - behind / 180) * (1 - behind / 180) * 0.7;
         v += c;
         e += c * (behind < 18 ? 1.2 : 0.5);
         churn += behind < 30 ? c : 0;
@@ -175,17 +193,19 @@ export function fxAt(px: number, py: number, col: number, row: number, t: number
 
   // 6. scintillement alien rare : un tronçon de ligne se change en glyphes étrangers
   const tick = Math.floor(t * 6);
-  if (hash2(row, tick, 91) > 0.9993) {
+  if (hash2(row, tick, 91) > 0.9995) {
     const start = hash2(row, tick, 5) * 200;
-    if (col > start && col < start + 6 + hash2(row, tick, 7) * 30) {
-      v += 0.5;
-      e += 0.6;
+    if (col > start && col < start + 6 + hash2(row, tick, 7) * 24) {
+      v += 0.4;
+      e += 0.5;
       churn += 1;
     }
   }
 
-  const alien = churn > 0.32 && hash2(col, row, Math.floor(t * 9)) < Math.min(0.85, churn);
-  return { v, e: Math.min(1, e), alien };
+  out.v = v * FX_GAIN;
+  out.e = Math.min(1, e * FX_GAIN);
+  out.alien = churn > 0.32 && hash2(col, row, Math.floor(t * 9)) < Math.min(0.7, churn);
+  return out;
 }
 
 export function alienGlyph(col: number, row: number, t: number): string {
@@ -196,7 +216,7 @@ export function alienGlyph(col: number, row: number, t: number): string {
 export function pushTrail(trail: TrailPoint[], x: number, y: number, t: number, max = 48): TrailPoint[] {
   const last = trail[trail.length - 1];
   const out = trail.filter((p) => t - p.t <= TRAIL_LIFE);
-  if (!last || Math.hypot(x - last.x, y - last.y) >= 6) out.push({ x, y, t });
+  if (!last || (x - last.x) * (x - last.x) + (y - last.y) * (y - last.y) >= 36) out.push({ x, y, t });
   return out.length > max ? out.slice(out.length - max) : out;
 }
 

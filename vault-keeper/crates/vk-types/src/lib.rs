@@ -200,6 +200,9 @@ pub struct Job {
     pub last_error: Option<String>,
     pub created_at: String,
     pub updated_at: String,
+    /// Acquittement de la notification d'échec ; NULL dès que le job quitte `failed`.
+    #[serde(default)]
+    pub acked_at: Option<String>,
 }
 
 // ------------------------------------------------------------------ politiques

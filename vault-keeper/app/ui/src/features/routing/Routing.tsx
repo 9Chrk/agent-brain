@@ -61,7 +61,36 @@ export function Routing({ go }: ScreenProps) {
   const d = sim && describeDecision(sim.dest);
   return (
     <div className="stack stagger">
-      <Panel title="Simulateur" actions={<span className="hint">aucun appel LLM, aucun réseau</span>}>
+      <Panel
+        title={tab === "dest" ? "Destinations" : "Modèles"}
+        help="routage"
+        actions={
+          <>
+            <div className="segmented" role="group" aria-label="Table à éditer">
+              <button aria-pressed={tab === "dest"} onClick={() => setTab("dest")}>
+                Où ranger
+              </button>
+              <button aria-pressed={tab === "models"} onClick={() => setTab("models")}>
+                Quel modèle
+              </button>
+            </div>
+            <button className="btn btn-sm btn-primary" onClick={save} disabled={!dirty}>
+              {dirty ? "Enregistrer" : "Enregistré"}
+            </button>
+          </>
+        }
+      >
+        <div key={tab} className="tab-body">
+          {tab === "dest" ? <Destinations p={p} setP={edit} go={go} /> : <ModelRoutes p={p} setP={edit} go={go} />}
+        </div>
+      </Panel>
+      <Presets
+        dirty={dirty}
+        onApplied={() => {
+          void b?.profileJson().then(setP);
+        }}
+      />
+      <Panel title="Tester un fichier" id="simulateur" actions={<span className="hint">sans appel au modèle, sans réseau</span>}>
         <form className="sim-form" onSubmit={simulate}>
           <input value={name} onChange={(e) => setName(e.target.value)} placeholder="cours-algebre-ch3.pdf" aria-label="Nom de fichier" required />
           <textarea value={content} onChange={(e) => setContent(e.target.value)} placeholder="Début du contenu (optionnel, améliore le classement)" aria-label="Contenu" rows={2} />
@@ -110,37 +139,6 @@ export function Routing({ go }: ScreenProps) {
         )}
         {sim?.llm.notes.length ? <p className="hint">{sim.llm.notes.join(" · ")}</p> : null}
       </Panel>
-
-      <Panel
-        title={tab === "dest" ? "Destinations" : "Modèles"}
-        help="routage"
-        actions={
-          <>
-            <div className="segmented" role="group" aria-label="Table à éditer">
-              <button aria-pressed={tab === "dest"} onClick={() => setTab("dest")}>
-                Où ranger
-              </button>
-              <button aria-pressed={tab === "models"} onClick={() => setTab("models")}>
-                Quel modèle
-              </button>
-            </div>
-            <button className="btn btn-sm btn-primary" onClick={save} disabled={!dirty}>
-              {dirty ? "Enregistrer" : "Enregistré"}
-            </button>
-          </>
-        }
-      >
-        <div key={tab} className="tab-body">
-          {tab === "dest" ? <Destinations p={p} setP={edit} go={go} /> : <ModelRoutes p={p} setP={edit} go={go} />}
-        </div>
-      </Panel>
-
-      <Presets
-        dirty={dirty}
-        onApplied={() => {
-          void b?.profileJson().then(setP);
-        }}
-      />
     </div>
   );
 }

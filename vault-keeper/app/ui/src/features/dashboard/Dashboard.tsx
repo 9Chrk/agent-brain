@@ -1,178 +1,222 @@
-import { useEffect, useRef, useState } from "react";
-import { fmtTokens, isTauri } from "../../ipc/api";
+import { lazy, Suspense, useCallback, useMemo, useRef, useState } from "react";
+import { STATE_LABEL, fmtTokens, isTauri } from "../../ipc/api";
+import { MOCK_CORTEX } from "../../ipc/mock-cortex";
 import { useVk } from "../../store";
-import { Empty, StageBar, StateTag } from "../../components/ui";
-import { Help } from "../../components/Help";
+import { useNotifications } from "../notifications/NotificationsProvider";
+import { headline, summarize } from "../notifications/group";
+import { Icon } from "../../components/Icon";
+import { Count } from "../../components/Count";
 import type { ScreenProps } from "../../nav";
-import { Logo } from "../../brand/Logo";
-import { fxRipple } from "../../ascii/bus";
+import { cortexFromVaults } from "./cortex/graph";
+import type { CortexHandle } from "./cortex/Cortex";
+import { DOTS, activityOrder, isInProgress, litDots, toneOf } from "./activity";
+import "./dashboard.css";
+
+// three.js (~600 Ko) n'est chargé qu'à l'ouverture de l'Accueil, pas au démarrage de l'app.
+const Cortex = lazy(() => import("./cortex/Cortex").then((m) => ({ default: m.Cortex })));
 
 const hhmm = (at: number) => new Date(at).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
 
-/** Accueil : instruments du jour, grande zone de dépôt, fil d'activité et journal. */
+/**
+ * Accueil = la scène du cortex, plein cadre (comme la maquette « Obsidian Cortex »).
+ * Par-dessus, sans boîte autour du cerveau : titre et compteurs à gauche, activité à droite
+ * (elle s'efface quand l'inspecteur d'une note s'ouvre), action principale en bas à gauche.
+ */
 export function Dashboard({ go }: ScreenProps) {
-  const { b, jobs, feed, setHover, toast, globalPaused, status } = useVk();
-  const [over, setOver] = useState(false);
-  const zone = useRef<HTMLDivElement>(null);
-
-  /** Le fond « avale » le dépôt : anneau qui se referme sur le point de chute. */
-  const dropFx = (x?: number, y?: number) => {
-    const r = zone.current?.getBoundingClientRect();
-    fxRipple("drop", x ?? (r ? r.left + r.width / 2 : undefined), y ?? (r ? r.top + r.height / 2 : undefined));
-  };
-
-  // Glisser-déposer natif (Tauri fournit les chemins réels des fichiers).
-  useEffect(() => {
-    if (!isTauri() || !b) return;
-    let un: (() => void) | undefined;
-    import("@tauri-apps/api/webview").then(({ getCurrentWebview }) =>
-      getCurrentWebview()
-        .onDragDropEvent((e) => {
-          const p = e.payload;
-          if (p.type === "enter" || p.type === "over") {
-            setOver(true);
-            setHover(true);
-          } else if (p.type === "drop") {
-            setOver(false);
-            setHover(false);
-            dropFx(p.position.x / devicePixelRatio, p.position.y / devicePixelRatio);
-            b.submitPaths(p.paths).then((js) => toast(`${js.length} fichier(s) ajouté(s) à la file`, "ok"));
-          } else {
-            setOver(false);
-            setHover(false);
-          }
-        })
-        .then((u) => (un = u)),
-    );
-    return () => un?.();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [b, setHover, toast]);
+  const { b, jobs, feed, globalPaused, status, toast, refresh } = useVk();
+  const { failures, failureGroups, openCenter } = useNotifications();
+  const [inspecting, setInspecting] = useState(false);
+  const [notes, setNotes] = useState<number | null>(null);
+  const onInspector = useCallback((open: boolean) => setInspecting(open), []);
+  const onSize = useCallback((n: number) => setNotes(n), []);
+  const cx = useRef<CortexHandle | null>(null);
 
   const today = new Date().toDateString();
-  const running = jobs.filter((j) => j.state === "running" || j.state === "queued").length;
-  const review = jobs.filter((j) => j.state === "needs_review").length;
+  const activeRunning = status ? (status.counts.running ?? 0) : jobs.filter((j) => j.state === "running").length;
+  const activeQueued = status ? (status.counts.queued ?? 0) : jobs.filter((j) => j.state === "queued").length;
+  const running = activeRunning + activeQueued;
+  const review = status ? (status.counts.needs_review ?? 0) : jobs.filter((j) => j.state === "needs_review").length;
   const applied = jobs.filter((j) => j.state === "applied" && new Date(j.updated_at).toDateString() === today).length;
-  const failed = jobs.filter((j) => j.state === "failed").length;
-  const tokens = status?.providers.reduce((a, p) => a + p.tokens_today, 0) ?? 0;
-  // activité des 12 dernières heures (jobs créés / heure) en matrice de points
-  const hours = Array.from({ length: 24 }, (_, i) => {
-    const h0 = Date.now() - (24 - i) * 30 * 60_000;
-    return jobs.filter((j) => {
-      const t = new Date(j.created_at).getTime();
-      return t >= h0 && t < h0 + 30 * 60_000;
-    }).length;
-  });
-  const peak = Math.max(...hours, 1);
-  const recent = jobs.slice(0, 12);
+  const failed = failures; // compteur serveur (`failed_open`) affiné par le centre de notifications
+  const recent = activityOrder(jobs.filter((j) => isInProgress(j.state)).slice(0, 8));
+  const scopedPauses = (status?.paused ?? []).filter((p) => p.scope !== "global");
+
+  // Données réelles dans l'app (un domaine par coffre, une note par fichier ingéré) ;
+  // jeu d'exemple avec le backend simulé. Le graphe n'est reconstruit que si sa forme change.
+  const vaults = status?.vaults;
+  const shape = isTauri() ? JSON.stringify([vaults, jobs.map((j) => [j.id, j.vault, j.pipeline])]) : "demo";
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const cortex = useMemo(() => (isTauri() ? cortexFromVaults(vaults ?? [], jobs) : MOCK_CORTEX), [shape]);
+  const vaultCount = cortex.domains.length;
+
+  const state = globalPaused
+    ? "En pause — l'IA attend, la conversion continue."
+    : scopedPauses.length
+      ? `${scopedPauses.length} pause(s) ciblée(s) active(s)`
+      : running
+        ? `${running} fichier(s) en route vers tes coffres`
+        : "Au repos";
+
+  const resumeScope = (scope: (typeof scopedPauses)[number]) =>
+    b
+      ?.setPause(scope, false)
+      .then(() => refresh())
+      .catch((e) => toast(String(e), "error"));
 
   return (
-    <div className="stack">
-      <section className="home-stats stagger" aria-label="Aujourd'hui" data-tour="home-stats">
-        <button className="stat-tile" onClick={() => go("queue")}>
-          <span className="stat">
-            <span className="l">En cours</span>
-            <span className="v">{running}</span>
-            <span className="d">{status ? `≈ ${fmtTokens(status.pending_tokens)} tok en attente` : "…"}</span>
-          </span>
-        </button>
-        <button className={`stat-tile ${review ? "hot" : ""}`} onClick={() => go("review")}>
-          <span className="stat">
-            <span className="l">À réviser</span>
-            <span className="v">{review}</span>
-            <span className="d">{review ? "ton accord est attendu" : "rien en attente"}</span>
-          </span>
-        </button>
-        <button className="stat-tile" onClick={() => go("history")}>
-          <span className="stat">
-            <span className="l">Appliqués aujourd'hui</span>
-            <span className="v">{applied}</span>
-            <span className={`d ${failed ? "down" : ""}`}>{failed ? `${failed} en échec` : "aucun échec"}</span>
-          </span>
-        </button>
-        <div className="stat-tile">
-          <span className="stat">
-            <span className="l">Activité · 12 h</span>
-            <span className="v">{fmtTokens(tokens)}</span>
-            <span className="dots" aria-label="jobs par demi-heure sur 12 heures">
-              {hours.map((n, i) => (
-                <i key={i} className={n ? "" : "cold"} style={{ ["--h" as string]: Math.max(0.08, n / peak) }} />
-              ))}
-            </span>
-          </span>
-        </div>
-      </section>
+    <div className={`hm${inspecting ? " inspecting" : ""}`}>
+      <Suspense fallback={<div className="cx-wait" aria-busy="true" />}>
+        <Cortex data={cortex} jobs={jobs} onInspector={onInspector} onSize={onSize} reserveRight={332} reserveLeft={250} handle={cx} />
+      </Suspense>
 
-      <div className="home">
-        <div
-          ref={zone}
-          className={`dropzone ${over ? "over" : ""}`}
-          data-tour="dropzone"
-          onDragEnter={(e) => {
-            e.preventDefault();
-            setOver(true);
-            setHover(true);
-          }}
-          onDragOver={(e) => e.preventDefault()}
-          onDragLeave={() => {
-            setOver(false);
-            setHover(false);
-          }}
-          onDrop={(e) => {
-            e.preventDefault();
-            setOver(false);
-            setHover(false);
-            dropFx(e.clientX, e.clientY);
-            if (!isTauri()) {
-              const names = Array.from(e.dataTransfer.files).map((f) => f.name);
-              b?.submitPaths(names).then((js) => toast(`${js.length} fichier(s) ajouté(s) (démo)`, "ok"));
-            }
-          }}
-          role="region"
-          aria-label="Zone de dépôt"
-        >
-          <div className="drop-logo">
-            <Logo size={84} />
-          </div>
-          <div className="drop-title">{over ? "Lâche, je m'en occupe" : "Dépose tes fichiers ici"}</div>
-          <div className="drop-sub">PDF, Word, Markdown, HTML, exports ChatGPT / Claude… Rien n'est écrit dans un coffre sans plan révisable.</div>
-          <div className="row drop-keys">
-            <span className="kbd">⌘K</span> <span className="hint">tout rechercher</span>
-            <span className="kbd">⌘⇧P</span> <span className="hint">tout mettre en pause</span>
-          </div>
-          {globalPaused && <div className="drop-paused">En pause : conversion et masquage continuent, l'IA attend.</div>}
-        </div>
+      <header className="hm-intro">
+        <span className="hm-eyebrow">Accueil</span>
+        <h1>Ton cortex</h1>
+        <p>
+          {notes ?? "…"} notes · {vaultCount} coffre{vaultCount > 1 ? "s" : ""}
+          {cortex.demo ? " · exemple" : ""}
+        </p>
+      </header>
 
-        <aside className="feed" aria-label="Fil d'activité">
-          <h3>
-            <span className="dot" aria-hidden="true" /> Activité <Help term="pipeline" />
-          </h3>
-          {recent.length === 0 && <Empty kind="activity" go={go} />}
-          <ul className="jobs">
-            {recent.map((j) => (
-              <li key={j.id} className={`job ${j.state === "needs_review" ? "clickable" : ""}`} onClick={() => j.state === "needs_review" && go("review")}>
-                <div className="job-line">
-                  <span className="job-name" title={j.source.path ?? j.source.name}>
-                    {j.source.name}
-                  </span>
-                  <StateTag job={j} />
-                </div>
-                <StageBar job={j} />
-                {j.last_error && <div className={j.state === "failed" ? "job-err" : "muted"}>{j.last_error}</div>}
-              </li>
-            ))}
-          </ul>
-          <h3>Journal</h3>
-          <ul className="log">
-            {feed.slice(0, 12).map((f) => (
-              <li key={f.at + f.text} className={`log-${f.level}`}>
-                <time>{hhmm(f.at)}</time>
-                <span>{f.text}</span>
-              </li>
-            ))}
-            {feed.length === 0 && <li className="muted">Le journal se remplit au fil des événements.</li>}
-          </ul>
-        </aside>
+      <nav className="hm-stats" aria-label="Aujourd'hui" data-ascii-mask data-tour="home-stats">
+        <button className={`hm-stat${review ? " hot" : ""}`} onClick={() => go("review")}>
+          <span className="hm-l">À réviser</span>
+          <span className="hm-v"><Count value={review} /></span>
+          <span className="hm-d">{review ? "ton accord est attendu" : "rien en attente"}</span>
+        </button>
+        <button className="hm-stat" onClick={() => go("queue")}>
+          <span className="hm-l">En cours</span>
+          <span className="hm-v"><Count value={running} /></span>
+          <span className="hm-d">
+            {status
+              ? `${activeRunning} actif · ${activeQueued} en file · ≈ ${fmtTokens(status.pending_tokens)} tok`
+              : "…"}
+          </span>
+        </button>
+        <button className="hm-stat" onClick={() => go("history")}>
+          <span className="hm-l">Appliqués aujourd'hui</span>
+          <span className="hm-v"><Count value={applied} /></span>
+          <span className={`hm-d${failed ? " down" : ""}`}>
+            {failed ? (
+              <span
+                role="button"
+                tabIndex={0}
+                className="hm-statbtn"
+                onClick={(e) => { e.stopPropagation(); openCenter(undefined, "error"); }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); openCenter(undefined, "error"); }
+                }}
+              >
+                {failed} en échec
+              </span>
+            ) : "aucun échec"}
+          </span>
+        </button>
+      </nav>
+
+      <div className="hm-cta" data-ascii-mask>
+        <span className={`hm-state${running ? " live" : ""}${globalPaused || scopedPauses.length ? " paused" : ""}`}>
+          <i aria-hidden="true" />
+          {state}
+        </span>
+        {scopedPauses.length > 0 && (
+          <div className="hm-pauses">
+            {scopedPauses.map((p) => {
+              const label = p.scope === "source" ? `source « ${p.id} »` : `modèle « ${p.id} »`;
+              return (
+                <button key={`${p.scope}:${p.id}`} className="hm-pause-pill" onClick={() => resumeScope(p)}>
+                  {label} en pause · <u>Reprendre</u>
+                </button>
+              );
+            })}
+          </div>
+        )}
+        <button className="btn btn-primary" onClick={() => go("drop")}>
+          <Icon name="drop" size={15} />
+          Déposer des fichiers
+        </button>
       </div>
+
+      <aside className="hm-feed" aria-label="Fil d'activité" aria-hidden={inspecting} data-ascii-mask>
+        <header className="hm-feed-head">
+          <h3>Activité</h3>
+          <span className={`hm-live${running ? " on" : ""}`}>
+            <i aria-hidden="true" />
+            {running ? `${running} en route` : "au repos"}
+          </span>
+        </header>
+        {failed > 0 && (
+          <button className="hm-fail" onClick={() => openCenter(undefined, "error")} tabIndex={inspecting ? -1 : 0}>
+            <span className="hm-fail-head"><span aria-hidden="true">⨯</span> {headline(failed)}</span>
+            <span className="hm-fail-go">voir ›</span>
+            <span className="hm-fail-sum">{summarize(failureGroups)}</span>
+          </button>
+        )}
+        {recent.length === 0 ? (
+          <p className="hm-empty">
+            Rien en cours. <button className="hm-link" onClick={() => go("drop")}>Déposer un fichier</button> ou{" "}
+            <button className="hm-link" onClick={() => go("watch")}>suivre un dossier</button>.
+          </p>
+        ) : (
+          // une ligne = un nœud du cortex : survol → onde sur sa note, clic → mise au point (ou revue si elle t'attend)
+          <ol className="hm-trail">
+            {recent.map((j) => {
+              const tone = toneOf(j.state);
+              const lit = litDots(j);
+              const review = j.state === "needs_review";
+              return (
+                <li key={j.id} className={`hm-node t-${tone}`}>
+                  <button
+                    className="hm-node-btn"
+                    tabIndex={inspecting ? -1 : 0}
+                    onMouseEnter={() => cx.current?.pulseJob(j)}
+                    onFocus={() => cx.current?.pulseJob(j)}
+                    onClick={() => (review ? go("review") : cx.current?.focusJob(j))}
+                    title={review ? "Ouvrir la revue" : "Voir sa note dans le cortex"}
+                  >
+                    <span className="hm-dot" aria-hidden="true" />
+                    <span className="hm-node-main">
+                      <span className="hm-node-line">
+                        <span className="hm-node-name" title={j.source.path ?? j.source.name}>
+                          {j.source.name}
+                        </span>
+                        {review && (
+                          <span className="hm-go">
+                            Réviser <Icon name="chevron" size={11} className="ico-next" />
+                          </span>
+                        )}
+                      </span>
+                      <span className="hm-node-meta">
+                        <b>{STATE_LABEL[j.state]}</b>
+                        {j.vault ? ` · ${j.vault}` : ""}
+                        {tone === "live" ? ` · ${j.stage}` : ""}
+                      </span>
+                      <span className="hm-dots" aria-hidden="true">
+                        {Array.from({ length: DOTS }, (_, k) => (
+                          <i key={k} className={k < lit ? (k === lit - 1 && tone === "live" ? "cur" : "on") : ""} />
+                        ))}
+                      </span>
+                      {j.last_error && <span className="hm-note">{j.last_error}</span>}
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ol>
+        )}
+        <header className="hm-feed-head">
+          <h3>Journal</h3>
+        </header>
+        <ol className="hm-log">
+          {feed.filter((f) => f.level !== "error").slice(0, 8).map((f, i) => (
+            <li key={f.at + f.text} className={`lv-${f.level}`} style={{ opacity: Math.max(0.35, 1 - i * 0.09) }}>
+              <time>{hhmm(f.at)}</time>
+              <span>{f.text}</span>
+            </li>
+          ))}
+          {feed.length === 0 && <li className="hm-note">Le journal se remplit au fil des événements.</li>}
+        </ol>
+      </aside>
     </div>
   );
 }

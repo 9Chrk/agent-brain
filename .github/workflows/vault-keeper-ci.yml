@@ -1,9 +1,9 @@
 name: vault-keeper CI
 on:
   push:
-    paths: ["vault-keeper/**", ".github/workflows/vault-keeper-*.yml"]
+    paths: ["vault-keeper/**", ".github/workflows/vault-keeper-*.yml", "legacy/kb/config.json"]
   pull_request:
-    paths: ["vault-keeper/**", ".github/workflows/vault-keeper-*.yml"]
+    paths: ["vault-keeper/**", ".github/workflows/vault-keeper-*.yml", "legacy/kb/config.json"]
 permissions:
   contents: read
 defaults:

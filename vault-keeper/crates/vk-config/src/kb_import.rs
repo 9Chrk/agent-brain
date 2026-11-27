@@ -108,6 +108,9 @@ pub fn from_kb_json_report(text: &str) -> VkResult<KbImport> {
                 gardened: cfg.get("gardened").and_then(|x| x.as_bool()).unwrap_or(false),
                 folders: BTreeMap::new(),
                 graph_groups: groups(cfg.get("graph_groups"), name, &mut warns),
+                llm_policy: None,
+                llm_routing: BTreeMap::new(),
+                note_types: BTreeMap::new(),
             };
             match cfg.get("folders").and_then(|x| x.as_object()) {
                 Some(folders) => {
@@ -404,11 +407,11 @@ mod tests {
         assert_eq!(Profile::parse(&p.to_toml().unwrap()).unwrap(), p);
     }
 
-    /// Le vrai `kb/config.json` du dépôt : tout doit être présent après import.
+    /// Le vrai `legacy/kb/config.json` du dépôt : tout doit être présent après import.
     #[test]
     fn imports_the_real_kb_config() {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../kb/config.json");
-        let text = std::fs::read_to_string(path).expect("kb/config.json");
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../legacy/kb/config.json");
+        let text = std::fs::read_to_string(path).expect("legacy/kb/config.json");
         let kb: serde_json::Value = serde_json::from_str(&text).unwrap();
         let r = from_kb_json_report(&text).unwrap();
         let p = &r.profile;

@@ -4,10 +4,26 @@ import type { ScreenProps } from "../../nav";
 import { useVk } from "../../store";
 import { Pre } from "../../components/ui";
 import { Logo } from "../../brand/Logo";
+import { Icon } from "../../components/Icon";
 import { diamondFrame } from "../../brand/diamond";
 import { nextQuestion } from "./flow";
 import { VaultPicker } from "./VaultPicker";
-import { estimateTotal, initialDraft, isEmpty, optionGlyph, progressRatio, summaryLines, toggleOption } from "./view";
+import {
+  PAGE_UI,
+  estimateTotal,
+  groupBySection,
+  initialDraft,
+  isEmpty,
+  nextSteps,
+  optionGlyph,
+  progressRatio,
+  sectionOf,
+  splitQuestion,
+  summaryLines,
+  toggleOption,
+  type GuidePage,
+  type SummaryLine,
+} from "./view";
 import "./onboarding.css";
 
 const reducedMotion = () => typeof window !== "undefined" && !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
@@ -46,30 +62,55 @@ function Diamond({ progress, cols = 30, rows = 15 }: { progress: number; cols?: 
   );
 }
 
-function Profile({ lines, progress, pending }: { lines: { id: string; key: string; value: string }[]; progress: number; pending?: string }) {
+/** En-tête d'une section de l'app (icône, nom, raccourci) : le guide apprend où tout se retrouve. */
+function Where({ page }: { page: GuidePage }) {
+  const ui = PAGE_UI[page];
   return (
-    <aside className="onb-profile panel" aria-label="Aperçu du profil">
-      <div className="eyebrow">Aperçu du profil</div>
-      <Diamond progress={progress} />
-      <div className="onb-readout" aria-live="polite">
-        {lines.length === 0 ? (
-          <div className="onb-row muted">
-            <span>—</span>
-            <b>en attente de réponses</b>
-          </div>
-        ) : (
-          lines.map((l) => (
-            <div key={l.id} className={`onb-row ${l.id === pending ? "pending" : ""}`}>
-              <span>{l.key}</span>
-              <b>{l.value}</b>
-            </div>
-          ))
-        )}
-      </div>
-      <div className="onb-pct">
-        <span>profil</span>
+    <span className="onb-where-tag">
+      <Icon name={ui.icon} size={13} />
+      <b>{ui.label}</b>
+      <span className="kbd">{ui.key}</span>
+    </span>
+  );
+}
+
+function Groups({ lines, pending, all }: { lines: SummaryLine[]; pending?: string; all: boolean }) {
+  const current = pending ? sectionOf(pending) : null;
+  return (
+    <div className="onb-map" aria-live="polite">
+      {groupBySection(lines)
+        .filter((g) => all || g.lines.length)
+        .map((g) => (
+          <section key={g.section} className={`onb-group${g.section === current ? " now" : ""}${g.lines.length ? " has" : ""}`}>
+            <header>
+              <Where page={g.section as GuidePage} />
+            </header>
+            {g.lines.length ? (
+              g.lines.map((l) => (
+                <div key={l.id} className={`onb-row ${l.id === pending ? "pending" : ""}`}>
+                  <span>{l.key}</span>
+                  <b>{l.value}</b>
+                </div>
+              ))
+            ) : (
+              <p className="onb-none">à venir</p>
+            )}
+          </section>
+        ))}
+    </div>
+  );
+}
+
+/** Aperçu : le diamant se taille avec la progression, les réponses se rangent sous la section de l'app qui les gardera. */
+function Profile({ lines, progress, pending }: { lines: SummaryLine[]; progress: number; pending?: string }) {
+  return (
+    <aside className="onb-profile panel" aria-label="Aperçu de ton espace">
+      <div className="onb-profile-head">
+        <span className="eyebrow">Ton espace</span>
         <b>{Math.round(progress * 100).toString().padStart(3, " ")} %</b>
       </div>
+      <Diamond progress={Math.max(progress, 0.08)} cols={26} rows={12} />
+      <Groups lines={lines} pending={pending} all />
     </aside>
   );
 }
@@ -181,23 +222,35 @@ export function Onboarding({ go }: Partial<ScreenProps> = {}) {
 
   if (done !== undefined)
     return (
-      <div className="onb">
+      <div className="onb onb-done">
         <section className="onb-stage onb-final stagger">
-          <div className="eyebrow">Configuration terminée</div>
           <div className="onb-final-mark">
-            <Diamond progress={1} cols={44} rows={21} />
+            <Diamond progress={1} cols={40} rows={19} />
           </div>
+          <div className="eyebrow">Configuration terminée</div>
           <h1 className="onb-q">C'est prêt.</h1>
-          <p className="onb-help">Le profil est enregistré. Dépose un fichier sur l'accueil pour commencer.</p>
-          <div className="onb-readout onb-final-readout">
-            {summaryLines(qs, answers, history).map((l) => (
-              <div key={l.id} className="onb-row">
-                <span>{l.key}</span>
-                <b>{l.value}</b>
-              </div>
-            ))}
+          <p className="onb-help">Ton profil est enregistré. Chaque réponse se retrouve, et se modifie, dans la section indiquée.</p>
+          <div className="onb-final-map">
+            <Groups lines={summaryLines(qs, answers, history)} all={false} />
           </div>
-          <p className="hint">Si tu as choisi une API, ajoute ta clé dans l'écran LLM (elle va dans le trousseau de l'OS).</p>
+          <div className="onb-next">
+            <span className="eyebrow">Par où commencer</span>
+            <div className="onb-next-row">
+              {nextSteps(answers).map((st) => {
+                const ui = PAGE_UI[st.go];
+                return (
+                  <button key={st.go} type="button" className="onb-step" onClick={() => go?.(st.go)}>
+                    <span className="onb-step-top">
+                      <Icon name={ui.icon} size={16} />
+                      <span className="kbd">{ui.key}</span>
+                    </span>
+                    <b>{st.title}</b>
+                    <span>{st.sub}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
           {done && (
             <div className="onb-custom">
               <p>
@@ -229,6 +282,7 @@ export function Onboarding({ go }: Partial<ScreenProps> = {}) {
   const choice = cur.kind === "single" || multi;
   const sel = Array.isArray(draft) ? draft : [];
   const step = history.length + 1;
+  const text = splitQuestion(cur);
 
   return (
     <div className="onb">
@@ -238,6 +292,9 @@ export function Onboarding({ go }: Partial<ScreenProps> = {}) {
           <div className="eyebrow">
             Question {step} / ~{total}
           </div>
+          <span className="onb-where" key={sectionOf(cur.id)}>
+            se règle ensuite dans <Where page={sectionOf(cur.id) as GuidePage} />
+          </span>
         </header>
         <div className="ticks onb-ticks" aria-hidden="true">
           {Array.from({ length: total }, (_, i) => (
@@ -252,10 +309,23 @@ export function Onboarding({ go }: Partial<ScreenProps> = {}) {
             next();
           }}
         >
-          <h1 className="onb-q">{cur.question}</h1>
-          {cur.help && <p className="onb-help">{cur.help}</p>}
+          <hgroup className="onb-title">
+            <h1 className="onb-q" id={`q-${cur.id}`}>
+              {text.title}
+            </h1>
+            {text.notes.length > 0 && (
+              <p className="onb-sub" id={`qs-${cur.id}`}>
+                {text.notes.map((n, i) => (
+                  <span key={n}>
+                    {i > 0 && <span className="onb-sub-sep" aria-hidden="true"> · </span>}
+                    {n}
+                  </span>
+                ))}
+              </p>
+            )}
+          </hgroup>
           {choice && (
-            <div className={`onb-options ${cur.options.length <= 3 ? "few" : ""}`} role={multi ? "group" : "radiogroup"} aria-label={cur.question}>
+            <div className={`onb-options ${cur.options.length <= 3 ? "few" : ""}`} role={multi ? "group" : "radiogroup"} aria-labelledby={`q-${cur.id}`}>
               {cur.options.map((o, i) => {
                 const on = sel.includes(o.id);
                 return (
@@ -278,7 +348,7 @@ export function Onboarding({ go }: Partial<ScreenProps> = {}) {
           )}
           {!choice &&
             (cur.id === "custom_needs" ? (
-              <textarea className="onb-input" rows={5} autoFocus value={draft as string} onChange={(e) => setDraft(e.target.value)} placeholder="Décris librement ton besoin… (facultatif)" />
+              <textarea className="onb-input" rows={5} autoFocus aria-labelledby={`q-${cur.id}`} aria-describedby={text.notes.length ? `qs-${cur.id}` : undefined} value={draft as string} onChange={(e) => setDraft(e.target.value)} placeholder="Décris librement ton besoin… (facultatif)" />
             ) : (
               <div className="onb-field">
                 <span className="onb-prompt" aria-hidden="true">
@@ -287,7 +357,8 @@ export function Onboarding({ go }: Partial<ScreenProps> = {}) {
                 <input
                   className="onb-input"
                   autoFocus
-                  aria-label={cur.question}
+                  aria-labelledby={`q-${cur.id}`}
+                  aria-describedby={text.notes.length ? `qs-${cur.id}` : undefined}
                   inputMode={cur.kind === "number" ? "decimal" : undefined}
                   spellCheck={cur.kind === "text"}
                   value={draft as string}
@@ -297,7 +368,7 @@ export function Onboarding({ go }: Partial<ScreenProps> = {}) {
               </div>
             ))}
           {cur.id === "vault_path" && typeof draft === "string" && <VaultPicker value={draft} onPick={setDraft} />}
-          {cur.kind === "path" && <p className="hint">Chemin absolu ou commençant par « ~ ». Tu pourras le changer plus tard dans Coffres.</p>}
+          {cur.kind === "path" && <p className="hint">Chemin absolu ou commençant par « ~ ».</p>}
           <div className="onb-actions">
             {history.length > 0 && (
               <button type="button" className="btn btn-ghost btn-lg" onClick={back}>

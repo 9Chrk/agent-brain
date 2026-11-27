@@ -2,25 +2,23 @@ import { useEffect, useState } from "react";
 import { useVk } from "../../store";
 import { Panel } from "../../components/ui";
 import type { ScreenProps } from "../../nav";
+import { TINTS } from "../search/Search";
+import type { Tint } from "../search/EngravingBackground";
+import { readPref, writePref } from "../../components/collapse";
 import { TOUR_UI } from "../tour/steps";
 
 /** Réglages : apparence, configuration guidée, profil TOML brut (avancé). L'annulation vit dans Historique. */
 export function Settings({ ascii, setAscii, go }: ScreenProps) {
   const { b, toast, refresh, startTour } = useVk();
   const [toml, setToml] = useState("");
-  const [theme, setTheme] = useState<string>(() => document.documentElement.dataset.theme ?? "auto");
+  const [tint, setTint] = useState<Tint>(() => readPref<Tint>("vk.search.tint", "theme"));
+  const pickTint = (t: Tint) => {
+    setTint(t);
+    writePref("vk.search.tint", t);
+  };
   useEffect(() => {
     b?.getProfile().then(setToml);
   }, [b]);
-  useEffect(() => {
-    if (theme === "auto") delete document.documentElement.dataset.theme;
-    else document.documentElement.dataset.theme = theme;
-    try {
-      localStorage.setItem("vk.theme", theme);
-    } catch {
-      /* préférence non mémorisée */
-    }
-  }, [theme]);
 
   return (
     <div className="stack">
@@ -35,13 +33,13 @@ export function Settings({ ascii, setAscii, go }: ScreenProps) {
           </div>
           <div className="setting">
             <div>
-              <b>Thème</b>
-              <p className="hint">Obsidienne est pensée sombre d'abord ; le thème clair garde les mêmes contrastes.</p>
+              <b>Gravure de la Recherche</b>
+              <p className="hint">Teinte du fond gravé en ASCII derrière la barre de recherche.</p>
             </div>
-            <div className="segmented" role="group" aria-label="Thème">
-              {(["auto", "dark", "light"] as const).map((t) => (
-                <button key={t} aria-pressed={theme === t} onClick={() => setTheme(t)}>
-                  {t === "auto" ? "Système" : t === "dark" ? "Sombre" : "Clair"}
+            <div className="segmented" role="group" aria-label="Teinte de la gravure">
+              {TINTS.map(([id, label]) => (
+                <button key={id} aria-pressed={tint === id} onClick={() => pickTint(id)}>
+                  {label}
                 </button>
               ))}
             </div>

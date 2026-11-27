@@ -6,21 +6,23 @@ Python (`kb/`, `hooks/*.py`, jobs launchd, `kb/config.json`) est remplacé par `
 Le Python reste dans le dépôt, **déprécié**, jusqu'à ce que l'utilisateur valide la
 parité sur son Mac ; sa suppression est un commit séparé (voir la PR du lot F).
 
+> Depuis l'ADR dépôt 0001, le Python est rangé sous `legacy/` (`legacy/kb/`, `legacy/hooks/`, `legacy/bin/kb`) ; il tourne encore via les liens `~/.agents/kb/`, `~/.agents/hooks/`, `~/.agents/bin`. Les noms de la colonne « Python » ci-dessous sont les anciens chemins. Les hooks shell sont dans `agent-config/hooks/`.
+
 Légende du statut : ✅ existe déjà en Rust · 🆕 porté dans ce lot · ✂️ abandonné (raison) · 🐚 reste un petit script shell.
 
 ## 1. Correspondance des déclencheurs
 
 | Avant (Python / launchd) | Après (Vault Keeper) |
 |---|---|
-| Hook `Stop` / `PreCompact` / `SessionEnd` → `python -m kb.hook checkpoint` (file SQLite) puis worker | `hooks/vk-capture.sh <Event>` → `vk capture --hook --event <Event>` (lit le JSON du hook sur stdin, met un job en file en quelques ms) ; le daemon `vk daemon` / l'app traite la file |
-| Hook `PreToolUse` → `hooks/guard.py` | `hooks/vk-guard.sh` → `vk guard` (sans ouvrir le profil ni la base) |
-| Hook `SessionStart` → `python -m kb.hook session-start` | `hooks/vk-session-start.sh` (shell : fichiers de suivi du projet + rappel `vk search`) |
-| Hook `PostToolUse` → `hooks/post_tool_format.py` (ruff / prettier) | 🐚 `hooks/post-tool-format.sh` (hors périmètre Vault Keeper : formatage de code, aucune note) |
+| Hook `Stop` / `PreCompact` / `SessionEnd` → `python -m kb.hook checkpoint` (file SQLite) puis worker | `agent-config/hooks/vk-capture.sh <Event>` → `vk capture --hook --event <Event>` (lit le JSON du hook sur stdin, met un job en file en quelques ms) ; le daemon `vk daemon` / l'app traite la file |
+| Hook `PreToolUse` → `hooks/guard.py` | `agent-config/hooks/vk-guard.sh` → `vk guard` (sans ouvrir le profil ni la base) |
+| Hook `SessionStart` → `python -m kb.hook session-start` | `agent-config/hooks/vk-session-start.sh` (shell : fichiers de suivi du projet + rappel `vk search`) |
+| Hook `PostToolUse` → `hooks/post_tool_format.py` (ruff / prettier) | 🐚 `agent-config/hooks/post-tool-format.sh` (hors périmètre Vault Keeper : formatage de code, aucune note) |
 | launchd **ingest** (`~/Inbox-Obsidian`) | watcher `kb-inbox` créé par `vk import-kb-config`, traité par `vk daemon` / l'app |
 | launchd **gardener** (horaire) | `vk garden` (et l'étape `garden` de chaque pipeline) ; planification par l'app/daemon |
 | launchd **courses** (15 min + modif.) | watcher `mirror = true` + pipeline `cours-sync` (temps réel via `notify`) ; `vk sync <watcher>` en ponctuel |
 | launchd **gitbackup** (horaire) | `vk backup` (commit local ; push seulement si `git_push = true` sur le coffre) |
-| `kb/config.json` | `profile.toml` via `vk import-kb-config ~/.agents/kb/config.json` (migration officielle, une fois) |
+| `kb/config.json` | `profile.toml` via `vk import-kb-config ~/.agents/legacy/kb/config.json` (migration officielle, une fois) |
 
 ## 2. Inventaire fonction par fonction
 
@@ -50,7 +52,7 @@ Légende du statut : ✅ existe déjà en Rust · 🆕 porté dans ce lot · ✂
 | `call_json_claude`, `_claude_bin` | ✅ | `vk-agents` adaptateur `claude` (bac à sable : outils coupés, cwd vide, env blanc ; `VK_CHILD=1` remplace `KB_CAPTURE_CHILD`) |
 | `call_json` (dispatch + mapping haiku/sonnet) | ✅ | `vk_llm::select` (`[llm.routing]` par tâche, repli local, pauses) |
 | `status` | ✅ | `vk status`, `vk test-provider`, `vk doctor` |
-| `enqueue`, `pending`, `drain` (file JSON) | ✅ | file SQLite `vk-queue` + reprise automatique (`run_until_idle`, `vk retry`) |
+| `enqueue`, `pending`, `drain` (file JSON) | ✅ | file SQLite `vk-queue` + reprise automatique (`run_until_idle`, `vk retry`, `vk retry --failed`) |
 | `LLMUnavailable` | ✅ | `VkError::Paused` / erreurs fournisseur ⇒ job remis en file |
 
 ### `kb/queue.py`, `kb/hook.py`, `kb/worker.py`, `kb/capture.py` (capture des sessions)
@@ -64,7 +66,7 @@ Légende du statut : ✅ existe déjà en Rust · 🆕 porté dans ce lot · ✂
 | `hook.detect_project`, `is_ephemeral`, `_norm` | 🆕 | `vk_ingest::capture::project_of` (remonte jusqu'au `.git`, sans sous-process) |
 | `hook.find_project_note` | 🆕 | `vk_plan::capture` (fiche `01-Projets/<projet>`, configurable `[capture] projects_dir`) |
 | `hook.get_transcript_cursor`, `update_spool` | 🆕 / ✂️ | curseur 🆕 ; la copie « spool » du transcript est abandonnée : le job conserve le segment déjà rendu et masqué (artefact), pas le transcript brut |
-| `hook.handle_session_start` | 🐚 | `hooks/vk-session-start.sh` (affichage de contexte ; aucune écriture) |
+| `hook.handle_session_start` | 🐚 | `agent-config/hooks/vk-session-start.sh` (affichage de contexte ; aucune écriture) |
 | `capture._blocks_text`, `parse_transcript`, `user_turn_indices`, `render` / `worker.parse_spool_transcript`, `render_turns` | 🆕 | `vk_ingest::capture` (parseur JSONL, filtres `system-reminder` / `command-*`, rendu tronqué) |
 | `capture.process` (seuils, jalons) | 🆕 | `vk_ingest::capture::decide` + seuils `[capture]` du profil (importés de `kb/config.json`) |
 | `worker.build_prompt` / `capture.build_prompt` | 🆕 | preset `presets/prompts/capture.md` (générique : « l'utilisateur », aucun nom codé en dur) |
@@ -123,7 +125,7 @@ Légende du statut : ✅ existe déjà en Rust · 🆕 porté dans ce lot · ✂
 | `watch_courses.load_state` / `save_state` | ✅ | dédup par empreinte dans la file |
 | `auto_obsidian.py` | ✅ | `vk garden` |
 | `import_chatgpt.py` | ✅ | `vk add <export.zip>` |
-| `post_tool_format.py` | 🐚 | `hooks/post-tool-format.sh` (formatage de code, sans rapport avec les coffres) |
+| `post_tool_format.py` | 🐚 | `agent-config/hooks/post-tool-format.sh` (formatage de code, sans rapport avec les coffres) |
 
 ## 3. Changements de comportement à connaître
 
@@ -166,9 +168,9 @@ Le banc a révélé trois défauts de performance corrigés dans ce lot :
 
 ## 5. Recette sur le Mac de l'utilisateur (avant suppression du Python)
 
-- [ ] `vk import-kb-config ~/.agents/kb/config.json --dry-run` : relire coffres, dossiers, couleurs, règles, motifs de secrets, seuils de capture ; puis sans `--dry-run`.
+- [ ] `vk import-kb-config ~/.agents/legacy/kb/config.json --dry-run` : relire coffres, dossiers, couleurs, règles, motifs de secrets, seuils de capture ; puis sans `--dry-run`.
 - [ ] Désactiver les jobs launchd `com.*.obsidian.*` (`launchctl bootout gui/$UID/<label>`), lancer l'app (ou `vk daemon`).
-- [ ] Installer les hooks : `hooks/install-vk-hooks.sh` (voir `vault-keeper/INSTALL.md`, section « Hooks Claude Code »).
+- [ ] Installer les hooks : `agent-config/hooks/install-vk-hooks.sh` (voir `vault-keeper/INSTALL.md`, section « Hooks Claude Code »).
 - [ ] Une session Claude Code de 4+ échanges avec un commit : un récap apparaît dans `AgentMemory/05-Sessions/`, la fiche projet reçoit le lien.
 - [ ] Déposer un PDF dans `~/Inbox-Obsidian` ; modifier un PDF de cours : fiche + MOC.
 - [ ] `vk search <mot>` retrouve une note connue ; `vk lint AgentMemory` ; `vk backup` pousse AgentMemory.

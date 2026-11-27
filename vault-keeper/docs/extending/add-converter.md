@@ -21,6 +21,8 @@ impl Converter for EpubConverter {
 }
 ```
 
+**Format nécessitant un outil local (`NeedsTool`)** : renvoyer `Converted::NeedsTool("ocr")` quand le texte n'est pas extractible (ex. PDF scanné). Le moteur (`vk-engine/src/ocr.rs`) exécute l'outil via `vk-agents`, **depuis l'artefact `raw`** ; un PDF est rasterisé page par page (`vk_ingest::pdf::PdfRaster`) puis OCRisé image par image, jamais passé brut à tesseract (ADR 0008). Bornes : `vk_ingest::pdf::limits`.
+
 **Vérifier** : `cargo test -p vk-ingest && just lint`
 
 **Checklist sécurité**

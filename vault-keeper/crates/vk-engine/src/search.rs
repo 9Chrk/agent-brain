@@ -90,6 +90,22 @@ impl Engine {
         self.queue.search(query, vault, limit)
     }
 
+    /// URL `obsidian://open?…` d'une note trouvée par la recherche. Le chemin
+    /// passe par la jail du coffre et la note doit exister : impossible d'ouvrir
+    /// autre chose qu'une note `.md` d'un coffre connu.
+    pub fn obsidian_url_for_note(&self, vault: &str, path: &str) -> VkResult<String> {
+        let rel = path.trim_end_matches(".md");
+        if rel.is_empty() {
+            return Err(vk_types::VkError::Config("chemin de note vide".into()));
+        }
+        let file = format!("{rel}.md");
+        if !self.open_vault(vault)?.exists(&file) {
+            return Err(vk_types::VkError::Config(format!("note introuvable : {rel}")));
+        }
+        let name = self.vault_folder_name(vault).ok_or_else(|| vk_types::VkError::Config(format!("coffre inconnu : {vault}")))?;
+        Ok(crate::history::obsidian_url(&name, &file))
+    }
+
     /// Met à jour l'index pour les chemins qui viennent d'être écrits
     /// (`written` : chemins relatifs, avec ou sans `.md`). Best effort.
     pub(crate) fn index_written(&self, vault: &str, written: &[String]) {
@@ -182,5 +198,19 @@ mod tests {
         assert!(e.search("distingue", None, 5).unwrap().is_empty());
         assert_eq!(e.search("commutatif", None, 5).unwrap().len(), 1);
         assert!(e.reindex(Some("inconnu")).is_err());
+    }
+
+    #[test]
+    fn url_obsidian_d_une_note_trouvee() {
+        let d = tempfile::tempdir().unwrap();
+        let (e, vault) = engine(d.path());
+        std::fs::write(vault.join("01-Cours/Groupes.md"), "# Groupes\n").unwrap();
+        let url = e.obsidian_url_for_note("main", "01-Cours/Groupes").unwrap();
+        assert_eq!(url, "obsidian://open?vault=Coffre&file=01-Cours%2FGroupes");
+        assert_eq!(e.obsidian_url_for_note("main", "01-Cours/Groupes.md").unwrap(), url);
+        assert!(e.obsidian_url_for_note("main", "01-Cours/Absente").is_err());
+        assert!(e.obsidian_url_for_note("main", "../../etc/passwd").is_err());
+        assert!(e.obsidian_url_for_note("main", "").is_err());
+        assert!(e.obsidian_url_for_note("inconnu", "01-Cours/Groupes").is_err());
     }
 }

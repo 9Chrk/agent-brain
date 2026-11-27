@@ -61,6 +61,7 @@ export function Llm() {
       {adding && profile && <AddWizard profile={profile} onClose={() => setAdding(false)} />}
 
       <Panel
+        plain
         title="Fournisseurs"
         help="fournisseur"
         actions={
@@ -125,16 +126,16 @@ function ProviderCard({ p, rank, usage, now, profile }: { p: ProviderStatus; ran
       .then((u) => toast(`${p.id} répond en ${u.latency_ms} ms`, "ok"))
       .catch((e) => toast(`${p.id} : ${e}`, "error"));
 
+  const missingKey = p.kind === "api" && !p.has_key;
+  const showPause = p.enabled || p.paused;
   return (
     <article className={`card llm-card${p.enabled ? "" : " off"}${p.paused ? " paused" : ""}`}>
-      <header>
+      <header className="llm-head">
         <span className="llm-idx" title={`priorité ${p.priority}`}>
           #{rank}
         </span>
-        <b>{p.id}</b>
+        <b className="llm-id">{p.id}</b>
         <span className="tag">{KIND_LABEL[p.kind]}</span>
-        {p.kind === "api" && !p.has_key && <span className="tag tag-danger">clé manquante</span>}
-        {p.paused && <span className="tag tag-warn">en pause</span>}
         <button
           type="button"
           className="switch"
@@ -145,7 +146,15 @@ function ProviderCard({ p, rank, usage, now, profile }: { p: ProviderStatus; ran
           onClick={toggle}
         />
       </header>
-      <div className="llm-model">{p.model || "modèle non renseigné"}</div>
+      <div className="llm-meta-row">
+        <div className="llm-model">{p.model || "modèle non renseigné"}</div>
+        {(missingKey || (p.paused && p.enabled)) && (
+          <div className="llm-badges">
+            {missingKey && <span className="tag tag-danger">clé manquante</span>}
+            {p.paused && p.enabled && <span className="tag tag-warn">en pause</span>}
+          </div>
+        )}
+      </div>
       <div className="llm-spark">
         <span className="dots" role="img" aria-label={`${fmtTokens(lastHalfHour)} tokens sur les 30 dernières minutes`}>
           {heights.map((h, i) => (
@@ -181,10 +190,12 @@ function ProviderCard({ p, rank, usage, now, profile }: { p: ProviderStatus; ran
       </dl>
       {p.kind === "agent" && <p className="hint">L'app ne filtre pas le réseau de l'agent : c'est l'agent que tu as choisi qui contacte son fournisseur.</p>}
       <footer className="row">
-        <button className="btn btn-sm" onClick={pause}>
-          {p.paused ? "▶ Reprendre" : "⏸ Pause"}
-        </button>
-        <button className="btn btn-sm" onClick={test} disabled={!p.enabled}>
+        {showPause && (
+          <button className="btn btn-sm" onClick={pause} disabled={!p.enabled && !p.paused}>
+            {p.paused ? "▶ Reprendre" : "⏸ Pause"}
+          </button>
+        )}
+        <button className="btn btn-sm" onClick={test} disabled={!p.enabled || missingKey}>
           Tester
         </button>
         {p.kind === "api" && <KeyInput provider={p.id} />}

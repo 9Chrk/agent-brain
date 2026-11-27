@@ -1,19 +1,75 @@
-import type { ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { STATE_LABEL, type Job } from "../ipc/api";
 import { EMPTY } from "../help/empty";
+import { panelKey, usePref } from "./collapse";
 import { Help } from "./Help";
+import { Icon } from "./Icon";
 
-export function Panel({ title, actions, tour, help, children }: { title: string; actions?: ReactNode; tour?: string; /** terme du glossaire (help/glossary.ts) : pose un « ? » à côté du titre */ help?: string; children: ReactNode }) {
+export interface PanelProps {
+  title: string;
+  actions?: ReactNode;
+  children: ReactNode;
+  /** Identifiant de mémorisation du repli (défaut : dérivé du titre, compteur retiré). */
+  id?: string;
+  /** Repliable en cliquant l'en-tête (défaut : oui). */
+  collapsible?: boolean;
+  /** État au premier affichage (défaut : déplié). */
+  defaultOpen?: boolean;
+  /** Bloc unique d'un écran : ni cadre ni titre visible (le titre de page suffit), seulement la barre d'outils. */
+  plain?: boolean;
+  /** Cible d'étape de la visite guidée (`data-tour`). */
+  tour?: string;
+  /** Terme du glossaire (`help/glossary.ts`) : pose un « ? » à côté du titre. */
+  help?: string;
+}
+
+/**
+ * Panneau. L'en-tête est un bouton qui replie / déplie le contenu ; l'état est mémorisé par id
+ * (`vk.panel.<id>`). Les actions restent cliquables à part et sont masquées une fois replié.
+ */
+export function Panel({ title, actions, children, id, collapsible = true, defaultOpen = true, plain = false, tour, help }: PanelProps) {
+  const bodyId = useId();
+  const [open, setOpen] = usePref<boolean>(panelKey(id, title), defaultOpen);
+  const [opening, setOpening] = useState(false);
+  const isOpen = !collapsible || open;
+  const toggle = () => {
+    setOpening(!open);
+    setOpen(!open);
+  };
+  if (plain)
+    return (
+      <section className="panel-plain" aria-label={title} data-tour={tour}>
+        {(actions || help) && (
+          <div className="toolbar">
+            {help && <Help term={help} />}
+            {actions}
+          </div>
+        )}
+        {children}
+      </section>
+    );
   return (
-    <section className="panel" data-tour={tour}>
+    <section className={`panel${isOpen ? "" : " folded"}`} data-tour={tour}>
       <header className="panel-head">
-        <h2>
-          {title}
-          {help && <Help term={help} />}
-        </h2>
-        {actions && <div className="row">{actions}</div>}
+        {collapsible ? (
+          <h2>
+            <button type="button" className="panel-toggle" aria-expanded={isOpen} aria-controls={bodyId} onClick={toggle}>
+              <Icon name="chevron" size={13} className="chev" />
+              {title}
+            </button>
+            {help && <Help term={help} />}
+          </h2>
+        ) : (
+          <h2>
+            {title}
+            {help && <Help term={help} />}
+          </h2>
+        )}
+        {actions && isOpen && <div className="row">{actions}</div>}
       </header>
-      {children}
+      <div id={bodyId} className={`panel-body${opening ? " opening" : ""}`} hidden={!isOpen} onAnimationEnd={() => setOpening(false)}>
+        {children}
+      </div>
     </section>
   );
 }

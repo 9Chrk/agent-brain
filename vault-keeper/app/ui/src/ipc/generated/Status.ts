@@ -2,4 +2,16 @@
 import type { PauseScope } from "./PauseScope";
 import type { ProviderStatus } from "./ProviderStatus";
 
-export type Status = { counts: { [key in string]?: number }, pending_jobs: number, pending_tokens: number, paused: Array<PauseScope>, providers: Array<ProviderStatus>, vaults: Array<[string, string, boolean]>, allowed_hosts: Array<[string, string]>, profile_errors: Array<string>, };
+export type Status = { counts: { [key in string]?: number }, pending_jobs: number, pending_tokens: number, paused: Array<PauseScope>, providers: Array<ProviderStatus>, vaults: Array<[string, string, boolean]>, allowed_hosts: Array<[string, string]>, profile_errors: Array<string>, 
+/**
+ * Échecs non acquittés (notifications ouvertes).
+ */
+failed_open: number, 
+/**
+ * Échecs non acquittés modifiés après l'horizon « lu ».
+ */
+failed_unseen: number, 
+/**
+ * Horizon « lu » des notifications (date ISO).
+ */
+notif_seen_at: string | null, };

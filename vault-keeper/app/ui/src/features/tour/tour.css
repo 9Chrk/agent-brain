@@ -4,15 +4,17 @@
 .tour-spot, .tour-veil { position: absolute; top: 0; left: 0; pointer-events: none; }
 .tour-spot {
   border-radius: var(--radius);
-  box-shadow: 0 0 0 9999px var(--scrim), 0 0 0 2px var(--accent);
+  box-shadow: 0 0 0 9999px var(--scrim), 0 0 0 2px var(--signal), var(--signal-glow);
   opacity: 0;
   transition: transform var(--motion) var(--ease-out), opacity var(--motion);
 }
 .tour-veil { width: 100%; height: 100%; background: var(--scrim); opacity: 0; transition: opacity var(--motion); }
 .tour.is-shown .tour-spot, .tour.is-shown .tour-veil { opacity: 1; }
 .tour-bubble.panel {
-  position: fixed; top: 0; left: 0; z-index: 1;
+  position: fixed; top: 0; left: 0; z-index: 2;
   background: var(--bg-hi);
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-pop);
   opacity: 0;
   transition: transform var(--motion) var(--ease-out), opacity var(--motion);
 }

@@ -69,8 +69,7 @@ export function VkProvider({ children }: { children: ReactNode }) {
           if (e.job.state === "queued" && e.job.stage === "detect") setPulseAt(performance.now() - t0.current);
           if (e.job.state === "failed") {
             setErrorAt(Date.now());
-            fxRipple("error");
-            toast(`Échec : ${e.job.source.name} — ${e.job.last_error ?? ""}`, "error");
+            fxRipple("error"); // l'échec lui-même est présenté par le centre de notifications
           }
           if (e.job.state === "applied") {
             fxRipple("bloom"); // éclosion en losange : la signature « diamant »

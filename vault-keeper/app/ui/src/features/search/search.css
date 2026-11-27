@@ -1,0 +1,153 @@
+/* Écran Recherche : composeur façon assistant (centré à vide, ancré en bas ensuite)
+   sur un fond « gravure » ASCII propre à cet écran. */
+
+/* le titre de page générique est remplacé par celui de l'écran */
+.page:has(> .search-screen) > .page-head { display: none; }
+
+.search-screen { position: relative; z-index: 1; display: flex; flex-direction: column; min-height: calc(100vh - 52px - 28px - 64px); max-width: 780px; margin: 0 auto; }
+.search-screen {
+  --sq-glass: var(--bg-raised);
+  --sq-glass-strong: var(--bg-raised);
+  --sq-blur: none;
+  --sq-line: var(--border-strong);
+  --sq-line-hi: var(--border-strong);
+  /* focus : filet neutre ≥ 3:1 contre le fond (WCAG 1.4.11), sans violet */
+  --sq-ring: color-mix(in srgb, var(--fg) 52%, transparent);
+  --sq-ring-soft: color-mix(in srgb, var(--fg) 7%, transparent);
+  --sq-sheen: linear-gradient(transparent, transparent);
+  --sq-hl: color-mix(in srgb, var(--fg) 14%, transparent);
+}
+.search-screen .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* ---------- fond gravure (portail, fixé sur la zone de contenu) */
+.engraving {
+  position: fixed; z-index: 0; pointer-events: none; overflow: hidden;
+  --eng-paper: #0a0910; --eng-ink: #c9bcff; --eng-glow: #f3d9ff;
+  background: var(--eng-paper);
+  animation: eng-in 900ms var(--ease-out) both;
+}
+.engraving[data-tint="nuit"] { --eng-paper: #04081a; --eng-ink: #9dbcff; --eng-glow: #eef4ff; }
+.engraving[data-tint="sepia"] { --eng-paper: #efe3cb; --eng-ink: #4a3014; --eng-glow: #c9791e; }
+.engraving[data-tint="amethyste"] { --eng-paper: #241429; --eng-ink: #ebc9f0; --eng-glow: #fff0ff; }
+.engraving[data-tint="ocre"] { --eng-paper: #1f1303; --eng-ink: #f1b65a; --eng-glow: #fff1c2; }
+.engraving-canvas, .engraving-canvas canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+/* lisibilité : la gravure s'efface derrière le composeur et le fil de résultats */
+.engraving-scrim { position: absolute; inset: 0; transition: background var(--motion-slow); }
+.engraving[data-focus="center"] .engraving-scrim {
+  background:
+    radial-gradient(ellipse 46% 34% at 50% 50%, color-mix(in srgb, var(--bg) 88%, transparent) 0%, color-mix(in srgb, var(--bg) 55%, transparent) 55%, transparent 100%),
+    linear-gradient(transparent 70%, color-mix(in srgb, var(--bg) 40%, transparent));
+}
+.engraving[data-focus="column"] .engraving-scrim {
+  background:
+    linear-gradient(90deg, transparent 0%, color-mix(in srgb, var(--bg) 72%, transparent) calc(50% - 430px), color-mix(in srgb, var(--bg) 86%, transparent) 50%, color-mix(in srgb, var(--bg) 72%, transparent) calc(50% + 430px), transparent 100%),
+    linear-gradient(transparent 75%, color-mix(in srgb, var(--bg) 70%, transparent));
+}
+@keyframes eng-in { from { opacity: 0; } to { opacity: 1; } }
+
+/* ---------- outils (teinte, réindexation) */
+.search-tools { position: sticky; top: 0; z-index: 2; display: flex; justify-content: flex-end; align-items: center; gap: var(--space-2); margin: -8px 0 var(--space-2); }
+.search-tools .btn { color: var(--fg-muted); }
+.search-tools .btn:hover { color: var(--fg); }
+
+/* ---------- état vide : tout au centre */
+.search-hero { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: var(--space-3); padding-bottom: 8vh; animation: page-in var(--motion-slow) var(--ease-out) both; }
+.search-hero h1 { font-size: 28px; font-weight: 600; letter-spacing: -0.025em; margin: 0 0 var(--space-4); }
+.search-hero .composer { width: 100%; }
+
+/* ---------- composeur */
+.composer {
+  position: relative; isolation: isolate; display: flex; flex-direction: column; gap: 8px; padding: 14px 12px 10px 16px; border-radius: 16px; text-align: left;
+  border: 1px solid var(--sq-line-hi);
+  background: var(--sq-sheen), var(--sq-glass);
+  box-shadow: 0 12px 32px -20px #0009;
+  transition: border-color var(--motion-fast), box-shadow var(--motion);
+}
+/* le flou vit sur un calque arrière (comme Synara) : le composeur ne devient pas bloc conteneur */
+.composer::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none; }
+.composer:hover { border-color: color-mix(in srgb, var(--fg) 28%, transparent); }
+.composer:focus-within { border-color: var(--sq-ring); box-shadow: 0 0 0 3px var(--sq-ring-soft), 0 12px 32px -20px #0009; }
+/* neutralise l'anneau violet global (app.css : textarea:focus / :focus-visible) : le composeur porte le focus */
+.composer textarea, .composer textarea:focus, .composer textarea:focus-visible { resize: none; border: 0; outline: 0; box-shadow: none; background: none; color: var(--fg); font: 16px/1.5 var(--font-ui); padding: 2px 0; min-height: 28px; max-height: 160px; field-sizing: content; }
+.composer textarea::placeholder { color: var(--fg-faint); }
+.composer-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+/* sélecteur de coffre façon Codex (pilule discrète dans la barre du composeur) */
+.vault-select { position: relative; display: inline-flex; align-items: center; height: 28px; border-radius: 8px; color: var(--fg-muted); transition: background var(--motion-fast), color var(--motion-fast); }
+.vault-select:hover, .vault-select:focus-within { background: var(--hover); color: var(--fg); }
+.vault-select select { appearance: none; -webkit-appearance: none; height: 100%; border: 0; background: none; color: inherit; font: 500 12.5px var(--font-ui); padding: 0 24px 0 9px; cursor: pointer; box-shadow: none; }
+.vault-select select:focus { outline: none; box-shadow: none; }
+.vault-select:focus-within { outline: 2px solid var(--sq-ring); outline-offset: 1px; }
+.vault-select .ico { position: absolute; right: 7px; pointer-events: none; opacity: 0.8; }
+.send { width: 30px; height: 30px; border-radius: 8px; border: 0; cursor: pointer; background: var(--fg); color: var(--bg); display: grid; place-items: center; transition: opacity var(--motion-fast); }
+.send:hover:not(:disabled) { opacity: 0.88; }
+.send:active:not(:disabled) { opacity: 0.75; }
+.send:disabled { opacity: 0.25; cursor: default; }
+.send:focus-visible { outline: 2px solid var(--sq-ring); outline-offset: 2px; }
+
+/* ---------- suggestions */
+.search-screen :is(.suggestion, .vchip, .vcount, .tint-pick button, .hit-actions .btn, .ghost-btn):focus-visible { outline: 2px solid var(--sq-ring); outline-offset: 2px; }
+
+/* ---------- fil de résultats */
+.thread { flex: 1; display: flex; flex-direction: column; gap: var(--space-8); padding: var(--space-2) 0 var(--space-6); }
+.turn { display: flex; flex-direction: column; gap: var(--space-3); animation: page-in var(--motion-slow) var(--ease-out) both; }
+.ask { align-self: flex-end; max-width: 80%; }
+.ask span { display: inline-block; padding: 9px 15px; border-radius: 18px 18px 4px 18px; background: var(--sq-glass-strong); border: 1px solid var(--sq-line); white-space: pre-wrap; overflow-wrap: anywhere; }
+.answer { display: flex; flex-direction: column; gap: var(--space-3); }
+.answer-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; color: var(--fg-muted); font-size: 13px; }
+.answer-meta.err { color: var(--danger); }
+.answer-meta .ms { margin-left: auto; font: 11px var(--font-mono); color: var(--fg-faint); }
+.by-vault { display: inline-flex; gap: 4px; }
+.vcount { border: 1px solid var(--sq-line); background: none; border-radius: 999px; padding: 1px 9px; font: 11.5px var(--font-mono); color: var(--fg-muted); cursor: pointer; }
+.vcount:hover { color: var(--fg); border-color: var(--border-strong); }
+.vcount b { color: var(--fg); }
+.no-hit { color: var(--fg-muted); margin: 0; }
+.thinking { display: flex; align-items: center; gap: 10px; color: var(--fg-muted); font-size: 13px; }
+.dots-run { display: inline-flex; gap: 4px; }
+.dots-run i { width: 6px; height: 6px; border-radius: 50%; background: var(--fg-muted); animation: dot-run 1s ease-in-out infinite; }
+.dots-run i:nth-child(2) { animation-delay: 0.15s; }
+.dots-run i:nth-child(3) { animation-delay: 0.3s; }
+@keyframes dot-run { 0%, 100% { opacity: 0.25; transform: translateY(0); } 50% { opacity: 1; transform: translateY(-3px); } }
+
+.hits { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.hit { position: relative; padding: 14px 16px; border-radius: var(--radius-lg); border: 1px solid var(--sq-line); background: var(--sq-sheen), var(--sq-glass-strong); box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 6%, transparent), 0 18px 46px -28px #000b; animation: page-in var(--motion-slow) var(--ease-out) both; transition: border-color var(--motion-fast), transform var(--motion-fast) var(--ease-out), background-color var(--motion-fast); }
+.hit:hover { border-color: var(--sq-line-hi); transform: translateY(-1px); }
+/* résultat actif au clavier : filet clair + marque discrète à gauche */
+.hit:has(.hit-open:focus-visible) { border-color: var(--sq-ring); box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 8%, transparent), 0 0 0 3px var(--sq-ring-soft), 0 18px 46px -28px #000b; }
+.hit:has(.hit-open:focus-visible)::before { content: ""; position: absolute; left: -1px; top: 14px; bottom: 14px; width: 2px; border-radius: 2px; background: var(--fg); }
+.hit-open { all: unset; cursor: pointer; border-radius: 4px; }
+.hit-open:hover { text-decoration: underline; text-decoration-color: var(--sq-line-hi); text-underline-offset: 3px; }
+.hit-open:focus-visible { outline: none; }
+.hit-head { display: flex; align-items: baseline; gap: var(--space-3); }
+.hit h3 { margin: 0; font-size: 15.5px; font-weight: 600; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.rel { width: 46px; height: 3px; border-radius: 2px; background: var(--bg-sunken); overflow: hidden; flex: none; }
+.rel i { display: block; height: 100%; background: color-mix(in srgb, var(--fg) 55%, transparent); transform-origin: left; }
+.hit-meta { display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 3px; font: 12px var(--font-mono); color: var(--fg-faint); }
+.vault-tag { color: var(--fg-muted); }
+.path { overflow-wrap: anywhere; }
+.snippet { margin: 8px 0 0; color: var(--fg-muted); font-size: 13.5px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.search-screen mark { background: var(--sq-hl); color: var(--fg); border-radius: 3px; padding: 0 2px; box-shadow: 0 -1px 0 color-mix(in srgb, var(--fg) 45%, transparent) inset; }
+.hit-actions { display: flex; gap: 6px; margin-top: 10px; }
+.hit-actions .btn { background: transparent; border-color: var(--sq-line); }
+.hit-actions .btn:hover { border-color: var(--sq-line-hi); }
+
+/* ---------- composeur ancré en bas */
+.dock { position: sticky; bottom: 0; z-index: 2; padding: var(--space-4) 0 var(--space-3); background: linear-gradient(transparent, color-mix(in srgb, var(--bg) 92%, transparent) 26%, var(--bg) 60%); }
+.hit { scroll-margin: 72px 0 190px; }
+/* le dock colle au vrai bord bas : sans le rembourrage du conteneur, plus de résultats visibles dessous */
+.content:has(.search-screen) { padding-bottom: 0; }
+.search-screen:not(.is-empty) .dock { padding-bottom: var(--space-6); }
+.search-screen.is-empty { padding-bottom: 48px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .engraving, .search-hero, .turn, .hit { animation: none; }
+  .dots-run i { animation: none; opacity: 0.7; }
+  .hit, .hit:hover, .suggestion:hover, .send:hover:not(:disabled) { transform: none; }
+}
+
+
+/* recherches récentes : du texte, pas des pilules (seulement l'historique réel) */
+.recent { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: center; gap: 4px 14px; margin-top: var(--space-4); font-size: 13px; }
+.dock .recent { justify-content: flex-start; margin: 8px 0 0 4px; }
+.recent-l { font: 500 11px var(--font-mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--fg-faint); }
+.recent-q { border: 0; background: none; padding: 0; color: var(--fg-muted); font: inherit; cursor: pointer; text-decoration: underline; text-decoration-color: transparent; text-underline-offset: 3px; transition: color var(--motion-fast), text-decoration-color var(--motion-fast); }
+.recent-q:hover, .recent-q:focus-visible { color: var(--fg); text-decoration-color: var(--border-strong); }

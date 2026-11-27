@@ -6,6 +6,7 @@
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use tauri::image::Image;
 use tauri::menu::{CheckMenuItem, IsMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::{TrayIcon, TrayIconBuilder};
 use tauri::{AppHandle, Manager, Wry};
@@ -14,6 +15,8 @@ use vk_engine::Engine;
 use vk_types::system::ThermalMode;
 use vk_types::PauseScope;
 
+/// Icône de la barre de menus (44×44, niveaux de gris + alpha), embarquée à la compilation.
+const TRAY_ICON: Image<'static> = tauri::include_image!("icons/tray-template.png");
 /// Identifiant du tray pour `app.tray_by_id`.
 const TRAY_ID: &str = "main";
 /// Délai minimal entre deux reconstructions du menu.
@@ -148,12 +151,14 @@ fn apply_menu_action(engine: &Engine, id: &str) {
 /// Crée le tray, lance le fil de rafraîchissement et demande le premier rafraîchissement.
 pub fn install(app: &AppHandle, engine: Arc<Engine>) -> tauri::Result<TrayRefresh> {
     let menu = Menu::with_items(app, &[&MenuItem::with_id(app, "quit", "Quitter", true, None::<&str>)?])?;
-    let mut b =
-        TrayIconBuilder::with_id(TRAY_ID).menu(&menu).tooltip("Vault Keeper").on_menu_event(|app, ev| on_menu(app, ev.id().as_ref()));
-    if let Some(icon) = app.default_window_icon() {
-        b = b.icon(icon.clone());
-    }
-    let _tray: TrayIcon = b.build(app)?;
+    // Icône monochrome « template » : macOS la teinte selon la barre de menus (clair/sombre).
+    let _tray: TrayIcon = TrayIconBuilder::with_id(TRAY_ID)
+        .icon(TRAY_ICON)
+        .icon_as_template(true)
+        .menu(&menu)
+        .tooltip("Vault Keeper")
+        .on_menu_event(|app, ev| on_menu(app, ev.id().as_ref()))
+        .build(app)?;
 
     let (tx, rx) = mpsc::channel::<()>();
     let handle = app.clone();
