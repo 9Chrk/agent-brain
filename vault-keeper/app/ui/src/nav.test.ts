@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { PAGES, SECTIONS, inMenu, tabsOf } from "./nav";
+import { PAGE_UI } from "./features/onboarding/view";
 
 describe("navigation", () => {
   it("une seule entrée par fonction, raccourcis uniques", () => {
@@ -23,5 +24,13 @@ describe("navigation", () => {
 
   it("chaque onglet pointe vers un parent existant", () => {
     for (const p of PAGES) if (p.parent) expect(PAGES.some((q) => q.id === p.parent), p.id).toBe(true);
+  });
+
+  it("la configuration guidée nomme les sections comme le menu", () => {
+    for (const [id, ui] of Object.entries(PAGE_UI)) {
+      const page = PAGES.find((p) => p.id === id);
+      expect(page, id).toBeDefined();
+      expect({ label: page!.label, icon: page!.icon, key: page!.key }).toEqual(ui);
+    }
   });
 });

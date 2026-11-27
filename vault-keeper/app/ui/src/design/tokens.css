@@ -1,53 +1,69 @@
-/* DA « Obsidienne sobre » v3 (lot B3) — calquée sur Synara (apps/web/src/index.css) :
-   - aucun verre, aucun flou : des surfaces opaques presque identiques, séparées par des filets de 0,5 à 1 px ;
-   - neutres purs (pas de teinte bleutée), noir #0e0e0e, texte neutral-100 / neutral-500 ;
-   - l'action principale est remplie de la couleur du texte (blanc sur sombre, noir sur clair), pas de violet ;
-   - une seule couleur de signal, rare (point « à traiter », activité en cours) ;
+/* DA « Obsidienne » (lot B3) — SOMBRE UNIQUEMENT (le thème clair a été retiré à la demande de l'utilisateur).
+   - coquille sobre façon Synara : noirs neutres, filets de 0,5 à 1 px, surfaces opaques, aucun verre ;
+   - l'action principale est remplie de la couleur du texte (blanc sur noir) ;
+   - UNE seule couleur d'accent, le violet du cerveau et du fond ASCII (--signal) : focus du cortex, traînée ASCII,
+     « à traiter », activité en cours. Vert / ambre / rouge ne servent qu'aux états (appliqué, attention, erreur) ;
    - rayons 6 / 10 / 13 px, contrôles de 32 px, texte d'interface 13 px.
    Contrastes AA vérifiés (texte ≥ 4,5:1 sur --bg-panel et --bg-raised). Polices système uniquement. */
 :root {
-  color-scheme: light;
+  color-scheme: dark;
   --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, "Liberation Mono", monospace;
   --font-ui: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
 
-  /* clair (Synara : #fcfcfc, carte blanche, filets noirs 5 %) */
-  --bg: #f7f7f7; /* bande de la coquille (barre latérale + barre du haut) */
-  --bg-side: #f7f7f7;
-  --bg-panel: #fcfcfc; /* bloc de contenu encadré */
-  --bg-raised: #ffffff; /* cartes, panneaux */
-  --bg-sunken: #f2f2f2;
-  --bg-hi: #ffffff;
-  --hover: #0000000a;
-  --active: #0000000f;
-  --fg: #262626; /* neutral-800, 14:1 */
-  --fg-muted: #636363; /* 5,9:1 sur --bg-panel */
-  --fg-faint: #a3a3a3; /* décoratif */
-  --border: #0000000d;
-  --border-strong: #0000001a;
-  --divider: #0000000d;
-  --shell-line: #0000001a; /* contour du bloc de contenu */
-  --primary: #171717;
-  --primary-fg: #ffffff;
-  --accent: #171717; /* l'« accent » est neutre : il suit l'action principale */
-  --accent-2: #404040;
-  --accent-fg: #ffffff;
-  --accent-soft: #0000000a;
-  --accent-line: #00000024;
-  --signal: #2e7ff2; /* seul point de couleur : à traiter, en cours */
-  --ok: #047857;
-  --warn: #b45309;
-  --danger: #b91c1c;
-  /* fond ASCII : il garde ses couleurs (traînée et ondes violettes) — c'est l'identité de l'app */
-  --glyph: #18181b17;
-  --glyph-hot: #6d4aff50;
-  --glyph-hot2: #8b6cff;
+  /* surfaces (Synara : fond #0e0e0e, cartes à 1–3 % de blanc) */
+  --bg: #0e0e0e; /* bande de la coquille (barre latérale + barre du haut) */
+  --bg-side: #0e0e0e;
+  --bg-panel: #121212; /* bloc de contenu encadré */
+  --bg-raised: #161616; /* cartes, panneaux */
+  --bg-sunken: #0b0b0b;
+  --bg-hi: #1a1a1a;
+  --hover: #ffffff0a;
+  --active: #ffffff10;
+
+  /* texte */
+  --fg: #f5f5f5; /* 18:1 */
+  --fg-muted: #8f8f8f; /* 6,0:1 sur --bg-panel */
+  --fg-faint: #525252; /* décoratif / tertiaire */
+
+  /* filets */
+  --border: #ffffff0d;
+  --border-strong: #ffffff17;
+  --divider: #ffffff0a;
+  --shell-line: #ffffff17; /* contour du bloc de contenu */
+
+  /* action principale (neutre) */
+  --primary: #f5f5f5;
+  --primary-fg: #111111;
+  --accent: #f5f5f5;
+  --accent-2: #d4d4d4;
+  --accent-fg: #111111;
+  --accent-soft: #ffffff0f;
+  --accent-line: #ffffff24;
+
+  /* l'accent unique : le violet du cortex (#8b7cff → #a598ff), partagé avec le fond ASCII */
+  --signal: #a598ff; /* 7,9:1 sur --bg */
+  --signal-deep: #8b7cff;
+  --signal-soft: #a598ff1a;
+  --signal-line: #a598ff52;
+  --signal-glow: 0 0 12px #8b7cff66;
+
+  /* états */
+  --ok: #34d399;
+  --warn: #fbbf24;
+  --danger: #f87171;
+
+  /* fond ASCII (traînée et ondes violettes = identité de l'app) */
+  --glyph: #ffffff12;
+  --glyph-hot: #a598ff4d;
+  --glyph-hot2: #a598ff;
+
   --facet: none;
   --shadow: none;
-  --shadow-pop: 0 1px 2px #0000000d, 0 12px 32px -12px #00000026;
-  --scrim: #00000033;
-  --ring: #a3a3a3;
-  --nav-icon: #737373;
-  --nav-active-bg: #0000000d;
+  --shadow-pop: 0 0 0 1px #ffffff12, 0 16px 40px -12px #000000cc;
+  --scrim: #00000099;
+  --ring: #a598ffa6; /* focus clavier : le violet, atténué */
+  --nav-icon: #8a8a8a;
+  --nav-active-bg: #ffffff0f;
   --nav-active-shadow: none;
 
   /* compatibilité : anciens jetons « verre » ramenés à des surfaces opaques */
@@ -82,85 +98,6 @@
   --motion: 180ms;
   --motion-slow: 280ms;
   --stagger: 24ms;
-}
-
-/* sombre (Synara : fond #0e0e0e, cartes à 1 % de blanc, filets blancs 4 à 9 %) */
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    color-scheme: dark;
-    --bg: #0e0e0e;
-    --bg-side: #0e0e0e;
-    --bg-panel: #121212;
-    --bg-raised: #161616;
-    --bg-sunken: #0b0b0b;
-    --bg-hi: #1a1a1a;
-    --hover: #ffffff0a;
-    --active: #ffffff10;
-    --fg: #f5f5f5; /* 18:1 */
-    --fg-muted: #8f8f8f; /* 6,0:1 sur --bg-panel */
-    --fg-faint: #525252;
-    --border: #ffffff0d;
-    --border-strong: #ffffff17;
-    --divider: #ffffff0a;
-    --shell-line: #ffffff17;
-    --primary: #f5f5f5;
-    --primary-fg: #111111;
-    --accent: #f5f5f5;
-    --accent-2: #d4d4d4;
-    --accent-fg: #111111;
-    --accent-soft: #ffffff0f;
-    --accent-line: #ffffff24;
-    --signal: #6b9bff;
-    --ok: #34d399;
-    --warn: #fbbf24;
-    --danger: #f87171;
-    --glyph: #ffffff12;
-    --glyph-hot: #a598ff4d;
-    --glyph-hot2: #a598ff;
-    --shadow-pop: 0 0 0 1px #ffffff12, 0 16px 40px -12px #000000cc;
-    --scrim: #00000099;
-    --ring: #737373;
-    --nav-icon: #8a8a8a;
-    --nav-active-bg: #ffffff0f;
-  }
-}
-
-:root[data-theme="dark"] {
-  color-scheme: dark;
-  --bg: #0e0e0e;
-  --bg-side: #0e0e0e;
-  --bg-panel: #121212;
-  --bg-raised: #161616;
-  --bg-sunken: #0b0b0b;
-  --bg-hi: #1a1a1a;
-  --hover: #ffffff0a;
-  --active: #ffffff10;
-  --fg: #f5f5f5;
-  --fg-muted: #8f8f8f;
-  --fg-faint: #525252;
-  --border: #ffffff0d;
-  --border-strong: #ffffff17;
-  --divider: #ffffff0a;
-  --shell-line: #ffffff17;
-  --primary: #f5f5f5;
-  --primary-fg: #111111;
-  --accent: #f5f5f5;
-  --accent-2: #d4d4d4;
-  --accent-fg: #111111;
-  --accent-soft: #ffffff0f;
-  --accent-line: #ffffff24;
-  --signal: #6b9bff;
-  --ok: #34d399;
-  --warn: #fbbf24;
-  --danger: #f87171;
-  --glyph: #ffffff12;
-  --glyph-hot: #a598ff4d;
-  --glyph-hot2: #a598ff;
-  --shadow-pop: 0 0 0 1px #ffffff12, 0 16px 40px -12px #000000cc;
-  --scrim: #00000099;
-  --ring: #737373;
-  --nav-icon: #8a8a8a;
-  --nav-active-bg: #ffffff0f;
 }
 
 @media (prefers-reduced-motion: reduce) {

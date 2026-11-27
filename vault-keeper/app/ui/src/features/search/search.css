@@ -17,7 +17,6 @@
   --sq-sheen: linear-gradient(transparent, transparent);
   --sq-hl: color-mix(in srgb, var(--fg) 14%, transparent);
 }
-:root[data-theme="light"] .search-screen { --sq-ring: color-mix(in srgb, var(--fg) 60%, transparent); }
 .search-screen .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 /* ---------- fond gravure (portail, fixé sur la zone de contenu) */
@@ -27,8 +26,6 @@
   background: var(--eng-paper);
   animation: eng-in 900ms var(--ease-out) both;
 }
-:root[data-theme="light"] .engraving[data-tint="theme"] { --eng-paper: #f4f2f8; --eng-ink: #2c1f6b; --eng-glow: #b14bd8; }
-@media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) .engraving[data-tint="theme"] { --eng-paper: #f4f2f8; --eng-ink: #2c1f6b; --eng-glow: #b14bd8; } }
 .engraving[data-tint="nuit"] { --eng-paper: #04081a; --eng-ink: #9dbcff; --eng-glow: #eef4ff; }
 .engraving[data-tint="sepia"] { --eng-paper: #efe3cb; --eng-ink: #4a3014; --eng-glow: #c9791e; }
 .engraving[data-tint="amethyste"] { --eng-paper: #241429; --eng-ink: #ebc9f0; --eng-glow: #fff0ff; }

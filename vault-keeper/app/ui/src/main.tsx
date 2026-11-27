@@ -5,10 +5,9 @@ import "./design/app.css";
 import { App } from "./App";
 import { VkProvider } from "./store";
 
-// thème mémorisé, appliqué avant le premier rendu (pas de flash)
+// L'app est sombre uniquement : on oublie un éventuel ancien choix de thème.
 try {
-  const t = localStorage.getItem("vk.theme");
-  if (t === "dark" || t === "light") document.documentElement.dataset.theme = t;
+  localStorage.removeItem("vk.theme");
 } catch {
   /* stockage indisponible */
 }

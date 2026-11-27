@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Question } from "../../ipc/api";
-import { estimateTotal, initialDraft, isEmpty, optionGlyph, progressRatio, remainingCount, shortLabel, shortOption, splitQuestion, summaryLines, toggleOption } from "./view";
+import { estimateTotal, groupBySection, nextSteps, sectionOf, initialDraft, isEmpty, optionGlyph, progressRatio, remainingCount, shortLabel, shortOption, splitQuestion, summaryLines, toggleOption } from "./view";
 import { MOCK_QUESTIONNAIRE } from "../../ipc/mock-questionnaire";
 
 const q = (id: string, kind: Question["kind"], extra: Partial<Question> = {}): Question => ({ id, question: `${id} ?`, kind, options: [], next: {}, ...extra });
@@ -110,5 +110,28 @@ describe("splitQuestion : les indications restent un sous-titre", () => {
     }
     const kinds = new Set(MOCK_QUESTIONNAIRE.filter((q) => splitQuestion(q).notes.length).map((q) => q.kind));
     for (const k of ["single", "text", "path", "number"]) expect(kinds).toContain(k);
+  });
+});
+
+describe("onboarding — visite de l'app", () => {
+  it("chaque réponse est rangée dans la section où on la retrouve", () => {
+    const lines = [
+      { id: "vault_path", key: "Coffre", value: "~/Obsidian" },
+      { id: "llm_mode", key: "Moteur IA", value: "Clé API" },
+      { id: "language", key: "Langue", value: "fr" },
+      { id: "inconnue", key: "?", value: "x" },
+    ];
+    const g = groupBySection(lines);
+    expect(g.map((x) => x.section)).toEqual(["vaults", "models", "watch", "settings"]);
+    expect(g[0].lines.map((l) => l.id)).toEqual(["vault_path"]);
+    expect(g[2].lines).toEqual([]);
+    expect(g[3].lines.map((l) => l.id)).toEqual(["language", "inconnue"]);
+    expect(sectionOf("budget")).toBe("models");
+  });
+
+  it("premiers pas : clé API si besoin, dossier à suivre s'il n'y en a pas, trois au plus", () => {
+    expect(nextSteps({}).map((s) => s.go)).toEqual(["drop", "watch", "vaults"]);
+    expect(nextSteps({ llm_mode: ["api"], watch_dir: "~/Downloads" }).map((s) => s.go)).toEqual(["drop", "models", "vaults"]);
+    expect(nextSteps({ llm_mode: ["api"] }).map((s) => s.go)).toEqual(["drop", "models", "watch"]);
   });
 });

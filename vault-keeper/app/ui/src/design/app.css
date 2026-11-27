@@ -1,6 +1,7 @@
 /* Styles de l'app (DA Obsidienne sobre v3, lot B3 — calquée sur Synara) : coquille d'un seul ton (barre du haut + barre latérale),
    contenu dans un bloc encadré d'un filet fin, surfaces opaques, aucun flou ni reflet. Animations : uniquement transform / opacity.
-   L'action principale est remplie de la couleur du texte ; --signal (bleu) est la seule couleur, réservée à « à traiter / en cours ». */
+   L'action principale est remplie de la couleur du texte ; --signal (le violet du cortex) est la seule couleur d'accent :
+   « à traiter », « en cours », focus. Vert / ambre / rouge = états uniquement. */
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; margin: 0; }
 body { background: var(--bg); color: var(--fg); font: 13px/1.5 var(--font-ui); -webkit-font-smoothing: antialiased; overflow: hidden; }
@@ -43,7 +44,7 @@ h1, h2, h3 { margin: 0; font-weight: 600; letter-spacing: -0.005em; }
 .crumbs .sep { color: var(--fg-faint); }
 .crumb-anim { display: inline-block; animation: fade var(--motion) var(--ease-out) both; }
 .top-stats { display: flex; gap: var(--space-4); padding: 0 10px; color: var(--fg-muted); font-family: var(--font-mono); font-size: 11px; }
-.top-stats .live { color: var(--signal); }
+.top-stats .live { color: var(--fg-muted); }
 .search-btn { display: flex; align-items: center; gap: 10px; color: var(--fg-muted); }
 
 .sidebar { position: relative; z-index: 2; display: flex; flex-direction: column; min-height: 0; padding: 4px 8px 8px 10px; }
@@ -208,8 +209,8 @@ textarea.code { width: 100%; font-family: var(--font-mono); font-size: 12px; }
 .dots { display: inline-flex; align-items: flex-end; gap: 2px; height: 28px; }
 .dots i { width: 4px; height: calc(var(--h) * 100%); min-height: 2px; background: radial-gradient(circle, var(--fg-muted) 1.2px, transparent 1.4px) 0 0 / 4px 4px; transform-origin: bottom; animation: grow var(--motion-slow) var(--ease-out) both; }
 .dots i.cold { background-image: radial-gradient(circle, var(--fg-faint) 1.2px, transparent 1.4px); }
-.dots i.hot { background-image: radial-gradient(circle, var(--accent) 1.2px, transparent 1.4px); }
-.ticks { display: flex; gap: 2px; } .ticks i { flex: 1; height: 8px; border-radius: 1px; background: var(--border); transition: background var(--motion); } .ticks i.on { background: var(--fg); } .ticks i.acc { background: var(--accent); }
+.dots i.hot { background-image: radial-gradient(circle, var(--signal) 1.2px, transparent 1.4px); }
+.ticks { display: flex; gap: 2px; } .ticks i { flex: 1; height: 8px; border-radius: 1px; background: var(--border); transition: background var(--motion); } .ticks i.on { background: var(--fg); } .ticks i.acc { background: var(--signal); }
 .usage-card { margin: 0 2px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-raised); display: flex; flex-direction: column; gap: 6px; }
 .usage-card .l { font: 500 10.5px var(--font-mono); color: var(--fg-muted); display: flex; justify-content: space-between; }
 .usage-card .v { font: 500 16px var(--font-ui); letter-spacing: -0.02em; } .usage-card .v small { font-size: 12px; color: var(--fg-muted); }
@@ -225,7 +226,7 @@ textarea.code { width: 100%; font-family: var(--font-mono); font-size: 12px; }
 /* ---------- accueil */
 .home { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: var(--space-6); min-height: calc(100vh - 250px); }
 .dropzone { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-3); border: 1px dashed var(--border-strong); border-radius: var(--radius-lg); min-height: 380px; text-align: center; padding: var(--space-8); background: color-mix(in srgb, var(--bg-raised) 50%, transparent); transition: border-color var(--motion), background var(--motion), transform var(--motion) var(--ease-out); }
-.dropzone.over { border-color: var(--accent); border-style: solid; background: var(--accent-soft); transform: scale(1.01); }
+.dropzone.over { border-color: var(--signal-line); border-style: solid; background: var(--signal-soft); transform: scale(1.01); }
 .dropzone.over .drop-logo { transform: translateY(-6px) scale(1.06); }
 .drop-logo { transition: transform var(--motion-slow) var(--ease-spring); }
 .drop-title { font-size: 20px; font-weight: 600; letter-spacing: -0.01em; }
@@ -233,7 +234,7 @@ textarea.code { width: 100%; font-family: var(--font-mono); font-size: 12px; }
 .drop-paused { color: var(--warn); font-size: 13px; }
 .feed { display: flex; flex-direction: column; background: var(--bg-raised); box-shadow: var(--shadow); border: 1px solid var(--border); border-radius: var(--radius); padding: var(--space-4); overflow-y: auto; max-height: calc(100vh - 250px); }
 .feed h3 { display: flex; align-items: center; gap: 8px; font: 600 13px var(--font-ui); color: var(--fg); margin: 0 0 var(--space-2); }
-.feed h3 .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ok); animation: pulse 2s infinite; }
+.feed h3 .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--signal); animation: pulse 2s infinite; }
 .jobs, .log, .list { list-style: none; margin: 0 0 var(--space-4); padding: 0; }
 .job { padding: 9px 0; border-bottom: 1px solid var(--border); animation: rise var(--motion) var(--ease-out) both; }
 .job-line { display: flex; justify-content: space-between; gap: var(--space-2); align-items: center; }
@@ -251,11 +252,13 @@ textarea.code { width: 100%; font-family: var(--font-mono); font-size: 12px; }
 .tag { display: inline-flex; align-items: center; gap: 4px; font: 11px/1.5 var(--font-mono); padding: 0 7px; border-radius: 5px; border: 1px solid var(--border-strong); white-space: nowrap; color: var(--fg-muted); }
 .tag-applied, .tag-ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 50%, transparent); }
 .tag-failed, .tag-danger { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 50%, transparent); }
-.tag-needs_review, .tag-waiting_budget, .tag-paused, .tag-warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 50%, transparent); }
-.tag-running, .tag-accent { color: var(--accent-2); border-color: var(--accent-line); background: var(--accent-soft); }
+.tag-waiting_budget, .tag-paused, .tag-warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 50%, transparent); }
+/* « à toi » : le violet, fixe (ce qui est en cours pulse) */
+.tag-needs_review { color: var(--signal); border-color: var(--signal-line); }
+.tag-running, .tag-accent { color: var(--signal); border-color: var(--signal-line); background: var(--signal-soft); }
 .stagebar { display: flex; gap: 2px; margin-top: 5px; }
 .stagebar span { flex: 1; height: 3px; background: var(--border); border-radius: 2px; transition: background var(--motion); }
-.stagebar .on { background: var(--ok); } .stagebar .cur { background: var(--accent); animation: pulse 1.2s infinite; }
+.stagebar .on { background: color-mix(in srgb, var(--fg) 46%, transparent); } .stagebar .cur { background: var(--signal); box-shadow: var(--signal-glow); animation: pulse 1.2s infinite; }
 
 .table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .table th { text-align: left; font: 500 11px var(--font-mono); color: var(--fg-muted); border-bottom: 1px solid var(--border); padding: 8px 6px; }
@@ -295,7 +298,7 @@ textarea.code { width: 100%; font-family: var(--font-mono); font-size: 12px; }
 /* squelette de chargement */
 .skeleton { position: relative; overflow: hidden; border-radius: 8px; background: var(--bg-sunken); min-height: 14px; }
 .skeleton::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, var(--hover), transparent); animation: shimmer 1.4s infinite; }
-.spinner { display: inline-block; width: 1ch; font-family: var(--font-mono); color: var(--accent); }
+.spinner { display: inline-block; width: 1ch; font-family: var(--font-mono); color: var(--signal); }
 
 /* ---------- palette ⌘K */
 .palette-backdrop { position: fixed; inset: 0; background: var(--scrim); display: flex; justify-content: center; padding-top: 12vh; z-index: 10; animation: fade var(--motion) both; }
@@ -386,3 +389,56 @@ button.stat-tile:hover { background: var(--hover); }
 .hist-actions { gap: 8px; }
 .toolbar > .btn:first-child { margin-left: auto; }
 .chips .chip::first-letter { text-transform: uppercase; }
+
+/* ---------- détails « instrument » (lot B3) : même vocabulaire que le cortex (réticule, nœuds, violet = vivant) */
+/* placement explicite : les repères de visée partagent la cellule du bloc de contenu */
+.sidebar { grid-column: 1; grid-row: 2; }
+.content { grid-column: 2; grid-row: 2; }
+.ticker { grid-row: 3; }
+.frame-marks {
+  grid-column: 2; grid-row: 2; z-index: 4; margin: 0 8px 0 0; pointer-events: none;
+  --fm: #ffffff30; --fl: 9px;
+  background:
+    linear-gradient(var(--fm), var(--fm)) left 8px top 8px / var(--fl) 1px no-repeat,
+    linear-gradient(var(--fm), var(--fm)) left 8px top 8px / 1px var(--fl) no-repeat,
+    linear-gradient(var(--fm), var(--fm)) right 8px top 8px / var(--fl) 1px no-repeat,
+    linear-gradient(var(--fm), var(--fm)) right 8px top 8px / 1px var(--fl) no-repeat,
+    linear-gradient(var(--fm), var(--fm)) left 8px bottom 8px / var(--fl) 1px no-repeat,
+    linear-gradient(var(--fm), var(--fm)) left 8px bottom 8px / 1px var(--fl) no-repeat,
+    linear-gradient(var(--fm), var(--fm)) right 8px bottom 8px / var(--fl) 1px no-repeat,
+    linear-gradient(var(--fm), var(--fm)) right 8px bottom 8px / 1px var(--fl) no-repeat;
+}
+
+/* surlignage glissant de l'élément actif (+ une encoche blanche, comme un curseur d'instrument) */
+.side-scroll { position: relative; }
+.side-scroll .nav { z-index: 1; }
+.side-scroll.gliding .nav.active { background: transparent; }
+.nav-glider { position: absolute; top: 0; left: 0; z-index: 0; border-radius: 8px; background: var(--nav-active-bg); pointer-events: none; transition: transform 340ms var(--ease-spring), width var(--motion) var(--ease-out), height var(--motion) var(--ease-out), opacity var(--motion); }
+.nav-glider::before { content: ""; position: absolute; left: 0; top: 50%; width: 2px; height: 14px; margin-top: -7px; border-radius: 0 2px 2px 0; background: var(--fg); opacity: 0.85; }
+
+/* lueur au pointeur sur le filet des surfaces (blanche : répond à la traînée ASCII sans la concurrencer) */
+.vk-card { position: relative; }
+:is(.panel, .card, .hit, .vk-card)::after {
+  content: ""; position: absolute; inset: -1px; border-radius: inherit; padding: 1px; pointer-events: none;
+  background: radial-gradient(240px circle at var(--mx, 50%) var(--my, 0%), #ffffff38, transparent 70%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude;
+  opacity: 0; transition: opacity var(--motion-slow) var(--ease-out);
+}
+:is(.panel, .card, .hit, .vk-card):hover::after { opacity: 1; }
+
+/* point vivant dans la barre du haut (violet = travail en cours) */
+.live-dot { display: inline-block; width: 5px; height: 5px; margin-right: 7px; border-radius: 50%; background: var(--fg-faint); vertical-align: 1px; }
+.top-stats .live .live-dot { background: var(--signal); box-shadow: var(--signal-glow); animation: pulse 1.6s infinite; }
+
+/* sur-titre de section au-dessus de chaque titre de page (même grammaire que l'Accueil) */
+.page-eyebrow { display: block; margin-bottom: 6px; font: 500 11px var(--font-mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--fg-faint); }
+
+@media (prefers-reduced-motion: reduce) {
+  .nav-glider { transition: none; }
+  .top-stats .live .live-dot { animation: none; }
+}
+.side-scroll > .nav-section:first-of-type { margin-top: 0; }
+
+/* texte réservé aux lecteurs d'écran */
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.decode { white-space: pre-wrap; }

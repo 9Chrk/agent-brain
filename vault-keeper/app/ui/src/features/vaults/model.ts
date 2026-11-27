@@ -123,3 +123,49 @@ export const parseFields = (s: string): string[] =>
     .split(",")
     .map((x) => x.trim())
     .filter(Boolean);
+
+// ------------------------------------------------------------------ vue liste + détail
+
+/** Glyphes partagés avec la configuration guidée (mêmes choix, même dessin). */
+export const SENS_GLYPH = { public: "░", private: "▒", secret: "▓" } as const;
+export const POLICY_GLYPH = { review: "✓", auto: "↻", never_llm: "∅" } as const;
+export const POLICY_HELP = {
+  review: "Chaque écriture t'attend dans « À réviser ».",
+  auto: "Appliqué seul au-dessus du seuil, le reste t'attend. Tout reste annulable.",
+  never_llm: "Classement par règles seulement, aucun modèle appelé.",
+} as const;
+
+/** Dernier segment d'un chemin (« ~/Obsidian/ULBVault » → « ULBVault »). */
+export function basename(path: string): string {
+  const parts = path.replace(/[\\/]+$/, "").split(/[\\/]/);
+  return parts[parts.length - 1] || path;
+}
+
+/** Couleurs des dossiers dans l'ordre (null = dossier sans couleur), pour la mini-bande de la liste. */
+export function swatches(v: VaultCfg, max = 12): (string | null)[] {
+  return Object.values(v.folders)
+    .slice(0, max)
+    .map((f) => f.color ?? null);
+}
+
+export type HealthTone = "ok" | "warn" | "unknown";
+
+/** État du dossier : trouvé et reconnu comme coffre, ou à vérifier. */
+export function healthOf(h: { exists: boolean; obsidian: boolean } | undefined): { tone: HealthTone; label: string } {
+  if (!h) return { tone: "unknown", label: "vérification…" };
+  if (!h.exists) return { tone: "warn", label: "dossier introuvable" };
+  if (!h.obsidian) return { tone: "warn", label: "pas de .obsidian/ : est-ce bien un coffre ?" };
+  return { tone: "ok", label: "coffre trouvé" };
+}
+
+/** Coffre à afficher : la sélection mémorisée si elle existe encore, sinon le coffre par défaut. */
+export function pickSelected(p: ProfileJson, wanted: string | null): string | null {
+  if (wanted && p.vaults.some((v) => v.id === wanted)) return wanted;
+  return defaultVaultId(p) ?? null;
+}
+
+/** Nombre d'entrées qui alimentent un coffre (sources suivies + règles + rôles). */
+export function feedCount(p: ProfileJson, id: string): number {
+  const r = refsOf(p, id);
+  return r.watchers.length + r.rules.length + rolesOf(r).length;
+}

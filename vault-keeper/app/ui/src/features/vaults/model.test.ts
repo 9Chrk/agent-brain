@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { mockBackend } from "../../ipc/mock";
 import type { ProfileJson } from "../../ipc/api";
-import { candidatesOf, defaultVaultId, detectionTitle, idError, parseFields, refsOf, rolesOf, setRole, summary } from "./model";
+import { basename, candidatesOf, defaultVaultId, detectionTitle, feedCount, healthOf, idError, parseFields, pickSelected, refsOf, rolesOf, setRole, summary, swatches } from "./model";
 
 const profile = () => mockBackend().profileJson();
 
@@ -80,5 +80,30 @@ describe("écran Coffres — modèle", () => {
 
   it("champs requis : texte ⇄ liste", () => {
     expect(parseFields(" title, date ,, tags")).toEqual(["title", "date", "tags"]);
+  });
+
+  it("liste : nom court, bande de couleurs, état du dossier", async () => {
+    const p = await profile();
+    expect(basename("~/Obsidian/ULBVault")).toBe("ULBVault");
+    expect(basename("C:\\Notes\\Perso\\")).toBe("Perso");
+    expect(swatches(p.vaults[0])).toEqual(["#38bdf8", "#a78bfa", null]);
+    expect(healthOf(undefined).tone).toBe("unknown");
+    expect(healthOf({ exists: false, obsidian: false }).label).toBe("dossier introuvable");
+    expect(healthOf({ exists: true, obsidian: false }).tone).toBe("warn");
+    expect(healthOf({ exists: true, obsidian: true }).tone).toBe("ok");
+  });
+
+  it("sélection : mémorisée si elle existe encore, sinon le coffre par défaut", async () => {
+    const p = await profile();
+    expect(pickSelected(p, "dev")).toBe("dev");
+    expect(pickSelected(p, "fantome")).toBe("etude");
+    expect(pickSelected(p, null)).toBe("etude");
+    expect(pickSelected({ ...p, vaults: [] }, null)).toBeNull();
+  });
+
+  it("entrées d'un coffre : sources, règles et rôles", async () => {
+    const p = await profile();
+    expect(feedCount(p, "etude")).toBe(2);
+    expect(feedCount(p, "perso")).toBe(2);
   });
 });

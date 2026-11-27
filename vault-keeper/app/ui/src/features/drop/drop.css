@@ -5,12 +5,12 @@
 .dp-target { display: flex; align-items: center; gap: var(--space-3); font-size: 13px; }
 .dp-target label { color: var(--fg-muted); }
 .dp-target select { min-width: 280px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-hi); }
-.dp-link { border: 0; background: none; padding: 0; color: var(--accent); cursor: pointer; font-size: 12px; text-transform: none; letter-spacing: 0; font-family: var(--font-ui); }
+.dp-link { border: 0; background: none; padding: 0; color: var(--fg); text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 3px; cursor: pointer; font-size: 12px; text-transform: none; letter-spacing: 0; font-family: var(--font-ui); }
 
 .dp-zone { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-2); min-height: 240px; padding: var(--space-8); text-align: center; border: 1px dashed var(--border-strong); border-radius: 14px; cursor: pointer; transition: border-color var(--motion), background var(--motion); }
 .dp-zone:hover { border-color: var(--fg-faint); }
-.dp-zone:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-.dp-zone.over { border-color: var(--accent); border-style: solid; background: var(--accent-soft); }
+.dp-zone:focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; }
+.dp-zone.over { border-color: var(--signal-line); border-style: solid; background: var(--signal-soft); }
 .dp-title { font-size: 20px; font-weight: 600; letter-spacing: -0.01em; margin-top: var(--space-2); }
 .dp-sub { color: var(--fg-muted); max-width: 52ch; font-size: 13px; }
 .dp-keys { color: var(--fg-muted); font-size: 12px; display: inline-flex; gap: 6px; align-items: center; }
@@ -20,7 +20,7 @@
 .dp-block { display: flex; flex-direction: column; gap: var(--space-2); }
 .dp-input { width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-hi); resize: vertical; font-size: 13px; }
 textarea.dp-input { font-family: var(--font-mono); font-size: 12.5px; }
-.dp-input:focus { outline: none; border-color: var(--accent); }
+.dp-input:focus { outline: none; border-color: var(--ring); }
 .dp-actions { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); }
 .dp-hint { color: var(--fg-muted); font-size: 12px; margin: 0; }
 

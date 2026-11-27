@@ -1,5 +1,5 @@
 /* Logo ASCII (brand/Logo.tsx). Le reflet n'anime que `transform`. */
-.logo-ascii { display: inline-block; flex: none; overflow: visible; color: var(--accent); }
+.logo-ascii { display: inline-block; flex: none; overflow: visible; color: var(--fg); }
 .logo-ascii .logo-glyphs { font: 600 10px var(--font-mono); text-anchor: middle; fill: currentColor; }
 .logo-ascii.logo-hand .logo-glyphs { font-weight: 700; font-size: 11px; }
 .logo-mono { color: inherit; }

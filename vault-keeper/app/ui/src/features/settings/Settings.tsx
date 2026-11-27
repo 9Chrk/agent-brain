@@ -10,7 +10,6 @@ import { readPref, writePref } from "../../components/collapse";
 export function Settings({ ascii, setAscii, go }: ScreenProps) {
   const { b, toast, refresh } = useVk();
   const [toml, setToml] = useState("");
-  const [theme, setTheme] = useState<string>(() => document.documentElement.dataset.theme ?? "auto");
   const [tint, setTint] = useState<Tint>(() => readPref<Tint>("vk.search.tint", "theme"));
   const pickTint = (t: Tint) => {
     setTint(t);
@@ -19,15 +18,6 @@ export function Settings({ ascii, setAscii, go }: ScreenProps) {
   useEffect(() => {
     b?.getProfile().then(setToml);
   }, [b]);
-  useEffect(() => {
-    if (theme === "auto") delete document.documentElement.dataset.theme;
-    else document.documentElement.dataset.theme = theme;
-    try {
-      localStorage.setItem("vk.theme", theme);
-    } catch {
-      /* préférence non mémorisée */
-    }
-  }, [theme]);
 
   return (
     <div className="stack">
@@ -39,19 +29,6 @@ export function Settings({ ascii, setAscii, go }: ScreenProps) {
               <p className="hint">Réagit à la souris et à l'activité. S'arrête fenêtre masquée et respecte « réduire les animations ».</p>
             </div>
             <button className="switch" role="switch" aria-checked={ascii} aria-label="Fond ASCII animé" onClick={() => setAscii(!ascii)} />
-          </div>
-          <div className="setting">
-            <div>
-              <b>Thème</b>
-              <p className="hint">Obsidienne est pensée sombre d'abord ; le thème clair garde les mêmes contrastes.</p>
-            </div>
-            <div className="segmented" role="group" aria-label="Thème">
-              {(["auto", "dark", "light"] as const).map((t) => (
-                <button key={t} aria-pressed={theme === t} onClick={() => setTheme(t)}>
-                  {t === "auto" ? "Système" : t === "dark" ? "Sombre" : "Clair"}
-                </button>
-              ))}
-            </div>
           </div>
           <div className="setting">
             <div>

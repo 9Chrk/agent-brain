@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AsciiBackground } from "./ascii/AsciiBackground";
 import { fxSweep } from "./ascii/bus";
 import { useVk } from "./store";
@@ -9,6 +9,8 @@ import { Splash } from "./components/Splash";
 import { Ticker, Toasts } from "./components/Live";
 import { Logo } from "./brand/Logo";
 import { Icon } from "./components/Icon";
+import { Decode } from "./components/Decode";
+import { installSpotlight } from "./components/spotlight";
 import { Onboarding } from "./features/onboarding/Onboarding";
 import { isSidebarToggle, readPref, toggleIn, usePref, visiblePages } from "./components/collapse";
 
@@ -38,6 +40,8 @@ export function App() {
     setOpening(folded.includes(id) ? id : null);
     setFolded((f) => toggleIn(f, id));
   };
+
+  useEffect(() => installSpotlight(), []);
 
   const go = (s: ScreenId) => {
     if (s !== screen) fxSweep();
@@ -81,7 +85,7 @@ export function App() {
   const costToday = status?.providers.reduce((a, p) => a + p.cost_today, 0) ?? 0;
   const review = jobs.filter((j) => j.state === "needs_review").length;
   const running = jobs.filter((j) => j.state === "running" || j.state === "queued").length;
-  const { page } = findPage(screen);
+  const { page, section } = findPage(screen);
   const Current = page.C;
   // un onglet (Machine, Sécurité) allume son parent dans le menu
   const menuId = page.parent ?? page.id;
@@ -89,6 +93,15 @@ export function App() {
   const head = tabs[0] ?? page;
   const firstRun = status !== null && status.vaults.length === 0;
   const counts: Record<string, number> = { review, queue: running };
+
+  // le surlignage de l'élément actif glisse d'une entrée à l'autre (au lieu de sauter)
+  const sideScroll = useRef<HTMLDivElement>(null);
+  const [glide, setGlide] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
+  useLayoutEffect(() => {
+    const box = sideScroll.current;
+    const el = box?.querySelector<HTMLElement>(".nav.active");
+    setGlide(el ? { x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight } : null);
+  }, [menuId, collapsed, folded]);
 
   const renderSection = (s: Section) => {
     const isFolded = folded.includes(s.id);
@@ -149,7 +162,10 @@ export function App() {
           </button>
           <div className="top-dock" role="toolbar" aria-label="Outils">
             <div className="top-stats" aria-live="polite">
-              <span title="Jobs en attente et estimation">{status ? `${status.pending_jobs} en attente ≈ ${fmtTokens(status.pending_tokens)} tok` : "…"}</span>
+              <span className={running ? "live" : ""} title="Jobs en attente et estimation">
+                <i className="live-dot" aria-hidden="true" />
+                {status ? `${status.pending_jobs} en attente ≈ ${fmtTokens(status.pending_tokens)} tok` : "…"}
+              </span>
             </div>
             <span className="dock-sep" aria-hidden="true" />
             <button className="btn btn-ghost search-btn" onClick={() => setPalette(true)} title="Palette de commandes">
@@ -164,7 +180,14 @@ export function App() {
         </header>
 
         <nav className="sidebar" aria-label="Écrans">
-          <div className="side-scroll">{SECTIONS.filter((s) => !s.foot).map(renderSection)}</div>
+          <div className={`side-scroll${glide ? " gliding" : ""}`} ref={sideScroll}>
+            <span
+              className="nav-glider"
+              aria-hidden="true"
+              style={glide ? { width: glide.w, height: glide.h, transform: `translate(${glide.x}px, ${glide.y}px)` } : { opacity: 0 }}
+            />
+            {SECTIONS.filter((s) => !s.foot).map(renderSection)}
+          </div>
           <div className="sidebar-foot">
             <div className="usage-card" title="Tokens et coût estimé aujourd'hui" aria-hidden={collapsed}>
               <div className="l">
@@ -184,10 +207,13 @@ export function App() {
             <Onboarding go={go} ascii={ascii} setAscii={setAscii} />
           ) : (
             <div className="page" key={page.id}>
-              {page.id !== "home" && page.id !== "search" && (
+              {page.id !== "home" && page.id !== "search" && page.id !== "onboarding" && (
                 <header className={`page-head${tabs.length ? " has-tabs" : ""}`}>
                   <div>
-                    <h1>{head.label}</h1>
+                    {(section.label || section.foot) && <span className="page-eyebrow">{section.label || "Système"}</span>}
+                    <h1>
+                      <Decode text={head.label} />
+                    </h1>
                     <p>{page.blurb}</p>
                   </div>
                   {tabs.length > 0 && (
@@ -205,6 +231,7 @@ export function App() {
             </div>
           )}
         </main>
+        <div className="frame-marks" aria-hidden="true" />
         <Ticker />
       </div>
       <Toasts />

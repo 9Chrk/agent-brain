@@ -183,3 +183,69 @@ export function summaryLines(qs: Question[], answers: Record<string, Answer>, or
   }
   return out;
 }
+
+// ------------------------------------------------------------------ où retrouver chaque réponse
+
+/** Section de l'app où se retrouve (et se modifie) chaque réponse : le questionnaire sert aussi de visite. */
+export const SECTION_OF: Record<string, string> = {
+  vault_path: "vaults",
+  usage: "vaults",
+  structure: "vaults",
+  sensitivity: "vaults",
+  automation: "vaults",
+  llm_mode: "models",
+  api_provider: "models",
+  agent_choice: "models",
+  local_model: "models",
+  budget: "models",
+  file_types: "watch",
+  watch_dir: "watch",
+  language: "settings",
+  custom_needs: "settings",
+};
+
+/** Ordre d'affichage des groupes (celui du menu). */
+export const SECTION_ORDER = ["vaults", "models", "watch", "settings"] as const;
+
+/** Section d'une question (repli : Réglages). */
+export const sectionOf = (id: string): string => SECTION_OF[id] ?? "settings";
+
+export interface SummaryGroup {
+  section: string;
+  lines: SummaryLine[];
+}
+
+/** Lignes du profil rangées par section de l'app, toutes les sections présentes (même vides), dans l'ordre du menu. */
+export function groupBySection(lines: SummaryLine[]): SummaryGroup[] {
+  return SECTION_ORDER.map((section) => ({ section, lines: lines.filter((l) => sectionOf(l.id) === section) }));
+}
+
+export interface NextStep {
+  /** Écran à ouvrir. */
+  go: GuidePage;
+  title: string;
+  sub: string;
+}
+
+/** Premiers pas proposés à la fin, selon les réponses (clé API à ajouter, dossier à suivre…). */
+export function nextSteps(answers: Record<string, Answer>): NextStep[] {
+  const pick = (id: string) => {
+    const a = answers[id];
+    return Array.isArray(a) ? a[0] : a?.trim() || undefined;
+  };
+  const steps: NextStep[] = [{ go: "drop", title: "Déposer un premier fichier", sub: "Un PDF, une page web ou du texte collé : suis-le jusqu'à la revue." }];
+  if (pick("llm_mode") === "api") steps.push({ go: "models", title: "Ajouter ta clé API", sub: "Elle part dans le trousseau du système, jamais dans le profil." });
+  if (!pick("watch_dir")) steps.push({ go: "watch", title: "Suivre un dossier", sub: "Téléchargements, captures… ce qui y tombe arrive tout seul." });
+  steps.push({ go: "vaults", title: "Vérifier ton coffre", sub: "Ce qui y arrive, sa confidentialité et ses dossiers." });
+  return steps.slice(0, 3);
+}
+
+/** Libellé, icône et raccourci des écrans cités par le guide, comme dans le menu (cohérence vérifiée dans nav.test.ts). */
+export const PAGE_UI = {
+  drop: { label: "Déposer", icon: "drop", key: "1" },
+  vaults: { label: "Coffres", icon: "vaults", key: "8" },
+  models: { label: "Modèles", icon: "models", key: "7" },
+  watch: { label: "Sources", icon: "watch", key: "5" },
+  settings: { label: "Réglages", icon: "settings", key: "9" },
+} as const;
+export type GuidePage = keyof typeof PAGE_UI;

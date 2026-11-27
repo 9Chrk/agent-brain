@@ -523,7 +523,7 @@ export function createCortex(host: HTMLElement, graph: CortexGraph, dust: DustCl
         show(ov.crosshair, 1);
         const left = opts.leftInset?.() ?? 0;
         set(ov.chLeft, { x1: left, y1: fy, x2: Math.max(left, fx - gap), y2: fy });
-        set(ov.chRight, { x1: Math.min(W, fx + gap), y1: fy, x2: W, y2: fy });
+        set(ov.chRight, { x1: Math.min(right, fx + gap), y1: fy, x2: right, y2: fy });
         set(ov.chTop, { x1: fx, y1: 0, x2: fx, y2: Math.max(0, fy - gap) });
         set(ov.chBottom, { x1: fx, y1: Math.min(H, fy + gap), x2: fx, y2: H });
       } else show(ov.crosshair, 0);

@@ -27,8 +27,8 @@
 .splash-art {
   position: absolute;
   inset: 0;
-  color: var(--accent);
-  text-shadow: 0 0 18px color-mix(in srgb, var(--accent) 45%, transparent);
+  color: var(--signal);
+  text-shadow: 0 0 18px color-mix(in srgb, var(--signal) 45%, transparent);
 }
 
 .splash-name {
@@ -63,9 +63,9 @@
 .splash-log li.done { color: var(--fg-muted); }
 .splash-log li.done .st { color: var(--fg-faint); }
 .splash-log li.cur { color: var(--fg); }
-.splash-log li.cur .st { color: var(--accent); }
+.splash-log li.cur .st { color: var(--signal); }
 .splash-log li.ok { color: var(--fg); }
-.splash-log li.ok .st { color: var(--accent); }
+.splash-log li.ok .st { color: var(--signal); }
 .splash-log .caret { display: inline-block; width: 0.6ch; height: 11px; vertical-align: -1px; background: currentColor; animation: splash-caret 1s steps(1) infinite; }
 @keyframes splash-line { from { opacity: 0; transform: translateY(4px); } }
 @keyframes splash-caret { 50% { opacity: 0; } }

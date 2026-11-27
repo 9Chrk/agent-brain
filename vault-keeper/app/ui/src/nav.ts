@@ -79,7 +79,7 @@ export const SECTIONS: Section[] = [
       { id: "watch", label: "Sources", icon: "watch", key: "5", blurb: "Les dossiers surveillés et ce qu'ils envoient vers tes coffres.", C: Watchers },
       { id: "routing", label: "Aiguillage", icon: "routing", key: "6", blurb: "Où va chaque fichier, et quel modèle le traite.", C: Routing },
       { id: "models", label: "Modèles", icon: "models", key: "7", blurb: "Tes LLM : interrupteurs, consommation, ajout guidé.", C: Llm },
-      { id: "vaults", label: "Coffres", icon: "vaults", key: "8", blurb: "Une carte par destination Obsidian : sa config et ce qui y arrive.", C: Vaults },
+      { id: "vaults", label: "Coffres", icon: "vaults", key: "8", blurb: "Tes coffres Obsidian : ce qui y arrive, ce qui peut en sortir, comment ils se rangent.", C: Vaults },
     ],
   },
   {

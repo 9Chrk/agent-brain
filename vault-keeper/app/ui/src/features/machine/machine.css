@@ -1,11 +1,11 @@
 /* Écran Machine : variables CSS uniquement ; animations transform/opacity. */
 .mc-label { font: 600 10.5px var(--font-mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--fg-muted); }
-.mc-live { font: 10.5px var(--font-mono); letter-spacing: 0.1em; color: var(--accent); animation: mc-pulse 3s ease-in-out infinite; }
+.mc-live { font: 10.5px var(--font-mono); letter-spacing: 0.1em; color: var(--signal); animation: mc-pulse 3s ease-in-out infinite; }
 
 .mc-tone-ok { color: var(--ok); }
 .mc-tone-warn { color: var(--warn); }
 .mc-tone-danger { color: var(--danger); }
-.mc-tone-accent { color: var(--accent); }
+.mc-tone-accent { color: var(--signal); }
 .mc-tone-muted { color: var(--fg-muted); }
 
 .mc-hero { display: grid; grid-template-columns: minmax(220px, 300px) 1fr; gap: var(--space-6); align-items: center; }
@@ -37,7 +37,7 @@
 .mc-explain { list-style: none; margin: var(--space-3) 0 0; padding: 0; display: grid; gap: var(--space-2); font-size: 12px; color: var(--fg-muted); }
 .mc-explain li { display: grid; grid-template-columns: 96px 1fr; gap: var(--space-3); align-items: baseline; opacity: 0.7; transition: opacity var(--motion); }
 .mc-explain li.on { opacity: 1; color: var(--fg); }
-.mc-explain li.on .mc-label { color: var(--accent); }
+.mc-explain li.on .mc-label { color: var(--signal); }
 .mc-reason { display: grid; grid-template-columns: 96px 1fr; gap: var(--space-3); align-items: baseline; margin: var(--space-4) 0 var(--space-2); padding-top: var(--space-3); border-top: 1px dashed var(--border); font-size: 13px; }
 
 .mc-slots { max-width: 240px; }

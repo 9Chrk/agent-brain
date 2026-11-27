@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import type { Job } from "../../../ipc/api";
 import { buildDust, type DustCloud } from "./anatomy";
 import { buildGraph, nodeForJob, snapshot, sparkPaths, sparks, type CortexData } from "./graph";
@@ -17,9 +17,17 @@ const MODES: { id: CortexMode; label: string }[] = [
 
 const INSPECTOR_W = 348;
 
+/** Ce que l'hôte peut demander au cortex (le fil d'activité de l'Accueil s'en sert). */
+export interface CortexHandle {
+  /** Onde douce depuis la note d'un job (survol d'une ligne d'activité). */
+  pulseJob(job: Job): void;
+  /** Met la note d'un job au point (clic sur une ligne d'activité). */
+  focusJob(job: Job): void;
+}
+
 /** Cerveau 3D des coffres : nœuds = notes, réticule sur la note focale, inspecteur à droite.
  *  La scène est transparente et remplit son parent : c'est l'Accueil qui pose le titre et les panneaux. */
-export function Cortex({ data, jobs, onInspector, onSize, reserveRight = 0, reserveLeft = 0 }: { data: CortexData; jobs: Job[]; onInspector?: (open: boolean) => void; onSize?: (notes: number) => void; /** largeurs occupées par les panneaux de l'hôte : le cerveau se cadre entre les deux */ reserveRight?: number; reserveLeft?: number }) {
+export function Cortex({ data, jobs, onInspector, onSize, reserveRight = 0, reserveLeft = 0, handle }: { data: CortexData; jobs: Job[]; handle?: MutableRefObject<CortexHandle | null>; onInspector?: (open: boolean) => void; onSize?: (notes: number) => void; /** largeurs occupées par les panneaux de l'hôte : le cerveau se cadre entre les deux */ reserveRight?: number; reserveLeft?: number }) {
   const graph = useMemo(() => buildGraph(data), [data]);
   const host = useRef<HTMLDivElement>(null);
   const r = {
@@ -132,6 +140,21 @@ export function Cortex({ data, jobs, onInspector, onSize, reserveRight = 0, rese
     engine.current?.focus(i, true);
     setFocus(i);
   };
+
+  useEffect(() => {
+    if (!handle) return;
+    handle.current = {
+      pulseJob: (j) => engine.current?.impulse(nodeForJob(graph, j), true),
+      focusJob: (j) => {
+        const i = nodeForJob(graph, j);
+        engine.current?.focus(i, true);
+        setFocus(i);
+      },
+    };
+    return () => {
+      handle.current = null;
+    };
+  }, [handle, graph]);
 
   const onKey = (ev: React.KeyboardEvent) => {
     if (ev.target !== ev.currentTarget) return;
@@ -355,11 +378,6 @@ export function Cortex({ data, jobs, onInspector, onSize, reserveRight = 0, rese
           <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" aria-hidden="true">
             <path d="M15.5 7.5A6 6 0 1 0 16 12" />
             <path d="M16 3.5V7.5H12" />
-          </svg>
-        </button>
-        <button type="button" className="cx-btn icon" title="Recentrer (R)" onClick={() => engine.current?.resetView()}>
-          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" aria-hidden="true">
-            <path d="M3.5 7V3.5H7M13 3.5H16.5V7M16.5 13V16.5H13M7 16.5H3.5V13" />
           </svg>
         </button>
       </div>
