@@ -1,5 +1,12 @@
 # vk-agents — SEULS sous-process
 
+> **Nom trompeur, à lire d'abord.** Ce crate ne configure pas tes agents de code (Claude Code,
+> Codex) : ça, c'est `agent-config/` à la racine du dépôt. Ici, Vault Keeper **lance** des
+> binaires externes dans un bac à sable : des agents CLI utilisés comme **moteurs LLM** (au même
+> titre qu'une API), les outils OCR / transcription, et `git`. C'est le **seul** crate autorisé à
+> créer un sous-process (`scripts/check-boundaries.sh`). Nom conservé pour ne pas casser les
+> branches en cours ; un renommage (`vk-proc`) reste possible plus tard.
+
 **Rôle** : agents CLI comme fournisseurs (`AgentProvider` + `adapters` : claude-code, codex, gemini, générique), outils locaux optionnels (`tools` : tesseract, whisper-cli), snapshot `git` local (`git`).
 
 **Bac à sable (`run_sandboxed`)** : `cwd` = dossier temporaire vide supprimé ensuite, environnement **vidé** puis liste blanche (+ variables d'auth propres à l'adaptateur), `VK_CHILD=1` (anti-boucle des hooks), groupe de processus tué entièrement au timeout / à l'annulation, sorties bornées. Claude Code est lancé avec `--tools ""` (aucun outil). L'agent ne reçoit jamais le chemin du coffre.

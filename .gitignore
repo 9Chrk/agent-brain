@@ -1,8 +1,11 @@
 .DS_Store
 __pycache__/
 *.pyc
-hooks/.courses_state.json
 logs/
+# État d'exécution du pipeline legacy : il reste écrit sous ~/.agents/kb/ et ~/.agents/hooks/
+# (vrais dossiers de liens de compat), et sous legacy/ seulement pour les tests lancés depuis legacy/.
 kb/state/
-logs/
 kb/runtime/
+hooks/.courses_state.json
+legacy/kb/state/
+legacy/kb/runtime/

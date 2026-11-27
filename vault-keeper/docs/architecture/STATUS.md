@@ -1,6 +1,6 @@
 # État d'implémentation (v0.1) vs architecture cible
 
-Référence : [`../../../docs/obsidian-maintainer/ARCHITECTURE.md`](../../../docs/obsidian-maintainer/ARCHITECTURE.md).
+Référence : [`ARCHITECTURE.md`](ARCHITECTURE.md).
 Légende : ✅ fait et testé · 🟡 fait, à valider en conditions réelles · ⏳ préparé, nécessite une action humaine · ↔ écart documenté (ADR).
 
 | § | Élément | État | Où / preuve |

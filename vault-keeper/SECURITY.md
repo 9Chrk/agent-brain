@@ -27,4 +27,4 @@ Ouvrir un *security advisory* privé sur le dépôt GitHub (pas d'issue publique
 - Les binaires non signés déclenchent les avertissements de l'OS tant que la signature n'est pas configurée.
 
 ## Modèle de menace
-Voir §8.6 de [l'architecture](../docs/obsidian-maintainer/ARCHITECTURE.md).
+Voir §8.6 de [l'architecture](docs/architecture/ARCHITECTURE.md).
