@@ -2,12 +2,14 @@ import { lazy, Suspense, useCallback, useMemo, useRef, useState } from "react";
 import { STATE_LABEL, fmtTokens, isTauri } from "../../ipc/api";
 import { MOCK_CORTEX } from "../../ipc/mock-cortex";
 import { useVk } from "../../store";
+import { useNotifications } from "../notifications/NotificationsProvider";
+import { headline, summarize } from "../notifications/group";
 import { Icon } from "../../components/Icon";
 import { Count } from "../../components/Count";
 import type { ScreenProps } from "../../nav";
 import { cortexFromVaults } from "./cortex/graph";
 import type { CortexHandle } from "./cortex/Cortex";
-import { DOTS, activityOrder, litDots, toneOf } from "./activity";
+import { DOTS, activityOrder, isInProgress, litDots, toneOf } from "./activity";
 import "./dashboard.css";
 
 // three.js (~600 Ko) n'est chargé qu'à l'ouverture de l'Accueil, pas au démarrage de l'app.
@@ -22,6 +24,7 @@ const hhmm = (at: number) => new Date(at).toLocaleTimeString("fr-FR", { hour: "2
  */
 export function Dashboard({ go }: ScreenProps) {
   const { jobs, feed, globalPaused, status } = useVk();
+  const { failures, failureGroups, openCenter } = useNotifications();
   const [inspecting, setInspecting] = useState(false);
   const [notes, setNotes] = useState<number | null>(null);
   const onInspector = useCallback((open: boolean) => setInspecting(open), []);
@@ -32,8 +35,8 @@ export function Dashboard({ go }: ScreenProps) {
   const running = jobs.filter((j) => j.state === "running" || j.state === "queued").length;
   const review = jobs.filter((j) => j.state === "needs_review").length;
   const applied = jobs.filter((j) => j.state === "applied" && new Date(j.updated_at).toDateString() === today).length;
-  const failed = jobs.filter((j) => j.state === "failed").length;
-  const recent = activityOrder(jobs.slice(0, 8));
+  const failed = failures; // compteur serveur (`failed_open`) affiné par le centre de notifications
+  const recent = activityOrder(jobs.filter((j) => isInProgress(j.state)).slice(0, 8));
 
   // Données réelles dans l'app (un domaine par coffre, une note par fichier ingéré) ;
   // jeu d'exemple avec le backend simulé. Le graphe n'est reconstruit que si sa forme change.
@@ -74,7 +77,21 @@ export function Dashboard({ go }: ScreenProps) {
         <button className="hm-stat" onClick={() => go("history")}>
           <span className="hm-l">Appliqués aujourd'hui</span>
           <span className="hm-v"><Count value={applied} /></span>
-          <span className={`hm-d${failed ? " down" : ""}`}>{failed ? `${failed} en échec` : "aucun échec"}</span>
+          <span className={`hm-d${failed ? " down" : ""}`}>
+            {failed ? (
+              <span
+                role="button"
+                tabIndex={0}
+                className="hm-statbtn"
+                onClick={(e) => { e.stopPropagation(); openCenter(undefined, "error"); }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); openCenter(undefined, "error"); }
+                }}
+              >
+                {failed} en échec
+              </span>
+            ) : "aucun échec"}
+          </span>
         </button>
       </nav>
 
@@ -97,6 +114,13 @@ export function Dashboard({ go }: ScreenProps) {
             {running ? `${running} en route` : "au repos"}
           </span>
         </header>
+        {failed > 0 && (
+          <button className="hm-fail" onClick={() => openCenter(undefined, "error")} tabIndex={inspecting ? -1 : 0}>
+            <span className="hm-fail-head"><span aria-hidden="true">⨯</span> {headline(failed)}</span>
+            <span className="hm-fail-go">voir ›</span>
+            <span className="hm-fail-sum">{summarize(failureGroups)}</span>
+          </button>
+        )}
         {recent.length === 0 ? (
           <p className="hm-empty">
             Rien en cours. <button className="hm-link" onClick={() => go("drop")}>Déposer un fichier</button> ou{" "}
@@ -141,7 +165,7 @@ export function Dashboard({ go }: ScreenProps) {
                           <i key={k} className={k < lit ? (k === lit - 1 && tone === "live" ? "cur" : "on") : ""} />
                         ))}
                       </span>
-                      {j.last_error && <span className={j.state === "failed" ? "hm-err" : "hm-note"}>{j.last_error}</span>}
+                      {j.last_error && <span className="hm-note">{j.last_error}</span>}
                     </span>
                   </button>
                 </li>
@@ -153,7 +177,7 @@ export function Dashboard({ go }: ScreenProps) {
           <h3>Journal</h3>
         </header>
         <ol className="hm-log">
-          {feed.slice(0, 8).map((f, i) => (
+          {feed.filter((f) => f.level !== "error").slice(0, 8).map((f, i) => (
             <li key={f.at + f.text} className={`lv-${f.level}`} style={{ opacity: Math.max(0.35, 1 - i * 0.09) }}>
               <time>{hhmm(f.at)}</time>
               <span>{f.text}</span>

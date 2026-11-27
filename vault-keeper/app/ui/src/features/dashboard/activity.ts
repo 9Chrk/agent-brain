@@ -44,3 +44,7 @@ export function activityOrder<J extends Pick<Job, "state">>(jobs: readonly J[]):
     .sort((a, b) => rank[toneOf(a.j.state)] - rank[toneOf(b.j.state)] || a.i - b.i)
     .map((x) => x.j);
 }
+
+/** États du « travail en cours » du fil Activité (les échecs vont dans le centre de notifications). */
+const IN_PROGRESS: ReadonlySet<JobState> = new Set<JobState>(["queued", "running", "needs_review", "waiting_budget"]);
+export const isInProgress = (state: JobState): boolean => IN_PROGRESS.has(state);

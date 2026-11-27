@@ -5,3 +5,5 @@
 **Règles** : aucun HTML brut (`dangerouslySetInnerHTML`, `innerHTML`, `eval` interdits — vérifié par `scripts/check-boundaries.sh`) ; tout texte venant d'un document est affiché en texte (`<pre>`) ; aucune ressource distante (polices système) ; clés API en champ `password` écriture seule.
 
 **Tests** : `npm test` (vitest : moteur ASCII, diff, branchements du QCM), `npm run typecheck`.
+
+**Pannes de dev** : `npm run dev` puis `http://127.0.0.1:1420/?pannes=320` : backend simulé avec 320 échecs variés (fixture `src/ipc/fixtures/failures.ts`).
