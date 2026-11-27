@@ -3,7 +3,7 @@ import { AsciiBackground } from "./ascii/AsciiBackground";
 import { fxSweep } from "./ascii/bus";
 import { useVk } from "./store";
 import { fmtCost, fmtTokens } from "./ipc/api";
-import { PAGES, SECTIONS, findPage, type ScreenId } from "./nav";
+import { PAGES, SECTIONS, findPage, tabsOf, type ScreenId, type Section } from "./nav";
 import { Palette } from "./components/Palette";
 import { Splash } from "./components/Splash";
 import { Ticker, Toasts } from "./components/Live";
@@ -81,10 +81,53 @@ export function App() {
   const costToday = status?.providers.reduce((a, p) => a + p.cost_today, 0) ?? 0;
   const review = jobs.filter((j) => j.state === "needs_review").length;
   const running = jobs.filter((j) => j.state === "running" || j.state === "queued").length;
-  const { page, section } = findPage(screen);
+  const { page } = findPage(screen);
   const Current = page.C;
+  // un onglet (Machine, Sécurité) allume son parent dans le menu
+  const menuId = page.parent ?? page.id;
+  const tabs = tabsOf(page.id);
+  const head = tabs[0] ?? page;
   const firstRun = status !== null && status.vaults.length === 0;
   const counts: Record<string, number> = { review, queue: running };
+
+  const renderSection = (s: Section) => {
+    const isFolded = folded.includes(s.id);
+    const pages = visiblePages(s.pages, isFolded, menuId, collapsed);
+    const listId = `nav-${s.id}`;
+    return (
+      <div key={s.id} className="nav-section" role="group" aria-label={s.label || (s.foot ? "Réglages" : "Essentiel")}>
+        {s.label && (
+          <button className="nav-head" aria-expanded={!isFolded} aria-controls={listId} onClick={() => toggleSection(s.id)} title={isFolded ? "Déplier la section" : "Replier la section"}>
+            {s.label}
+            <Icon name="chevron" size={12} className="chev" />
+          </button>
+        )}
+        <div id={listId} className={`nav-pages${opening === s.id ? " opening" : ""}`} onAnimationEnd={() => setOpening(null)}>
+          {pages.map((p) => (
+            <button
+              key={p.id}
+              className={`nav ${menuId === p.id ? "active" : ""}`}
+              onClick={() => go(p.id)}
+              aria-current={menuId === p.id ? "page" : undefined}
+              aria-label={collapsed ? `${p.label}${counts[p.id] ? ` (${counts[p.id]})` : ""}` : undefined}
+              title={p.key && !collapsed ? `⌘${p.key.toUpperCase()}` : undefined}
+            >
+              <Icon name={p.icon} size={16} className="glyph" />
+              <span className="label">{p.label}</span>
+              {!!counts[p.id] && <span className="badge">{counts[p.id]}</span>}
+              {collapsed && (
+                <span className="nav-tip" aria-hidden="true">
+                  {p.label}
+                  {!!counts[p.id] && <span className="badge">{counts[p.id]}</span>}
+                  {p.key && <span className="kbd">⌘{p.key.toUpperCase()}</span>}
+                </span>
+              )}
+            </button>
+          ))}
+        </div>
+      </div>
+    );
+  };
 
   return (
     <>
@@ -104,17 +147,6 @@ export function App() {
           >
             <Icon name="sidebar" size={17} />
           </button>
-          <nav className="crumbs" aria-label="Fil d'Ariane">
-            {section.label && (
-              <>
-                <span>{section.label}</span>
-                <span className="sep">/</span>
-              </>
-            )}
-            <b key={page.id} className="crumb-anim">
-              {page.label}
-            </b>
-          </nav>
           <div className="top-dock" role="toolbar" aria-label="Outils">
             <div className="top-stats" aria-live="polite">
               <span title="Jobs en attente et estimation">{status ? `${status.pending_jobs} en attente ≈ ${fmtTokens(status.pending_tokens)} tok` : "…"}</span>
@@ -132,46 +164,9 @@ export function App() {
         </header>
 
         <nav className="sidebar" aria-label="Écrans">
-          {SECTIONS.map((s) => {
-            const isFolded = folded.includes(s.id);
-            const pages = visiblePages(s.pages, isFolded, screen, collapsed);
-            const listId = `nav-${s.id}`;
-            return (
-              <div key={s.id} className="nav-section" role="group" aria-label={s.label || "Accueil"}>
-                {s.label && (
-                  <button className="nav-head" aria-expanded={!isFolded} aria-controls={listId} onClick={() => toggleSection(s.id)} title={isFolded ? "Déplier la section" : "Replier la section"}>
-                    {s.label}
-                    <Icon name="chevron" size={12} className="chev" />
-                  </button>
-                )}
-                <div id={listId} className={`nav-pages${opening === s.id ? " opening" : ""}`} onAnimationEnd={() => setOpening(null)}>
-                  {pages.map((p) => (
-                    <button
-                      key={p.id}
-                      className={`nav ${screen === p.id ? "active" : ""}`}
-                      onClick={() => go(p.id)}
-                      aria-current={screen === p.id ? "page" : undefined}
-                      aria-label={collapsed ? `${p.label}${counts[p.id] ? ` (${counts[p.id]})` : ""}` : undefined}
-                      title={p.key && !collapsed ? `⌘${p.key}` : undefined}
-                    >
-                      <Icon name={p.icon} size={17} className="glyph" />
-                      <span className="label">{p.label}</span>
-                      {!!counts[p.id] && <span className="badge">{counts[p.id]}</span>}
-                      {collapsed && (
-                        <span className="nav-tip" aria-hidden="true">
-                          {p.label}
-                          {!!counts[p.id] && <span className="badge">{counts[p.id]}</span>}
-                          {p.key && <span className="kbd">⌘{p.key.toUpperCase()}</span>}
-                        </span>
-                      )}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            );
-          })}
-          <div className="sidebar-foot" aria-hidden={collapsed}>
-            <div className="usage-card" title="Tokens et coût estimé aujourd'hui">
+          <div className="side-scroll">{SECTIONS.filter((s) => !s.foot).map(renderSection)}</div>
+          <div className="sidebar-foot">
+            <div className="usage-card" title="Tokens et coût estimé aujourd'hui" aria-hidden={collapsed}>
               <div className="l">
                 <span>Aujourd'hui</span>
                 <span>{fmtCost(costToday)}</span>
@@ -179,12 +174,8 @@ export function App() {
               <div className="v">
                 {fmtTokens(tokensToday)} <small>tokens</small>
               </div>
-              <div className="ticks" aria-label={`${running} job(s) actif(s)`}>
-                {Array.from({ length: 24 }, (_, i) => (
-                  <i key={i} className={i < Math.min(running, 24) ? "acc" : ""} />
-                ))}
-              </div>
             </div>
+            {SECTIONS.filter((s) => s.foot).map(renderSection)}
           </div>
         </nav>
 
@@ -193,12 +184,21 @@ export function App() {
             <Onboarding go={go} ascii={ascii} setAscii={setAscii} />
           ) : (
             <div className="page" key={page.id}>
-              {page.id !== "home" && (
-                <header className="page-head">
+              {page.id !== "home" && page.id !== "search" && (
+                <header className={`page-head${tabs.length ? " has-tabs" : ""}`}>
                   <div>
-                    <h1>{page.label}</h1>
+                    <h1>{head.label}</h1>
                     <p>{page.blurb}</p>
                   </div>
+                  {tabs.length > 0 && (
+                    <div className="page-tabs" role="tablist" aria-label={`Sections de ${head.label}`}>
+                      {tabs.map((t) => (
+                        <button key={t.id} role="tab" aria-selected={t.id === page.id} className={`page-tab${t.id === page.id ? " on" : ""}`} onClick={() => go(t.id)}>
+                          {t.tab ?? t.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </header>
               )}
               <Current go={go} ascii={ascii} setAscii={setAscii} />

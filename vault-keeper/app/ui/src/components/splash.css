@@ -6,26 +6,11 @@
   z-index: 50;
   display: grid;
   place-items: center;
-  background: radial-gradient(60% 50% at 50% 42%, color-mix(in srgb, var(--accent) 7%, var(--bg)) 0%, var(--bg) 70%);
-  /* le verre est déjà là, masqué par le fond opaque : à la sortie le fond s'efface d'abord
-     (l'app apparaît dépolie), puis le flou se dissipe */
-  -webkit-backdrop-filter: blur(26px) saturate(1.2);
-  backdrop-filter: blur(26px) saturate(1.2);
-  transition:
-    background-color 220ms var(--ease-out),
-    opacity 240ms var(--ease-out) 60ms,
-    -webkit-backdrop-filter 520ms var(--splash-ease) 40ms,
-    backdrop-filter 520ms var(--splash-ease) 40ms;
+  background: var(--bg);
 }
-.splash.out {
-  background: color-mix(in srgb, var(--bg) 40%, transparent);
-  -webkit-backdrop-filter: blur(0) saturate(1);
-  backdrop-filter: blur(0) saturate(1);
-  pointer-events: none;
-}
-/* fin de sortie : le voile restant disparaît avec le flou */
-.splash.out { animation: splash-veil 560ms var(--splash-ease) forwards; }
-@keyframes splash-veil { 0% { opacity: 1; } 55% { opacity: 1; } 100% { opacity: 0; } }
+/* sortie sobre : un fondu, le diamant recule légèrement (voir .splash-stage) */
+.splash.out { pointer-events: none; animation: splash-veil 420ms var(--splash-ease) forwards; }
+@keyframes splash-veil { 0% { opacity: 1; } 35% { opacity: 1; } 100% { opacity: 0; } }
 
 .splash-stage {
   display: flex;
@@ -34,7 +19,7 @@
   gap: var(--space-4);
   transition: transform 560ms var(--splash-ease), opacity 360ms var(--ease-out), filter 460ms var(--splash-ease);
 }
-.splash.out .splash-stage { transform: scale(1.28); opacity: 0; filter: blur(5px); }
+.splash.out .splash-stage { transform: scale(0.96); opacity: 0; }
 
 .splash-gem { position: relative; }
 .splash-gem pre { margin: 0; font: 13px/1 var(--font-mono); white-space: pre; }

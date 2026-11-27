@@ -1,43 +1,68 @@
-/* DA « Obsidienne sobre » (lot B2 — Codex / Synara / maquette « Obsidian Cortex ») : gris neutres, surfaces calmes,
-   verre sombre à filet fin, titres sans-serif + sous-titres mono, pilules, typo compacte. Le violet est un SIGNAL rare (action principale, focus,
-   activité en cours, badge à traiter) — jamais une décoration.
-   Contrastes AA vérifiés (texte ≥ 4,5:1 sur --bg, --bg-side et --bg-hi) : voir les commentaires.
-   Polices système uniquement (aucun téléchargement). */
+/* DA « Obsidienne sobre » v3 (lot B3) — calquée sur Synara (apps/web/src/index.css) :
+   - aucun verre, aucun flou : des surfaces opaques presque identiques, séparées par des filets de 0,5 à 1 px ;
+   - neutres purs (pas de teinte bleutée), noir #0e0e0e, texte neutral-100 / neutral-500 ;
+   - l'action principale est remplie de la couleur du texte (blanc sur sombre, noir sur clair), pas de violet ;
+   - une seule couleur de signal, rare (point « à traiter », activité en cours) ;
+   - rayons 6 / 10 / 13 px, contrôles de 32 px, texte d'interface 13 px.
+   Contrastes AA vérifiés (texte ≥ 4,5:1 sur --bg-panel et --bg-raised). Polices système uniquement. */
 :root {
+  color-scheme: light;
   --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, "Liberation Mono", monospace;
-  --font-ui: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  --font-ui: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
 
-  /* clair */
-  --bg: #fbfbfb;
-  --bg-side: #f4f4f5; /* barre latérale */
-  --bg-raised: #ffffffeb;
-  --bg-sunken: #f4f4f5;
+  /* clair (Synara : #fcfcfc, carte blanche, filets noirs 5 %) */
+  --bg: #f7f7f7; /* bande de la coquille (barre latérale + barre du haut) */
+  --bg-side: #f7f7f7;
+  --bg-panel: #fcfcfc; /* bloc de contenu encadré */
+  --bg-raised: #ffffff; /* cartes, panneaux */
+  --bg-sunken: #f2f2f2;
   --bg-hi: #ffffff;
-  --hover: #18181b0a; /* survol neutre */
-  --active: #18181b10; /* élément sélectionné */
-  --fg: #18181b; /* 17:1 */
-  --fg-muted: #5c5c66; /* 6,4:1 sur --bg, 6,0:1 sur --bg-side */
-  --fg-faint: #9c9ca4; /* décoratif uniquement */
-  --border: #18181b12;
-  --border-strong: #18181b24;
-  --accent: #6d4aff; /* 5,2:1 sur blanc */
-  --accent-2: #8b6cff;
+  --hover: #0000000a;
+  --active: #0000000f;
+  --fg: #262626; /* neutral-800, 14:1 */
+  --fg-muted: #636363; /* 5,9:1 sur --bg-panel */
+  --fg-faint: #a3a3a3; /* décoratif */
+  --border: #0000000d;
+  --border-strong: #0000001a;
+  --divider: #0000000d;
+  --shell-line: #0000001a; /* contour du bloc de contenu */
+  --primary: #171717;
+  --primary-fg: #ffffff;
+  --accent: #171717; /* l'« accent » est neutre : il suit l'action principale */
+  --accent-2: #404040;
   --accent-fg: #ffffff;
-  --accent-soft: #6d4aff14;
-  --accent-line: #6d4aff66;
-  --ok: #12784a;
-  --warn: #8a5a00;
-  --danger: #b4232f;
-  --glyph: #18181b17;
-  --glyph-hot: #6d4aff50;
+  --accent-soft: #0000000a;
+  --accent-line: #00000024;
+  --signal: #2e7ff2; /* seul point de couleur : à traiter, en cours */
+  --ok: #047857;
+  --warn: #b45309;
+  --danger: #b91c1c;
+  --glyph: #00000014;
+  --glyph-hot: #00000033;
   --facet: none;
-  --shadow: 0 1px 2px #18181b0d;
-  --shadow-pop: 0 16px 48px -16px #18181b40;
-  --scrim: #18181b40;
+  --shadow: none;
+  --shadow-pop: 0 1px 2px #0000000d, 0 12px 32px -12px #00000026;
+  --scrim: #00000033;
+  --ring: #a3a3a3;
+  --nav-icon: #737373;
+  --nav-active-bg: #0000000d;
+  --nav-active-shadow: none;
+
+  /* compatibilité : anciens jetons « verre » ramenés à des surfaces opaques */
+  --glass: var(--bg-raised);
+  --glass-strong: var(--bg-raised);
+  --glass-filter: none;
+  --glass-filter-strong: none;
+  --glass-rim: var(--border-strong);
+  --glass-edge: transparent;
+  --glass-edge-low: transparent;
+  --glass-sheen: linear-gradient(transparent, transparent);
+  --glass-inset: 0 0 0 0 transparent;
+  --glass-shadow: none;
 
   --radius-sm: 6px;
-  --radius: 12px;
-  --radius-lg: 16px;
+  --radius: 10px;
+  --radius-lg: 13px;
   --radius-pill: 999px;
   --space-1: 4px;
   --space-2: 8px;
@@ -46,122 +71,92 @@
   --space-6: 24px;
   --space-8: 32px;
 
-
-  /* Liquid glass dosé (repris de Synara : un seul bouton d'opacité --glass-opacity, flou + saturation,
-     verre sombre « charbon » approfondi vers le noir, filets très fins). Reflet fin en haut (--glass-edge),
-     liseré lumineux en dégradé (--glass-rim-light) et légère réfraction (--glass-sheen : halo
-     radial qui éclaircit le haut du verre). Jamais de couleur : le violet reste un signal. */
-  --glass-opacity: 64%;
-  --glass: color-mix(in srgb, #ffffff var(--glass-opacity), transparent);
-  --glass-strong: color-mix(in srgb, #ffffff 86%, transparent);
-  --glass-filter: blur(22px) saturate(170%);
-  --glass-filter-strong: blur(36px) saturate(180%);
-  --glass-rim: #18181b14;
-  --glass-edge: #ffffffe6;
-  --glass-edge-low: #ffffff59;
-  --glass-sheen: radial-gradient(130% 70% at 50% -18%, #ffffff8c, transparent 62%);
-  --glass-inset: inset 0 1px 0 var(--glass-edge), inset 0 -1px 0 #18181b06;
-  --glass-shadow: 0 1px 1px #18181b08, 0 14px 36px -20px #18181b4d;
-  --divider: color-mix(in srgb, var(--border) 60%, transparent);
-  /* élément actif de la barre latérale : petite pastille de verre en relief */
-  --nav-active-bg: linear-gradient(180deg, #ffffff, #ffffffc2);
-  --nav-active-shadow: 0 0 0 1px #18181b10, 0 1px 2px #18181b14, 0 4px 10px -6px #18181b2e, inset 0 1px 0 #ffffff;
-  --nav-icon: #6e6e78;
-
-  --side-w: 236px;
-  /* rail réduit : 44 px de rail + 8 px de marge (le panneau flotte, comme le bloc « inset » de Synara) */
-  --side-w-collapsed: 60px;
+  --side-w: 228px;
+  --side-w-collapsed: 52px;
 
   --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
   --ease-spring: cubic-bezier(0.34, 1.4, 0.5, 1);
   --motion-fast: 120ms;
-  --motion: 200ms;
-  --motion-slow: 360ms;
-  --stagger: 30ms;
+  --motion: 180ms;
+  --motion-slow: 280ms;
+  --stagger: 24ms;
 }
 
+/* sombre (Synara : fond #0e0e0e, cartes à 1 % de blanc, filets blancs 4 à 9 %) */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg: #08090c;
-    --bg-side: #0a0b0f;
-    --bg-raised: #0e1016b8; /* verre sombre (panneaux) */
-    --bg-sunken: #06070a;
-    --bg-hi: #13151c;
-    --hover: #ffffff0f;
-    --active: #ffffff1a;
-    --fg: #f2f4f8; /* 18:1 */
-    --fg-muted: #9a9ca3; /* ≈ texte secondaire de la maquette, 7,3:1 sur --bg, 6,7:1 sur --bg-hi */
-    --fg-faint: #5b5d64; /* décoratif / tertiaire */
-    --border: #ffffff14; /* filet */
-    --border-strong: #ffffff24;
-    --accent: #8b7cff; /* 6,1:1 sur --bg */
-    --accent-2: #a598ff;
-    --accent-fg: #08090c;
-    --accent-soft: #8b7cff24;
-    --accent-line: #8b7cff6b;
-    --ok: #5ee6a8;
-    --warn: #f5c26b;
-    --danger: #ff8a98;
+    color-scheme: dark;
+    --bg: #0e0e0e;
+    --bg-side: #0e0e0e;
+    --bg-panel: #121212;
+    --bg-raised: #161616;
+    --bg-sunken: #0b0b0b;
+    --bg-hi: #1a1a1a;
+    --hover: #ffffff0a;
+    --active: #ffffff10;
+    --fg: #f5f5f5; /* 18:1 */
+    --fg-muted: #8f8f8f; /* 6,0:1 sur --bg-panel */
+    --fg-faint: #525252;
+    --border: #ffffff0d;
+    --border-strong: #ffffff17;
+    --divider: #ffffff0a;
+    --shell-line: #ffffff17;
+    --primary: #f5f5f5;
+    --primary-fg: #111111;
+    --accent: #f5f5f5;
+    --accent-2: #d4d4d4;
+    --accent-fg: #111111;
+    --accent-soft: #ffffff0f;
+    --accent-line: #ffffff24;
+    --signal: #6b9bff;
+    --ok: #34d399;
+    --warn: #fbbf24;
+    --danger: #f87171;
     --glyph: #ffffff12;
-    --glyph-hot: #a598ff4d;
-    --facet: none;
-    --shadow: 0 18px 46px -24px #000000b0, inset 0 1px 0 #ffffff0a;
-    --shadow-pop: 0 24px 64px -12px #000000c0, inset 0 1px 0 #ffffff14;
-    --scrim: #000000a0;
-    --glass-opacity: 58%;
-    --glass: color-mix(in srgb, color-mix(in srgb, #161820 80%, #000000) var(--glass-opacity), transparent);
-    --glass-strong: color-mix(in srgb, #171920 88%, transparent);
-    --glass-rim: #ffffff12;
-    --glass-edge: #ffffff21;
-    --glass-edge-low: #ffffff0a;
-    --glass-sheen: radial-gradient(130% 70% at 50% -18%, #ffffff12, transparent 62%);
-    --glass-inset: inset 0 1px 0 var(--glass-edge), inset 0 0 0 1px #ffffff04;
-    --glass-shadow: 0 1px 0 #00000040, 0 24px 48px -24px #000000c8;
-    --nav-active-bg: linear-gradient(180deg, #ffffff14, #ffffff08);
-    --nav-active-shadow: 0 0 0 1px #ffffff12, inset 0 1px 0 #ffffff1c, 0 6px 14px -8px #000000b0;
-    --nav-icon: #8a8c94;
+    --glyph-hot: #ffffff33;
+    --shadow-pop: 0 0 0 1px #ffffff12, 0 16px 40px -12px #000000cc;
+    --scrim: #00000099;
+    --ring: #737373;
+    --nav-icon: #8a8a8a;
+    --nav-active-bg: #ffffff0f;
   }
 }
 
 :root[data-theme="dark"] {
-  --bg: #08090c;
-  --bg-side: #0a0b0f;
-  --bg-raised: #0e1016b8; /* verre sombre (panneaux) */
-  --bg-sunken: #06070a;
-  --bg-hi: #13151c;
-  --hover: #ffffff0f;
-  --active: #ffffff1a;
-  --fg: #f2f4f8; /* 18:1 */
-  --fg-muted: #9a9ca3; /* ≈ texte secondaire de la maquette, 7,3:1 sur --bg, 6,7:1 sur --bg-hi */
-  --fg-faint: #5b5d64; /* décoratif / tertiaire */
-  --border: #ffffff14; /* filet */
-  --border-strong: #ffffff24;
-  --accent: #8b7cff; /* 6,1:1 sur --bg */
-  --accent-2: #a598ff;
-  --accent-fg: #08090c;
-  --accent-soft: #8b7cff24;
-  --accent-line: #8b7cff6b;
-  --ok: #5ee6a8;
-  --warn: #f5c26b;
-  --danger: #ff8a98;
+  color-scheme: dark;
+  --bg: #0e0e0e;
+  --bg-side: #0e0e0e;
+  --bg-panel: #121212;
+  --bg-raised: #161616;
+  --bg-sunken: #0b0b0b;
+  --bg-hi: #1a1a1a;
+  --hover: #ffffff0a;
+  --active: #ffffff10;
+  --fg: #f5f5f5;
+  --fg-muted: #8f8f8f;
+  --fg-faint: #525252;
+  --border: #ffffff0d;
+  --border-strong: #ffffff17;
+  --divider: #ffffff0a;
+  --shell-line: #ffffff17;
+  --primary: #f5f5f5;
+  --primary-fg: #111111;
+  --accent: #f5f5f5;
+  --accent-2: #d4d4d4;
+  --accent-fg: #111111;
+  --accent-soft: #ffffff0f;
+  --accent-line: #ffffff24;
+  --signal: #6b9bff;
+  --ok: #34d399;
+  --warn: #fbbf24;
+  --danger: #f87171;
   --glyph: #ffffff12;
-  --glyph-hot: #a598ff4d;
-  --facet: none;
-  --shadow: 0 18px 46px -24px #000000b0, inset 0 1px 0 #ffffff0a;
-  --shadow-pop: 0 24px 64px -12px #000000c0, inset 0 1px 0 #ffffff14;
-  --scrim: #000000a0;
-  --glass-opacity: 58%;
-  --glass: color-mix(in srgb, color-mix(in srgb, #161820 80%, #000000) var(--glass-opacity), transparent);
-  --glass-strong: color-mix(in srgb, #171920 88%, transparent);
-  --glass-rim: #ffffff12;
-  --glass-edge: #ffffff21;
-  --glass-edge-low: #ffffff0a;
-  --glass-sheen: radial-gradient(130% 70% at 50% -18%, #ffffff12, transparent 62%);
-  --glass-inset: inset 0 1px 0 var(--glass-edge), inset 0 0 0 1px #ffffff04;
-  --glass-shadow: 0 1px 0 #00000040, 0 24px 48px -24px #000000c8;
-  --nav-active-bg: linear-gradient(180deg, #ffffff14, #ffffff08);
-  --nav-active-shadow: 0 0 0 1px #ffffff12, inset 0 1px 0 #ffffff1c, 0 6px 14px -8px #000000b0;
-  --nav-icon: #8a8c94;
+  --glyph-hot: #ffffff33;
+  --shadow-pop: 0 0 0 1px #ffffff12, 0 16px 40px -12px #000000cc;
+  --scrim: #00000099;
+  --ring: #737373;
+  --nav-icon: #8a8a8a;
+  --nav-active-bg: #ffffff0f;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -170,18 +165,5 @@
     --motion: 0ms;
     --motion-slow: 0ms;
     --stagger: 0ms;
-  }
-}
-
-/* Transparence réduite (préférence système) : verre opaque, aucun flou ni reflet. */
-@media (prefers-reduced-transparency: reduce) {
-  :root,
-  :root[data-theme] {
-    --glass-opacity: 100%;
-    --glass-strong: var(--bg-hi);
-    --glass-filter: none;
-    --glass-filter-strong: none;
-    --glass-sheen: linear-gradient(transparent, transparent);
-    --bg-raised: var(--bg-hi);
   }
 }

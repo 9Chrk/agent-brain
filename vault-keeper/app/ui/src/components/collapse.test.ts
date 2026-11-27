@@ -49,6 +49,11 @@ describe("replis mémorisés", () => {
     expect(visiblePages(pages, true, "b", false).map((p) => p.id)).toEqual(["b"]);
     expect(visiblePages(pages, true, "x", true).map((p) => p.id)).toEqual(["a", "b"]);
   });
+
+  it("les onglets (parent) restent hors du menu", () => {
+    const pages = [{ id: "settings" }, { id: "machine", parent: "settings" }];
+    expect(visiblePages(pages, false, "machine", false).map((p) => p.id)).toEqual(["settings"]);
+  });
 });
 
 import { tickerDuration } from "./Live";

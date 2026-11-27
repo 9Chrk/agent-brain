@@ -83,8 +83,9 @@ export function toggleIn(list: readonly string[], id: string): string[] {
  * Pages affichées d'une section : toutes si elle est dépliée (ou en barre réduite, où les icônes
  * montrent tout) ; repliée, seule la page courante reste visible — on ne cache jamais où l'on est.
  */
-export function visiblePages<P extends { id: string; hidden?: boolean }>(pages: readonly P[], folded: boolean, activeId: string, railMode: boolean): P[] {
-  const shown = pages.filter((p) => !p.hidden);
+export function visiblePages<P extends { id: string; hidden?: boolean; parent?: string }>(pages: readonly P[], folded: boolean, activeId: string, railMode: boolean): P[] {
+  // une page « onglet » (parent) vit sous le titre de son parent, pas dans le menu
+  const shown = pages.filter((p) => !p.hidden && !p.parent);
   if (!folded || railMode) return shown;
   return shown.filter((p) => p.id === activeId);
 }
