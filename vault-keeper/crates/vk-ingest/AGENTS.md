@@ -11,3 +11,5 @@ Convertisseurs : md/txt, PDF (`pdf-extract`, isolé contre les paniques), DOCX/O
 **Tests** : `cargo test -p vk-ingest`
 
 **Synchro de cours** : `courses.rs` (pur, port de `hooks/watch_courses.py`) — `parse_course_folder`, `prettify_extracted_text`, `slugify_legacy` (même slug que le script, pour retrouver les fiches existantes), `strip_frontmatter`, `truncate_body` (`MAX_BODY`), `file_uri`, `nfc`, `course_context(rel_dir)` → année / thème / cours + chemins des MOC.
+
+**PDF** (`pdf.rs`, ADR 0008) : `analyze` = texte `pdf-extract` → réparation de xref (`repair_xref`, scan linéaire) → `NeedsTool("ocr")` si vide/illisible mais rasterisable ; erreur « PDF illisible même après réparation » sinon. `PdfRaster` (hayro, pur, `catch_unwind`) : `open`, `page_count`, `render_png(i, échelle)`. Bornes de l'OCR dans `pdf::limits`. Fixtures : `tests/fixtures/pdf/README.md`.

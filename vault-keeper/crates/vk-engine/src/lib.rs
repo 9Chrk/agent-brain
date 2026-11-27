@@ -12,6 +12,7 @@ pub mod capture;
 pub mod classify;
 pub mod courses;
 pub mod history;
+mod ocr;
 pub mod pipeline;
 pub mod prompts;
 pub mod search;

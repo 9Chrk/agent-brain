@@ -258,28 +258,10 @@ impl Engine {
                 };
                 let mut docs = match conv {
                     Converted::Docs(d) => d,
-                    Converted::NeedsTool(tool) => {
-                        let path = job
-                            .source
-                            .path
-                            .clone()
-                            .filter(|p| Path::new(p).is_file())
-                            .ok_or_else(|| VkError::Other(format!("outil {tool} : fichier source introuvable")))?;
-                        let text = match vk_agents::tools::run(
-                            &tool,
-                            Path::new(&path),
-                            &self.profile().app.language,
-                            &self.cancel_token_for_job(&id, "local-tools"),
-                        ) {
-                            Ok(t) => t,
-                            // Outil optionnel absent : job ignoré proprement (pas de réessai en boucle).
-                            Err(e) if vk_agents::which(if tool == "ocr" { "tesseract" } else { "whisper-cli" }).is_none() => {
-                                return Ok(Flow::Stop(JobState::Skipped, Some(e.to_string())))
-                            }
-                            Err(e) => return Err(e),
-                        };
-                        vec![Doc { title: vk_ingest::title_from_name(&job.source.name), text, meta: vec![("outil".into(), tool)] }]
-                    }
+                    Converted::NeedsTool(tool) => match self.run_needed_tool(job, &tool, &raw)? {
+                        Ok(doc) => vec![doc],
+                        Err(msg) => return Ok(Flow::Stop(JobState::Skipped, Some(msg))),
+                    },
                 };
                 if docs.is_empty() || docs.iter().all(|d| d.text.trim().is_empty()) {
                     return Ok(Flow::Stop(JobState::Skipped, Some("document vide".into())));

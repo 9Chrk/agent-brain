@@ -20,7 +20,7 @@ Légende : ✅ fait et testé · 🟡 fait, à valider en conditions réelles ·
 | 5 | Modèle de données | ✅ | `vk-types` (+ `base` d'empreintes, `Skipped`) |
 | 6 | Pipeline 10 étapes idempotentes, reprise | ✅ | `vk-engine/pipeline.rs`, test `crash_recovery_resumes_from_persisted_stage` |
 | 6 | Convertisseurs md/txt/pdf/docx/odt/html/csv/json/exports IA | ✅ | `vk-ingest` (PDF via `pdf-extract`, pas pdfium) |
-| 6 | OCR / audio optionnels | 🟡 | `vk-agents/tools.rs` (tesseract, whisper-cli + `VK_WHISPER_MODEL`) — non testés sur machine équipée |
+| 6 | OCR / audio optionnels | 🟡 | `vk-agents/tools.rs` (tesseract par image, whisper-cli + `VK_WHISPER_MODEL`) ; PDF scannés : rasterisation `hayro` + OCR page par page, xref réparée (ADR 0008) |
 | 6 | URL déposée refusée | ✅ | test `dedup_skip_rule_and_url` |
 | 7.1 | API HTTP Anthropic / OpenAI-compatible / Ollama | 🟡 | testés contre faux serveurs ; à valider avec de vraies clés |
 | 7.1 | Agents CLI claude / codex / gemini / générique | 🟡 | testés avec faux binaires ; formats de sortie codex/gemini à valider |

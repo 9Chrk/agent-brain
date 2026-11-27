@@ -282,3 +282,32 @@ fn git_urls_redact_credentials() {
     assert_eq!(redact_urls("https://github.com/o/r@v1 //"), "https://github.com/o/r@v1 //");
     assert_eq!(redact_urls("rien à masquer"), "rien à masquer");
 }
+
+#[cfg(unix)]
+#[test]
+fn ocr_image_ecrit_l_image_et_appelle_tesseract() {
+    let d = tempfile::tempdir().unwrap();
+    let p = fake_agent(d.path(), "test -f \"$1\" || exit 3\necho \"lang=$4 octets=$(wc -c < \"$1\" | tr -d ' ') arg=$2\"");
+    let out = tools::ocr_image_with(&p, b"12345", "fra+eng", Duration::from_secs(5), &CancelToken::new()).unwrap();
+    assert_eq!(out.trim(), "lang=fra+eng octets=5 arg=stdout");
+}
+
+#[cfg(unix)]
+#[test]
+fn ocr_image_tronque_les_erreurs_de_tesseract() {
+    let d = tempfile::tempdir().unwrap();
+    let p = fake_agent(d.path(), "echo 'Leptonica Error in pixRead' >&2\nexit 1");
+    let e = tools::ocr_image_with(&p, b"x", "eng", Duration::from_secs(5), &CancelToken::new()).unwrap_err().to_string();
+    assert!(e.contains("tesseract a échoué") && e.contains("Leptonica"), "{e}");
+}
+
+#[test]
+fn ocr_lang_anglais_sans_francais() {
+    // Binaire inexistant : aucune langue détectée ⇒ repli sur `eng`, même en français.
+    assert_eq!(tools::ocr_lang(Path::new("/nonexistent/tesseract"), "en"), "eng");
+}
+
+#[test]
+fn message_ocr_absent_est_actionnable() {
+    assert!(tools::OCR_MISSING.contains("brew install tesseract") && tools::OCR_MISSING.contains("vk retry --failed"));
+}

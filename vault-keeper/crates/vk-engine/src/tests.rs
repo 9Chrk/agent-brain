@@ -1084,3 +1084,30 @@ mod capture;
 mod cours;
 mod thermal;
 mod tray;
+
+/// Régression : un PDF scanné n'est plus passé brut à tesseract (« Pdf reading is not supported »).
+/// Avec tesseract : texte OCR page par page ; sans : job `Skipped` avec le message actionnable.
+#[test]
+fn scanned_pdf_is_rasterized_not_passed_raw_to_tesseract() {
+    let env = env("auto", "");
+    env.e.set_provider_override("cloud", Mock::new("cloud", ProviderKind::Api, distill_reply("01-Cours")));
+    let src = concat!(env!("CARGO_MANIFEST_DIR"), "/../vk-ingest/tests/fixtures/pdf/scanne.pdf");
+    let p = env.inbox.join("scanne.pdf");
+    std::fs::copy(src, &p).unwrap();
+    let (j, _) = env.e.submit_file(&p, SourceKind::Drop, None).unwrap();
+    // Le fichier source disparaît : l'OCR travaille sur l'artefact `raw`, pas sur le chemin.
+    std::fs::remove_file(&p).unwrap();
+    env.e.run_until_idle(10).unwrap();
+    let after = job(&env, &j.id);
+    let err = after.last_error.clone().unwrap_or_default();
+    assert!(!err.contains("Leptonica") && !err.contains("Pdf reading"), "{err}");
+    if vk_agents::which("tesseract").is_some() {
+        let d: vk_ingest::Doc = env.e.queue.get_json(&j.id, "doc").unwrap().expect("doc OCR");
+        let t = d.text.to_lowercase();
+        assert!(t.contains("[page 1]") && t.contains("pythagore") && t.contains("riemann"), "{}", d.text);
+        assert!(d.meta.contains(&("pages_ocr".into(), "2/2".into())));
+    } else {
+        assert_eq!(after.state, JobState::Skipped);
+        assert!(err.contains("brew install tesseract") && err.contains("vk retry --failed"), "{err}");
+    }
+}

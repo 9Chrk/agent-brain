@@ -737,7 +737,20 @@ fn doctor(e: &Engine) -> Result<()> {
         }
     }
     for (t, present) in vk_agents::tools::available() {
-        println!("{} outil optionnel {t}", if present { "✓" } else { "·" });
+        if !t.starts_with("ocr") {
+            println!("{} outil optionnel {t}", if present { "✓" } else { "·" });
+        }
+    }
+    // OCR : tesseract + données françaises ; rasterisation des PDF intégrée (hayro, Rust pur).
+    let ocr = vk_agents::tools::ocr_status();
+    match &ocr.tesseract {
+        Some(v) => println!("✓ OCR : tesseract ({v})"),
+        None => println!("✗ OCR : tesseract absent"),
+    }
+    println!("{} OCR : données de langue française (fra)", if ocr.fra { "✓" } else { "✗" });
+    println!("✓ OCR : rasterisation des PDF intégrée (hayro)");
+    if ocr.tesseract.is_none() || !ocr.fra {
+        println!("  → pour activer l'OCR : {} (puis `vk retry --failed`)", vk_agents::tools::OCR_INSTALL_HINT);
     }
     println!("{} git (snapshots optionnels)", if vk_agents::which("git").is_some() { "✓" } else { "·" });
     println!("· agents détectés : {:?}", vk_agents::detect_agents().iter().map(|a| a.0.clone()).collect::<Vec<_>>());
