@@ -31,6 +31,7 @@ function job(id: string, name: string, state: Job["state"], stage: Stage, err: s
     last_error: err,
     created_at: now(),
     updated_at: now(),
+    acked_at: null,
   };
 }
 
@@ -69,7 +70,16 @@ export function mockBackend(): Backend {
     redact: { extra_patterns: [], entropy: true },
     app: { ascii_background: true, updates: false, language: "fr", default_pipeline: "ingest-default", preview_prompts: true, thermal_mode: "balanced" },
   };
-  const emit = (e: Event) => listeners.forEach((l) => l(e));
+  // Même règle que le cœur : un job qui quitte `failed` perd son acquittement.
+  const emit = (e: Event) => {
+    if (e.type === "job_updated" && e.job.state !== "failed") {
+      e.job.acked_at = null;
+      const stored = jobs.find((x) => x.id === e.job.id);
+      if (stored) stored.acked_at = null;
+    }
+    listeners.forEach((l) => l(e));
+  };
+  let notifSeenAt: string | null = null;
   // Fixture `?pannes=<n>` : avalanche d'échecs puis rafale OCR (fixtures/failures.ts).
   const pannes = typeof location !== "undefined" ? failureCount(location.search) : 0;
   if (pannes > 0) {
@@ -125,7 +135,16 @@ export function mockBackend(): Backend {
     vaults: profile.vaults.map((v) => [v.id, v.path, true] as [string, string, boolean]),
     allowed_hosts: [["anthropic", "https://api.anthropic.com:443"], ["ollama", "http://127.0.0.1:11434"]],
     profile_errors: [],
+    ...notifCounts(),
   });
+  const notifCounts = () => {
+    const open = jobs.filter((j) => j.state === "failed" && !j.acked_at);
+    return {
+      failed_open: open.length,
+      failed_unseen: open.filter((j) => !notifSeenAt || j.updated_at > notifSeenAt).length,
+      notif_seen_at: notifSeenAt,
+    };
+  };
   const questions: Question[] = MOCK_QUESTIONNAIRE;
   const b: Backend = {
     status: async () => status(),
@@ -169,6 +188,27 @@ export function mockBackend(): Backend {
     },
     sendToInbox: async (id) => b.approve(id),
     retry: async () => {},
+    ackJobs: async (ids, acked) => {
+      const set = new Set(ids);
+      const touched: Job[] = [];
+      for (const j of jobs) {
+        if (set.has(j.id) && j.state === "failed") {
+          j.acked_at = acked ? now() : null;
+          touched.push(j);
+        }
+      }
+      if (ids.length > 200) emit({ type: "log", level: "info", message: `${touched.length} notifications ${acked ? "effacées" : "rétablies"}` });
+      else touched.forEach((j) => emit({ type: "job_updated", job: { ...j } }));
+      return touched.length;
+    },
+    listOpenFailures: async (limit = 2000) =>
+      jobs
+        .filter((j) => j.state === "failed" && !j.acked_at)
+        .sort((a, b) => (a.updated_at < b.updated_at ? 1 : a.updated_at > b.updated_at ? -1 : 0))
+        .slice(0, Math.min(limit, 2000)),
+    markNotificationsSeen: async (at) => {
+      notifSeenAt = at ?? now();
+    },
     cancel: async () => {},
     purge: async (id) => {
       const j = jobs.find((x) => x.id === id);

@@ -60,6 +60,7 @@ function build(id: string, i: number, hexPad: string, name: string, lastError: s
     last_error: lastError,
     created_at: new Date(created).toISOString(),
     updated_at: new Date(updated).toISOString(),
+    acked_at: null,
   };
 }
 

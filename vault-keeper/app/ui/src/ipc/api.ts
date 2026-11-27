@@ -209,6 +209,12 @@ export interface Backend {
   reject(job: string): Promise<void>;
   sendToInbox(job: string): Promise<Job>;
   retry(job: string): Promise<void>;
+  /** Acquitte (`acked=true`) ou rétablit des échecs ; renvoie le nombre de jobs touchés (seuls les `failed`). */
+  ackJobs(ids: string[], acked: boolean): Promise<number>;
+  /** Échecs non acquittés, récents d'abord (défaut/max 2000). */
+  listOpenFailures(limit?: number): Promise<Job[]>;
+  /** Avance l'horizon « lu » des notifications (défaut : maintenant). */
+  markNotificationsSeen(at?: string): Promise<void>;
   cancel(job: string): Promise<void>;
   purge(job: string): Promise<PurgeReport>;
   history(limit?: number): Promise<HistoryEntry[]>;
@@ -275,6 +281,9 @@ function tauriBackend(invoke: Invoke, listen: (cb: (e: Event) => void) => Promis
     reject: (job) => invoke("reject", { job }),
     sendToInbox: (job) => invoke("send_to_inbox", { job }),
     retry: (job) => invoke("retry", { job }),
+    ackJobs: (ids, acked) => invoke("ack_jobs", { ids, acked }),
+    listOpenFailures: (limit = 2000) => invoke("list_open_failures", { limit }),
+    markNotificationsSeen: (at) => invoke("mark_notifications_seen", { at: at ?? null }),
     cancel: (job) => invoke("cancel", { job }),
     purge: (job) => invoke("purge", { job }),
     history: (limit) => invoke("history", { limit: limit ?? 50 }),

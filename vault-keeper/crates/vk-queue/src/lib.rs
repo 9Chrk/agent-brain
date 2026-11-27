@@ -805,7 +805,7 @@ mod tests {
         assert_eq!(q.ack(&[f.id.clone(), queued.id.clone()], true).unwrap(), 1);
         assert!(q.get(&f.id).unwrap().unwrap().acked_at.is_some());
         assert!(q.get(&queued.id).unwrap().unwrap().acked_at.is_none());
-        assert_eq!(q.ack(&[f.id.clone()], false).unwrap(), 1);
+        assert_eq!(q.ack(std::slice::from_ref(&f.id), false).unwrap(), 1);
         assert!(q.get(&f.id).unwrap().unwrap().acked_at.is_none());
     }
 
@@ -821,7 +821,7 @@ mod tests {
     fn update_resets_ack_when_leaving_failed() {
         let q = Queue::open_in_memory().unwrap();
         let mut f = failed_job(&q, "a");
-        q.ack(&[f.id.clone()], true).unwrap();
+        q.ack(std::slice::from_ref(&f.id), true).unwrap();
         q.update(&f).unwrap();
         assert!(q.get(&f.id).unwrap().unwrap().acked_at.is_some(), "reste failed : conservé");
         f.state = JobState::Queued;
@@ -829,7 +829,7 @@ mod tests {
         assert!(q.get(&f.id).unwrap().unwrap().acked_at.is_none());
         f.state = JobState::Failed;
         q.update(&f).unwrap();
-        q.ack(&[f.id.clone()], true).unwrap();
+        q.ack(std::slice::from_ref(&f.id), true).unwrap();
         f.state = JobState::Queued;
         q.update_unless_cancelled(&f).unwrap();
         assert!(q.get(&f.id).unwrap().unwrap().acked_at.is_none());
@@ -841,7 +841,7 @@ mod tests {
         let a = failed_job(&q, "a");
         let b = failed_job(&q, "b");
         let c = failed_job(&q, "c");
-        q.ack(&[c.id.clone()], true).unwrap();
+        q.ack(std::slice::from_ref(&c.id), true).unwrap();
         assert_eq!(q.failure_counts(None).unwrap(), (2, 2));
         assert_eq!(q.failure_counts(Some("9999-01-01T00:00:00Z")).unwrap(), (2, 0));
         assert_eq!(q.failure_counts(Some("0000-01-01T00:00:00Z")).unwrap(), (2, 2));

@@ -1111,3 +1111,31 @@ mod capture;
 mod cours;
 mod thermal;
 mod tray;
+
+#[test]
+fn ack_jobs_status_counts_and_refail_renotifies() {
+    let env = env("auto", "");
+    let j = drop_file(&env, "ack.md", "contenu");
+    let mut f = job(&env, &j.id);
+    f.state = JobState::Failed;
+    f.last_error = Some("boom".into());
+    env.e.queue.update(&f).unwrap();
+    let s = env.e.status().unwrap();
+    assert_eq!((s.failed_open, s.failed_unseen), (1, 1));
+
+    assert_eq!(env.e.ack_jobs(std::slice::from_ref(&f.id), true).unwrap(), 1);
+    assert_eq!(env.e.status().unwrap().failed_open, 0);
+    assert!(env.e.list_open_failures(10).unwrap().is_empty());
+
+    env.e.retry(&f.id).unwrap();
+    assert!(job(&env, &f.id).acked_at.is_none());
+    let mut again = job(&env, &f.id);
+    again.state = JobState::Failed;
+    env.e.queue.update(&again).unwrap();
+    assert_eq!(env.e.status().unwrap().failed_open, 1);
+
+    env.e.mark_notifications_seen(Some("9999-01-01T00:00:00Z".into())).unwrap();
+    let s = env.e.status().unwrap();
+    assert_eq!((s.failed_open, s.failed_unseen), (1, 0));
+    assert_eq!(s.notif_seen_at.as_deref(), Some("9999-01-01T00:00:00Z"));
+}
