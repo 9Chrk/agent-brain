@@ -54,7 +54,7 @@ else
   # Fichiers non suivis (non ignorés) dans les dossiers remplacés par un lien : idem.
   strays=$(ga ls-files --others --exclude-standard -- rules templates bin kb/importers)
   for f in $mods; do todo "modification locale $f : sauvegardée, puis réappliquée sur $(new_path "$f")"; done
-  for f in $strays; do todo "fichier non suivi $f : mis de côté dans $SAVE/untracked/"; done
+  for f in $strays; do todo "fichier non suivi $f : sauvegardé dans $SAVE/untracked/, puis replacé sur $(new_path "$f")"; done
   todo "git pull --ff-only dans $AGENTS_HOME"
   if [ "$MODE" = apply ]; then
     mkdir -p "$SAVE"
@@ -64,14 +64,23 @@ else
     for f in $strays; do
       mkdir -p "$SAVE/untracked/$(dirname "$f")"; mv "$AGENTS_HOME/$f" "$SAVE/untracked/$f"
     done
-    if ! ga pull --ff-only --no-stat; then
-      say "git pull a échoué : remise en l'état initial"
+    restore() {
       for f in $mods; do cp -p "$SAVE/mods/$f" "$AGENTS_HOME/$f"; done
-      for f in $strays; do mv "$SAVE/untracked/$f" "$AGENTS_HOME/$f"; done
-      exit 1
+      for f in $strays; do mkdir -p "$AGENTS_HOME/$(dirname "$f")"; mv "$SAVE/untracked/$f" "$AGENTS_HOME/$f"; done
+    }
+    if ! ga pull --ff-only --no-stat; then
+      say "git pull a échoué : remise en l'état initial"; restore; exit 1
     fi
-    [ -f "$NEW_CHARTER" ] || { say "pull fait mais agent-config/ absent : la branche suivie n'a pas la réorganisation"; exit 1; }
+    if [ ! -f "$NEW_CHARTER" ]; then
+      say "pull fait mais agent-config/ absent : la branche suivie n'a pas la réorganisation ; fichiers locaux remis en place"
+      restore; exit 1
+    fi
     for f in $mods; do n=$(new_path "$f"); cp -p "$SAVE/mods/$f" "$AGENTS_HOME/$n"; ok "modification réappliquée : $n"; done
+    for f in $strays; do
+      n=$(new_path "$f")
+      if [ -e "$AGENTS_HOME/$n" ]; then warn "$n existe déjà : $f reste dans $SAVE/untracked/"
+      else mkdir -p "$AGENTS_HOME/$(dirname "$n")"; cp -p "$SAVE/untracked/$f" "$AGENTS_HOME/$n"; ok "fichier non suivi replacé : $n"; fi
+    done
   fi
 fi
 
@@ -83,7 +92,7 @@ for l in "$CLAUDE_DIR/CLAUDE.md" "$CODEX_DIR/AGENTS.md"; do
       ok "$l"
     elif [ "$cur" = "$AGENTS_HOME/AGENTS.md" ]; then
       todo "$l : $cur -> $NEW_CHARTER"
-      if [ "$MODE" = apply ]; then ln -sf "$NEW_CHARTER" "$l"; fi
+      if [ "$MODE" = apply ]; then ln -sfn "$NEW_CHARTER" "$l"; fi
     else
       warn "$l pointe vers $cur (inattendu) : laissé tel quel"
     fi
@@ -113,7 +122,9 @@ for f in "$CLAUDE_DIR/settings.json" "$CODEX_DIR/hooks.json" "$LAUNCH_DIR"/*.pli
   [ -f "$f" ] || continue
   for p in $(grep -o -E "(~|$HOME)/\.agents/[A-Za-z0-9._/-]+" "$f" | sort -u); do
     abs=$(printf '%s' "$p" | sed -e "s#^~#$HOME#" -e "s#^$HOME/\.agents#$AGENTS_HOME#")
-    if [ -e "$abs" ]; then ok "$(basename "$f") : $p"; else warn "$(basename "$f") : $p ne résout pas"; fi
+    # Fichiers de log (StandardOutPath…) : créés par launchd, seul leur dossier doit exister.
+    case $p in */logs/*) chk=$(dirname "$abs") ;; *) chk=$abs ;; esac
+    if [ -e "$chk" ]; then ok "$(basename "$f") : $p"; else warn "$(basename "$f") : $p ne résout pas"; fi
   done
 done
 

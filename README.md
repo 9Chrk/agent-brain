@@ -57,7 +57,8 @@ sh ../agent-config/hooks/install-vk-hooks.sh                    # bloc de hooks 
 ```
 
 Nouvelle machine : `python3 ~/.agents/agent-config/bootstrap.py`. Machine existante après la réorganisation :
-`sh agent-config/migrate-layout.sh` (dry-run) puis `--apply`.
+`sh agent-config/migrate-layout.sh` (dry-run) puis `--apply`, lancé depuis un checkout qui contient déjà le script
+(il agit sur `~/.agents`, ou `AGENTS_HOME`, et y fait le `git pull` lui-même).
 
 Détails : [`vault-keeper/INSTALL.md`](vault-keeper/INSTALL.md) (section « Hooks Claude Code »).
 
