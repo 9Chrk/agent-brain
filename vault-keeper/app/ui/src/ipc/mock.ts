@@ -209,6 +209,16 @@ export function mockBackend(): Backend {
     markNotificationsSeen: async (at) => {
       notifSeenAt = at ?? now();
     },
+    retryFailed: async () => {
+      const failed = jobs.filter((j) => j.state === "failed");
+      failed.forEach((j) => {
+        j.state = "queued";
+        j.attempts = 0;
+        j.last_error = null;
+        j.acked_at = null;
+      });
+      return failed.length;
+    },
     cancel: async () => {},
     purge: async (id) => {
       const j = jobs.find((x) => x.id === id);

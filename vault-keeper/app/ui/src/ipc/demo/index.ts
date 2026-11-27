@@ -214,16 +214,23 @@ export function demoBackend(search: string = typeof location !== "undefined" ? l
   const isGlobalPaused = () => pauses.some((p) => p.scope === "global");
   const vaultMissing = (id: string | null | undefined) => spec.errors && id === "travail";
 
+  let notifSeenAt: string | null = null;
   /* ---- statut ---- */
   const status = (): Status => {
     const counts: Status["counts"] = {};
     let pendingJobs = 0;
     let pendingTokens = 0;
+    let failedOpen = 0;
+    let failedUnseen = 0;
     for (const j of w.jobs) {
       counts[j.state] = (counts[j.state] ?? 0) + 1;
       if (j.state === "queued" || j.state === "running" || j.state === "paused" || j.state === "waiting_budget") {
         pendingJobs++;
         pendingTokens += j.est_tokens;
+      }
+      if (j.state === "failed" && !j.acked_at) {
+        failedOpen++;
+        if (!notifSeenAt || j.updated_at > notifSeenAt) failedUnseen++;
       }
     }
     const day = new Date();
@@ -263,6 +270,9 @@ export function demoBackend(search: string = typeof location !== "undefined" ? l
       counts,
       pending_jobs: pendingJobs,
       pending_tokens: pendingTokens,
+      failed_open: failedOpen,
+      failed_unseen: failedUnseen,
+      notif_seen_at: notifSeenAt,
       paused: pauses.slice(),
       providers,
       vaults: w.profile.vaults.map((v) => [v.id, v.path, !vaultMissing(v.id)] as [string, string, boolean]),
@@ -435,6 +445,7 @@ export function demoBackend(search: string = typeof location !== "undefined" ? l
       last_error: null,
       created_at: t,
       updated_at: t,
+      acked_at: null,
     };
     const stem = name.replace(/\.\w+$/, "");
     const course = v === "etude" && /^(Cours|TP|Séance)/i.test(stem) ? COURSES[0] : null;
@@ -525,8 +536,41 @@ export function demoBackend(search: string = typeof location !== "undefined" ? l
     retry: async (id) => {
       const j = byId(id);
       j.state = "queued";
+      j.attempts = 0;
       j.last_error = null;
+      j.acked_at = null;
       touch(j);
+    },
+    retryFailed: async () => {
+      const failed = w.jobs.filter((j) => j.state === "failed");
+      for (const j of failed) {
+        j.state = "queued";
+        j.attempts = 0;
+        j.last_error = null;
+        j.acked_at = null;
+        touch(j);
+      }
+      return failed.length;
+    },
+    ackJobs: async (ids, acked) => {
+      const set = new Set(ids);
+      let n = 0;
+      for (const j of w.jobs) {
+        if (set.has(j.id) && j.state === "failed") {
+          j.acked_at = acked ? nowIso() : null;
+          emit({ type: "job_updated", job: { ...j } });
+          n++;
+        }
+      }
+      return n;
+    },
+    listOpenFailures: async (limit = 2000) =>
+      w.jobs
+        .filter((j) => j.state === "failed" && !j.acked_at)
+        .sort((a, b) => (a.updated_at < b.updated_at ? 1 : a.updated_at > b.updated_at ? -1 : 0))
+        .slice(0, Math.min(limit, 2000)),
+    markNotificationsSeen: async (at) => {
+      notifSeenAt = at ?? nowIso();
     },
     cancel: async (id) => {
       const j = byId(id);

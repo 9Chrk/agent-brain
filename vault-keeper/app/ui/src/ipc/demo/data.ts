@@ -411,6 +411,7 @@ export function buildJobs(spec: ScenarioSpec, r: Rng, now: number): { jobs: Job[
       last_error: lastError,
       created_at: iso(created),
       updated_at: iso(updated),
+      acked_at: null,
     };
     jobs.push(job);
     meta.set(id, { vault: vaultId, docName: name, chapter: doc.chapter, course: doc.course, path });

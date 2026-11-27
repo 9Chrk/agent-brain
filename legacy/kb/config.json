@@ -1,0 +1,264 @@
+{
+  "_doc": "Configuration centrale du pipeline de connaissances (kb). Source unique de vérité : coffres, dossiers autorisés, couleurs du graphe, types de notes, routage, capture LLM. Modifier ici, jamais dans le code.",
+  "vaults": {
+    "AgentMemory": {
+      "path": "~/Obsidian/AgentMemory",
+      "role": "Mémoire technique des agents : projets de code, architecture, runbooks, APIs, récaps de sessions.",
+      "gardened": true,
+      "folders": {
+        "00-Index": {
+          "color": "#ffffff",
+          "desc": "Index et rapports (auto)"
+        },
+        "01-Projets": {
+          "color": "#1f56f9",
+          "desc": "Une note par projet / dépôt",
+          "default_type": "projet"
+        },
+        "02-Architecture": {
+          "color": "#a752e0",
+          "desc": "Conventions, patterns, choix techniques",
+          "default_type": "note"
+        },
+        "03-Debug-Runbooks": {
+          "color": "#f58e2e",
+          "desc": "Bugs résolus, procédures",
+          "default_type": "runbook"
+        },
+        "04-APIs": {
+          "color": "#71e052",
+          "desc": "APIs et intégrations",
+          "default_type": "note"
+        },
+        "05-Sessions": {
+          "color": "#14b8a6",
+          "desc": "Récaps automatiques des sessions IA",
+          "default_type": "session"
+        },
+        "00-Inbox": {
+          "color": "#9ca3af",
+          "desc": "À valider / classer"
+        }
+      }
+    },
+    "PersonalVault": {
+      "path": "~/Obsidian/PersonalVault",
+      "role": "Vie personnelle : profil, préférences, cours (fiches perso), projets business, administratif, santé, matériel.",
+      "gardened": true,
+      "folders": {
+        "00-Index": {
+          "color": "#ffffff",
+          "desc": "Index (auto)"
+        },
+        "00-Inbox": {
+          "color": "#9ca3af",
+          "desc": "Notes rapides et éléments à valider"
+        },
+        "01-Cours": {
+          "color": "#38bdf8",
+          "desc": "Fiches atomiques de notions (théorie, maths, crypto…)",
+          "default_type": "fiche"
+        },
+        "02-Projets": {
+          "color": "#1f56f9",
+          "desc": "Vue business / perso des projets",
+          "default_type": "projet"
+        },
+        "03-Ressources": {
+          "color": "#a752e0",
+          "desc": "Profil, carrière, parcours, vie quotidienne",
+          "default_type": "note"
+        },
+        "04-Administratif": {
+          "color": "#f87171",
+          "desc": "Bourse, famille, impôts, démarches",
+          "default_type": "note"
+        },
+        "05-Sante-Sport": {
+          "color": "#4ade80",
+          "desc": "Sport, nutrition, santé",
+          "default_type": "note"
+        },
+        "06-Materiel-Achats": {
+          "color": "#fb923c",
+          "desc": "Matériel, achats, comparatifs",
+          "default_type": "note"
+        },
+        "99-Archives": {
+          "color": "#4b5563",
+          "desc": "Sources brutes immuables (transcripts, imports)"
+        }
+      }
+    },
+    "ULBVault": {
+      "path": "~/Obsidian/ULBVault",
+      "role": "Cours ULB synchronisés (BAx/THEME/CODE titre/). Notes IA dans le sous-dossier ChatGPT/ ou Notes-IA/ du cours.",
+      "gardened": false,
+      "graph_groups": [
+        {
+          "query": "path:\"00-Index\" OR tag:#annee-moc OR tag:#theme-moc",
+          "color": "#f8fafc"
+        },
+        {
+          "query": "tag:#cours-moc",
+          "color": "#facc15"
+        },
+        {
+          "query": "path:ChatGPT OR path:Notes-IA OR tag:#synthese",
+          "color": "#14b8a6"
+        },
+        {
+          "query": "path:INFO",
+          "color": "#38bdf8"
+        },
+        {
+          "query": "path:MATH",
+          "color": "#f87171"
+        },
+        {
+          "query": "path:ELEC OR path:PHY",
+          "color": "#fb923c"
+        },
+        {
+          "query": "path:ETHI",
+          "color": "#c084fc"
+        },
+        {
+          "query": "path:LANG",
+          "color": "#4ade80"
+        },
+        {
+          "query": "path:Option OR path:Notes",
+          "color": "#f472b6"
+        }
+      ]
+    }
+  },
+  "graph": {
+    "_doc": "Groupes ajoutés à tous les coffres après les dossiers (l'ordre compte : le premier groupe qui correspond gagne).",
+    "extra_groups": [
+      {
+        "query": "tag:#auto-capture",
+        "color": "#fde047"
+      }
+    ],
+    "palette": [
+      "#22d3ee",
+      "#e879f9",
+      "#a3e635",
+      "#fbbf24",
+      "#f43f5e",
+      "#818cf8",
+      "#2dd4bf",
+      "#fb7185"
+    ]
+  },
+  "note_types": {
+    "_doc": "Champs d'en-tête obligatoires par type (vérifiés par kb lint).",
+    "default": {
+      "required": [
+        "title",
+        "type",
+        "tags",
+        "created"
+      ]
+    },
+    "projet": {
+      "required": [
+        "title",
+        "type",
+        "tags",
+        "created"
+      ]
+    },
+    "fiche": {
+      "required": [
+        "title",
+        "type",
+        "tags",
+        "created"
+      ]
+    },
+    "runbook": {
+      "required": [
+        "title",
+        "type",
+        "tags",
+        "created"
+      ]
+    },
+    "session": {
+      "required": [
+        "title",
+        "type",
+        "tags",
+        "created",
+        "source"
+      ]
+    },
+    "synthese": {
+      "required": [
+        "title",
+        "type",
+        "tags",
+        "created"
+      ]
+    }
+  },
+  "routing": {
+    "_doc": "Règles déterministes pour les fichiers déposés dans l'inbox (premier match gagne). Sans match → LLM. 'pattern' s'applique au nom du fichier (regex, insensible à la casse).",
+    "inbox_dir": "~/Inbox-Obsidian",
+    "rules": [
+      {
+        "pattern": "(conversations\\.json|chatgpt.*\\.zip|^[0-9a-f]{40,}.*\\.zip)$",
+        "action": "import-chatgpt"
+      },
+      {
+        "pattern": "\\.(png|jpe?g|heic|gif|webp|mov|mp4|m4a)$",
+        "action": "skip"
+      },
+      {
+        "pattern": "(recu|facture|factuur|invoice|fiche.de.paie|avertissement|extrait.de.r[oô]le)",
+        "action": "route",
+        "vault": "PersonalVault",
+        "folder": "04-Administratif"
+      },
+      {
+        "pattern": "(runbook|postmortem|incident)",
+        "action": "route",
+        "vault": "AgentMemory",
+        "folder": "03-Debug-Runbooks"
+      }
+    ]
+  },
+  "capture": {
+    "_doc": "Capture automatique V2 locale via Ollama (Qwen 2.5 7B) et file persistante SQLite. Zéro coût API.",
+    "enabled": true,
+    "backend": "ollama",
+    "ollama_model": "qwen2.5:7b",
+    "timeout_s": 120,
+    "min_new_user_turns": 3,
+    "min_new_chars": 3000,
+    "recap_min_user_turns": 4,
+    "min_confidence": 0.7,
+    "milestone_patterns": [
+      "git commit",
+      "gh pr create",
+      "git push",
+      "vercel deploy",
+      "npm publish"
+    ],
+    "max_transcript_chars": 15000
+  },
+  "secrets_regex": [
+    "BE\\d{2}[ ]?\\d{4}[ ]?\\d{4}[ ]?\\d{4}",
+    "\\b\\d{2}\\.\\d{2}\\.\\d{2}-\\d{3}\\.\\d{2}\\b",
+    "sk-[A-Za-z0-9_-]{20,}",
+    "sk-ant-[A-Za-z0-9_-]{20,}",
+    "gh[pousr]_[A-Za-z0-9]{30,}",
+    "AKIA[0-9A-Z]{16}",
+    "eyJ[A-Za-z0-9_-]{20,}\\.[A-Za-z0-9_-]{20,}\\.[A-Za-z0-9_-]{10,}",
+    "(?i)(password|mot de passe|passwd|api[_-]?key|secret|token)\\s*[:=]\\s*[\\\"']?[A-Za-z0-9_\\-+/=.]{12,}",
+    "-----BEGIN [A-Z ]*PRIVATE KEY-----"
+  ]
+}

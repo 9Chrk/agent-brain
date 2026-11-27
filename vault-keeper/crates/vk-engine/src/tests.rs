@@ -1139,3 +1139,193 @@ fn ack_jobs_status_counts_and_refail_renotifies() {
     assert_eq!((s.failed_open, s.failed_unseen), (1, 0));
     assert_eq!(s.notif_seen_at.as_deref(), Some("9999-01-01T00:00:00Z"));
 }
+
+/// Régression : un PDF scanné n'est plus passé brut à tesseract (« Pdf reading is not supported »).
+/// Avec tesseract : texte OCR page par page ; sans : job `Skipped` avec le message actionnable.
+#[test]
+fn scanned_pdf_is_rasterized_not_passed_raw_to_tesseract() {
+    let env = env("auto", "");
+    env.e.set_provider_override("cloud", Mock::new("cloud", ProviderKind::Api, distill_reply("01-Cours")));
+    let src = concat!(env!("CARGO_MANIFEST_DIR"), "/../vk-ingest/tests/fixtures/pdf/scanne.pdf");
+    let p = env.inbox.join("scanne.pdf");
+    std::fs::copy(src, &p).unwrap();
+    let (j, _) = env.e.submit_file(&p, SourceKind::Drop, None).unwrap();
+    // Le fichier source disparaît : l'OCR travaille sur l'artefact `raw`, pas sur le chemin.
+    std::fs::remove_file(&p).unwrap();
+    env.e.run_until_idle(10).unwrap();
+    let after = job(&env, &j.id);
+    let err = after.last_error.clone().unwrap_or_default();
+    assert!(!err.contains("Leptonica") && !err.contains("Pdf reading"), "{err}");
+    if vk_agents::which("tesseract").is_some() {
+        let d: vk_ingest::Doc = env.e.queue.get_json(&j.id, "doc").unwrap().expect("doc OCR");
+        let t = d.text.to_lowercase();
+        assert!(t.contains("[page 1]") && t.contains("pythagore") && t.contains("riemann"), "{}", d.text);
+        assert!(d.meta.contains(&("pages_ocr".into(), "2/2".into())));
+    } else {
+        assert_eq!(after.state, JobState::Skipped);
+        assert!(err.contains("brew install tesseract") && err.contains("vk retry --failed"), "{err}");
+    }
+}
+
+// ------------------------------------------------------------------ lot « fiabilité de la file »
+
+fn force(env: &Env, id: &str, state: JobState, stage: Stage, err: Option<&str>) {
+    let mut j = job(env, id);
+    j.state = state;
+    j.stage = stage;
+    j.attempts = 3;
+    j.last_error = err.map(String::from);
+    env.e.queue.update(&j).unwrap();
+}
+
+#[test]
+fn retry_failed_relance_echecs_et_outil_absent_sauf_purges() {
+    let env = env("auto", "");
+    let a = drop_file(&env, "a.md", "a");
+    let b = drop_file(&env, "b.md", "b");
+    let c = drop_file(&env, "c.md", "c");
+    let d = drop_file(&env, "d.md", "d");
+    let f = drop_file(&env, "f.md", "f");
+    force(&env, &a.id, JobState::Failed, Stage::Redact, Some("boum"));
+    force(&env, &b.id, JobState::Skipped, Stage::Convert, Some(vk_agents::tools::OCR_MISSING));
+    force(&env, &c.id, JobState::Skipped, Stage::Convert, Some("document vide"));
+    force(&env, &d.id, JobState::Failed, Stage::Convert, Some("purgé ?"));
+    env.e.queue.record_purge(&d.id, Some("main"), 0, 0, false).unwrap();
+    force(&env, &f.id, JobState::Applied, Stage::Garden, None);
+    assert_eq!(env.e.retry_failed().unwrap(), 2);
+    for (id, stage) in [(&a.id, Stage::Redact), (&b.id, Stage::Convert)] {
+        let j = job(&env, id);
+        assert_eq!((j.state, j.stage, j.attempts, j.last_error), (JobState::Queued, stage, 0, None), "reprise là où ça a échoué");
+    }
+    assert_eq!(job(&env, &c.id).state, JobState::Skipped, "document vide : pas relancé");
+    assert_eq!(job(&env, &d.id).state, JobState::Failed, "purgé : pas relancé");
+    assert!(env.e.retry(&c.id).is_err() && env.e.retry(&d.id).is_err());
+    // `retry` unitaire : accepte le Skipped « outil absent » et remet attempts à 0.
+    force(&env, &b.id, JobState::Skipped, Stage::Convert, Some(vk_agents::tools::OCR_MISSING));
+    env.e.retry(&b.id).unwrap();
+    assert_eq!((job(&env, &b.id).state, job(&env, &b.id).attempts), (JobState::Queued, 0));
+    assert_eq!(env.e.retry_failed().unwrap(), 0);
+}
+
+#[test]
+fn echec_identique_ne_recree_pas_de_job_sauf_apres_purge() {
+    let env = env("auto", "");
+    let a = drop_file(&env, "a.md", "même contenu");
+    force(&env, &a.id, JobState::Failed, Stage::Convert, Some("boum"));
+    let p = env.inbox.join("a.md");
+    let (b, created) = env.e.submit_file(&p, SourceKind::Drop, None).unwrap();
+    assert!(!created && b.id == a.id, "l'échec existant est renvoyé");
+    force(&env, &a.id, JobState::Skipped, Stage::Convert, Some("document vide"));
+    assert!(!env.e.submit_file(&p, SourceKind::Drop, None).unwrap().1);
+    env.e.purge(&a.id).unwrap();
+    assert!(env.e.submit_file(&p, SourceKind::Drop, None).unwrap().1, "un job purgé peut être redéposé");
+}
+
+#[test]
+fn pause_globale_ne_fait_pas_mourir_de_faim_les_etapes_gratuites() {
+    let env = env("auto", "");
+    env.e.set_provider_override("cloud", Mock::new("cloud", ProviderKind::Api, distill_reply("01-Cours")));
+    env.e.set_pause(PauseScope::Global, true).unwrap();
+    let fresh = drop_file(&env, "neuf.md", "contenu neuf");
+    for i in 0..300 {
+        let source = SourceRef { origin: SourceKind::Drop, path: None, name: format!("c{i}.md"), sha256: format!("sha{i}") };
+        let (mut j, _) = env.e.queue.enqueue(JobKind::Ingest, source, "ingest-default", Some("main"), 0, 1).unwrap();
+        j.stage = Stage::Classify; // déjà convertis, plus récents que `fresh`
+        env.e.queue.update(&j).unwrap();
+    }
+    env.e.run_until_idle(10).unwrap();
+    let j = job(&env, &fresh.id);
+    assert_eq!((j.state, j.stage), (JobState::Paused, Stage::Classify), "avancé jusqu'à la limite gratuite");
+}
+
+#[test]
+fn reprise_ne_remet_pas_en_file_si_la_pause_globale_est_active() {
+    let env = env("auto", "");
+    env.e.set_provider_override("cloud", Mock::new("cloud", ProviderKind::Api, distill_reply("01-Cours")));
+    env.e.set_pause(PauseScope::Global, true).unwrap();
+    let j = drop_file(&env, "a.md", "x");
+    env.e.run_until_idle(10).unwrap();
+    assert_eq!(job(&env, &j.id).state, JobState::Paused);
+    // Levée d'une autre pause : la pause globale tient toujours.
+    env.e.set_pause(PauseScope::Provider("cloud".into()), true).unwrap();
+    env.e.set_pause(PauseScope::Provider("cloud".into()), false).unwrap();
+    assert_eq!(job(&env, &j.id).state, JobState::Paused);
+    env.e.set_pause(PauseScope::Global, false).unwrap();
+    assert_eq!(job(&env, &j.id).state, JobState::Queued);
+}
+
+#[test]
+fn reprise_globale_garde_en_pause_les_jobs_dont_la_source_est_en_pause() {
+    let env = env("auto", "");
+    env.e.set_provider_override("cloud", Mock::new("cloud", ProviderKind::Api, distill_reply("01-Cours")));
+    env.e.set_pause(PauseScope::Source("inbox".into()), true).unwrap();
+    let j = submit_as(&env, "a.md", "x", "inbox");
+    env.e.run_until_idle(10).unwrap();
+    assert_eq!(job(&env, &j.id).state, JobState::Paused);
+    env.e.set_pause(PauseScope::Global, true).unwrap();
+    env.e.set_pause(PauseScope::Global, false).unwrap();
+    assert_eq!(job(&env, &j.id).state, JobState::Paused, "la source est toujours en pause");
+    env.e.set_pause(PauseScope::Source("inbox".into()), false).unwrap();
+    assert_eq!(job(&env, &j.id).state, JobState::Queued);
+}
+
+#[test]
+fn jeton_des_outils_locaux_ignore_la_pause_mais_pas_l_annulation_du_job() {
+    let env = env("auto", "");
+    let j = drop_file(&env, "a.md", "x");
+    env.e.active.lock().unwrap().insert(j.id.clone(), crate::ActiveJob::default());
+    env.e.set_pause(PauseScope::Global, true).unwrap();
+    env.e.set_pause(PauseScope::Provider("local-tools".into()), true).unwrap();
+    assert!(env.e.cancel_token_for_job(&j.id, "local-tools").is_cancelled(), "l'appel LLM, lui, est coupé");
+    let t = env.e.cancel_token_for_tools(&j.id);
+    assert!(!t.is_cancelled(), "OCR : la pause ne l'annule pas");
+    env.e.cancel(&j.id).unwrap();
+    assert!(t.is_cancelled(), "mais l'annulation du job oui");
+}
+
+#[test]
+fn erreur_de_conversion_deterministe_n_est_pas_reessayee() {
+    let env = env("auto", "");
+    let j = drop_file(&env, "a.md", "x");
+    env.e.queue.delete_artifacts(&j.id).unwrap(); // « contenu brut manquant » : se reproduira à coup sûr
+    let mut at_convert = job(&env, &j.id);
+    at_convert.stage = Stage::Convert;
+    env.e.queue.update(&at_convert).unwrap();
+    env.e.run_once().unwrap();
+    let after = job(&env, &j.id);
+    assert_eq!((after.state, after.attempts), (JobState::Failed, 1), "{:?}", after.last_error);
+}
+
+#[test]
+fn estimation_bornee_par_le_pipeline_et_remise_a_zero_apres_distill() {
+    let env = env("auto", "");
+    env.e.set_provider_override("cloud", Mock::new("cloud", ProviderKind::Api, distill_reply("01-Cours")));
+    // ingest-default : 24 000/4 + 4 000/2 (distill) + 4 000/4 + 200 (classify) = 9 200, quelle que soit la taille.
+    let big = "mot ".repeat(400_000);
+    let j = drop_file(&env, "gros.md", &big);
+    assert_eq!(j.est_tokens, 9_200);
+    // Binaire de 15 Mo : même plafond (≈ 97 k tokens avant correction).
+    let (b, _) = env.e.submit_bytes("scan.pdf", None, vec![0xE9; 15_000_000], SourceKind::Drop, None).unwrap();
+    assert_eq!(b.est_tokens, 9_200);
+    // Pipeline sans étape LLM : 0.
+    let none = env.e.pipeline("archive-only").unwrap();
+    assert_eq!(crate::pipeline::estimate_pipeline_tokens(&none, 4_000, 50_000), 0);
+    // Fin des étapes LLM : l'estimation retombe à 0.
+    let small = drop_file(&env, "petit.md", "un petit texte");
+    assert!(small.est_tokens > 0);
+    env.e.run_until_idle(20).unwrap();
+    let done = job(&env, &small.id);
+    assert_eq!(done.state, JobState::Applied, "{:?}", done.last_error);
+    assert_eq!(done.est_tokens, 0);
+}
+
+#[test]
+fn pause_globale_persistee_initialise_le_jeton_annule() {
+    let env = env("auto", "");
+    env.e.set_pause(PauseScope::Global, true).unwrap();
+    // Réouverture sur la même base : le jeton global démarre annulé, comme en cours de session.
+    let reopened = Engine::open(env.e.paths.clone(), env.e.presets_dir.clone(), Arc::new(vk_secrets::MemoryStore::default())).unwrap();
+    assert!(reopened.cancel_token_for("cloud").is_cancelled(), "jeton LLM déjà annulé à l'ouverture");
+    let t = reopened.cancel_token_for_tools("job-x");
+    assert!(!t.is_cancelled(), "le jeton des outils gratuits reste actif");
+}

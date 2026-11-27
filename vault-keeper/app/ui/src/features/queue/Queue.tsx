@@ -35,6 +35,16 @@ export function Queue({ go }: ScreenProps) {
       toast(String(e), "error");
     }
   };
+  const failedCount = status?.counts.failed ?? 0;
+  const doRetryFailed = async () => {
+    try {
+      const n = await b!.retryFailed();
+      toast(`${n} job(s) relancé(s)`, "ok");
+      refresh();
+    } catch (e) {
+      toast(String(e), "error");
+    }
+  };
   return (
     <Panel
       plain
@@ -53,6 +63,11 @@ export function Queue({ go }: ScreenProps) {
             })}
           </div>
           <div className="row">
+            {failedCount > 0 && (
+              <button className="btn btn-sm" onClick={doRetryFailed}>
+                Relancer les échecs ({failedCount})
+              </button>
+            )}
             <span className="muted">≈ {fmtTokens(status?.pending_tokens ?? 0)} tokens en attente</span>
             {toReview > 0 && (
               <button className="btn btn-sm btn-ghost" onClick={() => go("review")}>

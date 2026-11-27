@@ -1,12 +1,12 @@
 ---
-title: Obsidian Maintainer — Architecture cible
+title: Vault Keeper — Architecture de référence
 type: architecture
-status: implémentée (v0.1) — voir vault-keeper/ et vault-keeper/docs/architecture/STATUS.md
+status: référence ; état réel dans STATUS.md, écarts dans docs/adr/
 created: 2026-11-20
 tags: [architecture, obsidian, desktop-app, securite, llm]
 ---
 
-# Obsidian Maintainer — Architecture cible
+# Vault Keeper — Architecture de référence
 
 > Nom de code de travail : **Vault Keeper** (`vk`). « Obsidian » est une marque
 > déposée : l'app ne doit pas laisser croire qu'elle est officielle. Le nom final
@@ -15,7 +15,7 @@ tags: [architecture, obsidian, desktop-app, securite, llm]
 Une app desktop installable (macOS / Windows / Linux) qui centralise **toute
 l'ingestion de données vers des coffres Obsidian** : glisser-déposer, dossiers
 surveillés, LLM (API ou agent CLI) avec compteur de tokens et bouton pause,
-revue des écritures, jardinage du graphe. Elle généralise le pipeline `kb/` de
+revue des écritures, jardinage du graphe. Elle généralise l'ancien pipeline `legacy/kb/` de
 ce dépôt, aujourd'hui spécifique à une machine, pour que **n'importe qui puisse
 le recréer** en suivant l'installation.
 
@@ -48,6 +48,8 @@ le recréer** en suivant l'installation.
 | Watchers | **notify** + debounce | Cross-platform (FSEvents / ReadDirectoryChanges / inotify). | Polling. |
 | Plugins (v2) | **WebAssembly (wasmtime + WASI sans réseau)** | Extensions écrites dans n'importe quel langage, *sandboxées par construction*. | Scripts Python/JS arbitraires (trop dangereux). |
 | Outils | `just` (tâches), `cargo-deny`, `clippy`, `vitest`, `playwright` | Reproductible, vérifiable. | — |
+
+Écarts retenus : cœur synchrone (ADR 0003), ts-rs (ADR 0004), wasmi (ADR 0005).
 
 ---
 
@@ -89,51 +91,7 @@ scripts, et surtout : un agent peut tester une modification sans lancer l'UI).
 
 ## 4. Arborescence du dépôt (pensée pour les agents)
 
-```
-vault-keeper/
-├── AGENTS.md                 ← carte « je veux X → va dans Y », règles, commandes
-├── CLAUDE.md -> AGENTS.md
-├── README.md  INSTALL.md  SECURITY.md  CONTRIBUTING.md
-├── justfile                  ← just setup | dev | test | lint | build | doctor
-├── rust-toolchain.toml  deny.toml  clippy.toml   ← garde-fous compilés
-├── docs/
-│   ├── architecture/         ← ce document découpé (overview, securite, pipeline, ui…)
-│   ├── adr/                  ← décisions (0001-tauri.md, 0002-rust-core.md, …)
-│   └── extending/            ← recettes pas à pas (voir §12)
-├── crates/
-│   ├── vk-types/             types de domaine purs, sans IO (Job, Note, WritePlan, Usage…)
-│   ├── vk-config/            profil TOML, schéma JSON (schemars), migrations de version
-│   ├── vk-secrets/           SEUL accès au keyring
-│   ├── vk-queue/             SQLite : jobs, états, pause, budgets, journal, audit
-│   ├── vk-watch/             surveillance de dossiers, debounce, filtres glob
-│   ├── vk-ingest/            registre de convertisseurs (md, pdf, docx, html, img, audio…)
-│   ├── vk-route/             règles déterministes puis classement LLM
-│   ├── vk-llm/               SEUL crate réseau : Provider trait, egress guard, compteur, pause
-│   ├── vk-agents/            adaptateurs agents CLI (sous-process sandboxé)
-│   ├── vk-plan/              construction + validation des WritePlan
-│   ├── vk-vault/             SEUL crate qui écrit dans un coffre (jail, atomique, undo)
-│   ├── vk-garden/            liens auto, lint, index, couleurs graphe (port de linker/lint/graph)
-│   ├── vk-onboarding/        moteur QCM : questionnaire YAML → profil
-│   ├── vk-engine/            orchestrateur : pipeline, scheduler, bus d'événements
-│   ├── vk-plugins/           (v2) hôte wasmtime
-│   └── vk-cli/               binaire `vk` headless
-├── app/
-│   ├── src-tauri/            commandes IPC minces, tray, capabilities/*.json, tauri.conf.json
-│   └── ui/src/
-│       ├── features/         dashboard · drop · watch · llm · queue · review · vaults ·
-│       │                     onboarding · rules · audit · settings   (1 dossier = 1 écran)
-│       ├── ascii/            moteur d'animation (Web Worker + OffscreenCanvas)
-│       ├── ipc/              bindings GÉNÉRÉS — ne pas éditer
-│       └── design/           tokens (couleurs, typo mono, espacements, motion)
-├── presets/                  ← tout ce qu'on adapte SANS coder
-│   ├── questionnaire.yaml    questions du QCM et leurs effets
-│   ├── profiles/             étudiant.toml, dev.toml, chercheur.toml, para.toml, zettel.toml…
-│   ├── pipelines/            ingest-default.toml, cours-pdf.toml, transcript.toml…
-│   ├── prompts/              distill.md, classify.md, recap.md (+ schémas JSON)
-│   └── pricing.toml          prix/token éditables localement (jamais téléchargés)
-├── fixtures/                 fichiers d'exemple + coffres de test + sorties attendues (golden)
-└── .github/workflows/        ci.yml (lint, tests, deny, audit), release.yml (signature)
-```
+Carte à jour : [`../../AGENTS.md`](../../AGENTS.md) (carte des crates, « je veux X → je modifie Y ») et [`../../README.md`](../../README.md) (structure).
 
 Règle d'or : **un crate = une responsabilité = un `AGENTS.md`** qui contient
 *rôle, API publique, invariants, comment l'étendre, tests à lancer*.
@@ -169,6 +127,8 @@ struct Usage { provider, model, input_tokens, output_tokens, cached_tokens,
                cost_estimate, measured: bool /* false = estimé */, job_id, at }
 ```
 
+Les types font foi : `crates/vk-types`.
+
 Le `WritePlan` est **le contrat** entre l'intelligence (LLM, règles, plugins) et
 le disque. Tout ce qui veut écrire produit un plan ; `vk-vault` est le seul à
 l'appliquer.
@@ -190,12 +150,14 @@ Detect ─► Convert ─► Archive ─► Redact ─► Route ─► Distill �
 * Chaque étape est **idempotente** et son résultat persisté → reprise après crash,
   pause, ou budget épuisé, sans refaire les étapes déjà faites.
 * **Route** : règles déterministes d'abord (extension, dossier source, regex de
-  titre, mots-clés — comme `routing` de `kb/config.json`), LLM seulement si aucune
-  règle ne tranche.
+  titre, mots-clés — comme `routing` de `legacy/kb/config.json`), LLM seulement si aucune
+  règle ne tranche. Classement et routage LLM : [`LLM-ROUTING.md`](LLM-ROUTING.md).
 * **Review** : selon la politique du dossier/coffre — `auto` (si confiance ≥ seuil),
   `review` (défaut à l'installation) ou `never_llm` (règles seulement).
 * Les pipelines sont décrits en TOML (`presets/pipelines/*.toml`) : on peut retirer
   `Distill` (archivage pur), ajouter une étape plugin, changer le prompt, etc.
+
+Synchro de cours (lot F) : voir [`MIGRATION-KB.md`](MIGRATION-KB.md) et le lot F de [`STATUS.md`](STATUS.md).
 
 Convertisseurs v1 : `md/txt` (natif), `pdf` (pdfium embarqué), `docx/odt` (XML
 du zip), `html` (readability → markdown, **sans télécharger les images
@@ -210,21 +172,15 @@ CLI de l'utilisateur s'il l'autorise, sinon refusée (P1).
 
 ### 7.1 Trois familles derrière un seul trait
 
-```rust
-#[async_trait]
-trait Provider {
-  fn id(&self) -> &ProviderId;
-  fn capabilities(&self) -> Caps;            // json_schema, vision, max_ctx, local?
-  fn estimate(&self, req: &LlmRequest) -> TokenEstimate;
-  async fn call_json(&self, req: LlmRequest, schema: &Schema) -> Result<(Value, Usage)>;
-}
-```
+Pseudo-code d'origine ; le contrat réel est `vk_types::Provider`, synchrone (ADR 0003).
 
 | Famille | Exemples | Transport | Mesure des tokens |
 |---|---|---|---|
 | API HTTP | Anthropic, OpenAI, Mistral, Groq, OpenRouter, tout endpoint « OpenAI-compatible » | HTTPS via le client de `vk-llm` | Champ `usage` de la réponse (exact) |
 | Local | Ollama, LM Studio, llama.cpp server | HTTP `127.0.0.1` | `prompt_eval_count` / `eval_count` (exact) |
 | Agent CLI | `claude -p`, `codex exec`, `gemini`, … | sous-process, stdin/stdout JSON | Parsé de la sortie JSON de l'agent si dispo (`usage`, `total_cost_usd`…), sinon **estimé** et marqué comme tel |
+
+Sélection, priorités, routage par contenu, relecture/vote : [`LLM-ROUTING.md`](LLM-ROUTING.md) (fait foi).
 
 Ajouter un fournisseur = un fichier `crates/vk-llm/src/providers/<nom>.rs` (ou, pour
 un endpoint OpenAI-compatible, **zéro code** : une entrée dans le profil).
@@ -268,6 +224,8 @@ route vers lui. Un appel en cours peut être annulé (kill du process / abort HT
 ## 8. Sécurité
 
 ### 8.1 Garde-fou réseau (P1) — en profondeur
+
+Exception : `git push` opt-in des coffres (ADR 0007).
 
 | Couche | Mécanisme |
 |---|---|
@@ -351,6 +309,8 @@ sanitizer (pas de HTML brut, pas d'images distantes).
 
 Palette de commandes `⌘/Ctrl+K`, tout au clavier, icône de tray (pause, état,
 ouvrir), notifications natives discrètes (fin de lot, budget atteint, revue en attente).
+
+Écran **Historique** (fichiers écrits par job, diff, ouvrir dans Obsidian) : STATUS §15. Tray dynamique : [`thermal.md`](thermal.md).
 
 ### 9.2 Fond ASCII animé
 
@@ -467,29 +427,17 @@ profil (proposés par le QCM, modifiables).
 | 2. Recette | nouveau pipeline, prompt, schéma de sortie, question QCM, preset | `presets/` (ou copie dans le dossier utilisateur, prioritaire) | non |
 | 3. Capacité | nouveau format de fichier, fournisseur, adaptateur d'agent, étape de pipeline, écran | crate concerné / `features/` ; v2 : plugin WASM | oui |
 
-### 12.2 Table de routage pour agents (extrait du futur `AGENTS.md`)
+### 12.2 Table de routage pour agents
 
-| Je veux… | Fichiers à modifier | Recette |
-|---|---|---|
-| Supporter un nouveau format (`.epub`) | `crates/vk-ingest/src/converters/epub.rs` + enregistrement dans `registry.rs` + fixture | `docs/extending/add-converter.md` |
-| Ajouter un fournisseur API | `crates/vk-llm/src/providers/` (ou rien si OpenAI-compatible) | `add-provider.md` |
-| Brancher un autre agent CLI | `crates/vk-agents/src/adapters/<agent>.rs` | `add-agent-adapter.md` |
-| Nouvelle étape de pipeline | `crates/vk-engine/src/stages/` + nom dans le TOML de pipeline | `add-stage.md` |
-| Nouvelle question QCM | `presets/questionnaire.yaml` | `add-question.md` |
-| Nouvel écran | `app/ui/src/features/<nom>/` + commande dans `app/src-tauri/src/commands/` + `just gen-bindings` | `add-screen.md` |
-| Changer l'animation | `app/ui/src/ascii/scenes/` | `ascii.md` |
-
-Chaque recette contient : contexte, fichiers exacts, squelette de code, test à
-écrire, commande de vérification, *checklist sécurité* (« ton code fait-il du
-réseau ? écrit-il hors `vk-vault` ? »).
+Voir [`vault-keeper/AGENTS.md`](../../AGENTS.md), section « Je veux X → je modifie Y ».
 
 ### 12.3 Contrats qui empêchent de casser
 
 * Traits Rust stables (`Converter`, `Provider`, `AgentAdapter`, `Stage`) avec
   tests de conformité génériques : une nouvelle implémentation hérite gratuitement
   de la batterie de tests.
-* Tests *golden* : `fixtures/inputs/*` → `WritePlan` attendu (LLM simulé), pour
-  que tout changement de comportement soit visible dans le diff.
+* Tests *golden* : tests bout en bout de `vk-engine` (LLM simulé) vers le `WritePlan`
+  attendu, pour que tout changement de comportement soit visible dans le diff (cf. STATUS §12).
 * `just doctor` : vérifie toolchain, keyring, fournisseurs, droits sur les coffres.
 * Bindings TS générés : impossible de désynchroniser UI et cœur.
 
@@ -497,23 +445,7 @@ réseau ? écrit-il hors `vk-vault` ? »).
 
 ## 13. Installation & reproductibilité
 
-**Utilisateur final** : télécharger depuis les Releases →
-`.dmg` (signé + notarisé), `.msi` (signé), `.AppImage` / `.deb` / `.rpm`
-(+ Flatpak plus tard) → lancer → QCM → c'est prêt. Checksums SHA-256 et SBOM
-publiés à côté.
-
-**Depuis les sources** (identique sur les 3 OS) :
-
-```bash
-git clone … && cd vault-keeper
-just setup     # vérifie Rust (version épinglée), Node (épinglé), deps Tauri de l'OS
-just dev       # app en mode dev
-just test      # Rust + UI + golden + test « zéro réseau »
-just build     # installeur pour l'OS courant
-```
-
-**Recréer un setup** : exporter le profil (sans secrets) + ses `presets/`
-personnalisés → importer sur une autre machine → ressaisir les clés API.
+Installation (utilisateur final et depuis les sources) : voir [`../../INSTALL.md`](../../INSTALL.md).
 
 Données de l'app hors coffres (pour ne pas polluer la synchro Obsidian) :
 dossiers standard de l'OS (`directories` crate) — `config/` (profil),
@@ -526,50 +458,26 @@ vit dans le tray. Mode headless : `vk daemon` (service systemd / launchd possibl
 
 ## 14. Migration depuis `kb/` (ce dépôt)
 
-| `kb/` actuel | Devient | Note |
-|---|---|---|
-| `config.json` | `profile.toml` | importeur `vk import-kb-config` |
-| `vaultlib.py` (verrou, atomique, scrub, doublons) | `vk-vault` + `vk-plan` | logique reprise, + jail + undo |
-| `llm.py` (Ollama + Claude CLI, schéma) | `vk-llm` + `vk-agents` | + API HTTP, compteur, pause |
-| `queue.py` (SQLite) | `vk-queue` | même schéma enrichi (états, budgets) |
-| `ingest.py`, `convert.py`, `importers/` | `vk-ingest` + `vk-route` | |
-| `linker.py`, `lint.py`, `graph.py` | `vk-garden` | |
-| `capture.py`, `hook.py` (hooks Claude Code) | **reste un client** : les hooks déposent un job via `vk` CLI | l'app ne dépend pas de Claude Code |
-| `hooks/guard.py` | inchangé (protection côté agent) | |
-| launchd `ingest/gardener/courses` | watchers + scheduler de l'app | multiplateforme |
-
-Transition possible : phase 1 où l'app appelle le Python `kb` en sidecar, puis
-remplacement module par module avec les tests existants comme référence.
+Fait foi : [`MIGRATION-KB.md`](MIGRATION-KB.md). Le Python est rangé sous `legacy/` (ADR dépôt 0001) et sera supprimé après la recette §5.
 
 ---
 
 ## 15. Feuille de route
 
-| Jalon | Contenu | Critère de sortie |
-|---|---|---|
-| M0 Rails | workspace, Tauri vide, CSP, `deny.toml`, clippy, CI, test « zéro réseau », AGENTS.md partout | CI verte, app vide qui s'ouvre sur les 3 OS |
-| M1 Écriture sûre | `vk-vault` + `vk-plan` + undo, ingest md/txt/pdf par drop, Ollama | drop d'un PDF → note dans le coffre, annulable |
-| M2 Automatisation | watchers, file SQLite, écran File + Revue (diff) | reprise après crash, revue fonctionnelle |
-| M3 LLM complet | API HTTP + keyring, agents CLI, compteur live, budgets, pause 3 niveaux | pause globale coupe tout appel en < 1 s |
-| M4 Onboarding | moteur QCM, presets, export/import profil, `CUSTOM_NEEDS.md` | nouvel utilisateur opérationnel en < 5 min |
-| M5 Jardinage | liens auto, lint, index, couleurs, import `kb` | parité fonctionnelle avec `kb/` |
-| M6 Distribution | signature/notarisation, Releases, SBOM, docs d'install | install propre sur machine vierge ×3 OS |
-| M7 Plugins | hôte WASM, SDK, 2 plugins d'exemple | plugin tiers sans réseau ni FS direct |
-
-Le fond ASCII arrive en M1 (version simple) et s'enrichit des états réels en M3.
+Jalons M0–M7 livrés (M6 : signature en attente de certificats). Suivi : [`STATUS.md`](STATUS.md).
 
 ---
 
-## 16. Décisions ouvertes (avec recommandation)
+## 16. Décisions
 
-| Question | Recommandation |
-|---|---|
-| Cœur Rust natif ou Python `kb` en sidecar ? | Rust natif ; sidecar seulement comme pont temporaire (§14). |
-| Politique d'écriture par défaut | `review` à l'installation, le QCM propose de passer en `auto` (confiance ≥ 0,8). |
-| Plugin Obsidian compagnon ? | Pas en v1 : l'app travaille sur les fichiers. Plus tard : plugin local (IPC sur socket local) pour « envoyer cette note à Vault Keeper ». |
-| Nom de l'app | Éviter « Obsidian » dans le nom ; candidats : Vault Keeper, Loom, Gardener, Scribe. |
-| Licence | MIT ou Apache-2.0 pour maximiser la reproductibilité. |
-| Mises à jour auto | Off par défaut, opt-in signé (seule exception réseau, documentée). |
+**Tranchées**
 
-Voir aussi : [[00-Index/MEMORY]] · [[02-Architecture/obsidian-maintainer]] ·
-pipeline actuel : `kb/README.md`.
+* Rust natif, sans sidecar Python (ADR 0002).
+* Licence Apache-2.0 (README).
+* Mises à jour auto désactivées par défaut (STATUS §8.1).
+* Politique d'écriture `review` par défaut ; le QCM propose de passer en `auto` (`presets/questionnaire.yaml`).
+
+**Ouvertes**
+
+* Nom final : « Vault Keeper » est un nom de code (éviter « Obsidian » dans le nom).
+* Plugin Obsidian compagnon : pas en v1 ; plus tard, plugin local (IPC sur socket local) pour « envoyer cette note à Vault Keeper ».

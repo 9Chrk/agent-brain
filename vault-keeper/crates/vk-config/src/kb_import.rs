@@ -407,11 +407,11 @@ mod tests {
         assert_eq!(Profile::parse(&p.to_toml().unwrap()).unwrap(), p);
     }
 
-    /// Le vrai `kb/config.json` du dépôt : tout doit être présent après import.
+    /// Le vrai `legacy/kb/config.json` du dépôt : tout doit être présent après import.
     #[test]
     fn imports_the_real_kb_config() {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../kb/config.json");
-        let text = std::fs::read_to_string(path).expect("kb/config.json");
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../legacy/kb/config.json");
+        let text = std::fs::read_to_string(path).expect("legacy/kb/config.json");
         let kb: serde_json::Value = serde_json::from_str(&text).unwrap();
         let r = from_kb_json_report(&text).unwrap();
         let p = &r.profile;

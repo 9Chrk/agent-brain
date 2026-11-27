@@ -12,6 +12,7 @@ pub mod capture;
 pub mod classify;
 pub mod courses;
 pub mod history;
+mod ocr;
 pub mod pipeline;
 pub mod prompts;
 pub mod search;
@@ -164,6 +165,10 @@ impl Engine {
         let http = GuardedHttp::new(EgressGuard::from_profile(&profile)?, sink);
         let lock_dir = paths.data_dir.join("locks");
         let thermal = Arc::new(thermal::Thermal::new(profile.app.thermal_mode));
+        let cancel_global = CancelToken::new();
+        if queue.is_paused(&PauseScope::Global)? {
+            cancel_global.cancel();
+        }
         let e = Arc::new(Self {
             paths,
             presets_dir,
@@ -175,7 +180,7 @@ impl Engine {
             http: RwLock::new(http),
             secrets,
             overrides: RwLock::new(BTreeMap::new()),
-            cancel_global: RwLock::new(CancelToken::new()),
+            cancel_global: RwLock::new(cancel_global),
             cancel_provider: Mutex::new(BTreeMap::new()),
             active: Mutex::new(BTreeMap::new()),
             write_gate: Mutex::new(()),
@@ -335,7 +340,9 @@ impl Engine {
         let pipeline = watcher.as_ref().map(|w| w.pipeline.clone()).unwrap_or_else(|| profile.app.default_pipeline.clone());
         let sha = vk_ingest::sha256_hex(&bytes);
         let source = SourceRef { origin, path, name: name.to_string(), sha256: sha };
-        let est = estimate_tokens(&String::from_utf8_lossy(&bytes[..bytes.len().min(400_000)])).min(200_000);
+        // Avant `Convert` : octets bruts, bornés par ce que le pipeline enverrait réellement.
+        let raw_tokens = estimate_tokens(&String::from_utf8_lossy(&bytes[..bytes.len().min(400_000)]));
+        let est = self.estimate_job_tokens(&pipeline, raw_tokens);
         let (job, created) = self.queue.enqueue(JobKind::Ingest, source, &pipeline, Some(&vault), 0, est)?;
         if created {
             self.queue.put_artifact(&job.id, "raw", &bytes)?;
@@ -375,14 +382,11 @@ impl Engine {
     }
 
     fn run_free_stages_once(&self) -> VkResult<Option<JobId>> {
-        for job in self.queue.list(Some(JobState::Queued), 200)? {
-            if job.stage < Stage::Classify {
-                let id = job.id.clone();
-                self.process(job);
-                return Ok(Some(id));
-            }
-        }
-        Ok(None)
+        // Requête dédiée : pas de fenêtre des « N plus récents » (sinon famine des jobs neufs).
+        let Some(job) = self.queue.next_free_runnable()? else { return Ok(None) };
+        let id = job.id.clone();
+        self.process(job);
+        Ok(Some(id))
     }
 
     /// Traite jusqu'à ce que la file soit vide (ou `max` jobs).
@@ -432,10 +436,17 @@ impl Engine {
         Ok(())
     }
 
-    /// Les jobs en pause / en attente de budget repartent (reprise utilisateur ou thermique).
+    /// Les jobs en pause / en attente de budget repartent (reprise utilisateur ou thermique),
+    /// sauf ceux dont la cause est toujours active (pause globale ou de leur source :
+    /// ils ne feraient que repasser `Paused`, en gonflant la file).
     pub(crate) fn requeue_paused_jobs(&self) -> VkResult<()> {
+        let global = self.queue.is_paused(&PauseScope::Global)?;
         for st in [JobState::Paused, JobState::WaitingBudget] {
-            for j in self.queue.list(Some(st), 10_000)? {
+            for j in self.queue.list_all_in_state(st)? {
+                // Les étapes gratuites (avant `Classify`) ne dépendent d'aucune pause LLM.
+                if j.stage >= Stage::Classify && (global || self.source_paused(&j)?) {
+                    continue;
+                }
                 if let Some(u) = self.queue.set_state(&j.id, JobState::Queued, None)? {
                     self.emit_job(&u);
                 }
@@ -459,6 +470,13 @@ impl Engine {
         // Pas d'insertion ici : seul `process` enregistre (et retire) les jobs actifs.
         let j = self.active.lock().unwrap_or_else(|x| x.into_inner()).get(job).map(|a| a.token.clone()).unwrap_or_default();
         CancelToken::child_of(&[&g, &p, &j])
+    }
+
+    /// Jeton d'un outil local gratuit (OCR, transcription) : annulé **seulement** par
+    /// l'annulation / la purge du job, jamais par la pause (la conversion continue en pause).
+    pub(crate) fn cancel_token_for_tools(&self, job: &str) -> CancelToken {
+        let j = self.active.lock().unwrap_or_else(|x| x.into_inner()).get(job).map(|a| a.token.clone()).unwrap_or_default();
+        CancelToken::child_of(&[&j])
     }
 
     /// Annule les appels en cours d'un job ; `purged` pose le drapeau de purge.
@@ -704,19 +722,50 @@ impl Engine {
         self.approve(job, Some(p))
     }
 
-    pub fn retry(&self, job: &str) -> VkResult<()> {
-        let mut j = self.queue.get(job)?.ok_or_else(|| VkError::Other("job inconnu".into()))?;
-        if !matches!(j.state, JobState::Failed | JobState::Cancelled | JobState::WaitingBudget | JobState::Paused) {
-            return Err(VkError::Other("seul un job échoué, annulé ou bloqué peut être relancé".into()));
+    /// Un job `Skipped` peut-il être relancé ? Oui s'il a été ignoré faute d'outil local
+    /// (OCR, transcription) : l'utilisateur vient peut-être de l'installer.
+    fn is_retriable(j: &Job) -> bool {
+        match j.state {
+            JobState::Failed | JobState::Cancelled | JobState::WaitingBudget | JobState::Paused => true,
+            JobState::Skipped => j.last_error.as_deref().is_some_and(vk_agents::tools::is_tool_missing),
+            _ => false,
         }
-        if self.queue.purge_count(job)? > 0 {
-            return Err(VkError::Other("job purgé : son contenu a été supprimé, redéposez le fichier".into()));
-        }
+    }
+
+    /// Remet un job en file à son étape actuelle (reprise là où il s'est arrêté).
+    fn requeue_job(&self, mut j: Job) -> VkResult<()> {
         j.state = JobState::Queued;
+        j.attempts = 0;
         j.last_error = None;
         let j = self.queue.update(&j)?;
         self.emit_job(&j);
         Ok(())
+    }
+
+    pub fn retry(&self, job: &str) -> VkResult<()> {
+        let j = self.queue.get(job)?.ok_or_else(|| VkError::Other("job inconnu".into()))?;
+        if !Self::is_retriable(&j) {
+            return Err(VkError::Other("seul un job échoué, annulé, bloqué ou ignoré faute d'outil peut être relancé".into()));
+        }
+        if self.queue.purge_count(job)? > 0 {
+            return Err(VkError::Other("job purgé : son contenu a été supprimé, redéposez le fichier".into()));
+        }
+        self.requeue_job(j)
+    }
+
+    /// Relance en masse : tous les jobs `Failed` et les `Skipped` faute d'outil (OCR /
+    /// transcription), hors jobs purgés. Renvoie le nombre de jobs remis en file.
+    pub fn retry_failed(&self) -> VkResult<usize> {
+        let mut n = 0;
+        for st in [JobState::Failed, JobState::Skipped] {
+            for j in self.queue.list_all_in_state(st)? {
+                if Self::is_retriable(&j) && self.queue.purge_count(&j.id)? == 0 {
+                    self.requeue_job(j)?;
+                    n += 1;
+                }
+            }
+        }
+        Ok(n)
     }
 
     pub fn set_priority(&self, job: &str, priority: i32) -> VkResult<()> {

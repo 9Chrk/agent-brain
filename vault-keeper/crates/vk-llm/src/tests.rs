@@ -328,3 +328,23 @@ fn ollama_options_carry_thermal_hints_only_when_set() {
     assert_eq!(v1["options"]["num_thread"], 3);
     assert_eq!(v1["options"]["num_ctx"], 2048);
 }
+
+#[test]
+fn http_4xx_config_vs_transient_errors() {
+    for status in [400, 401, 403, 404] {
+        let s = spy(status, "", r#"{"error":"modèle introuvable"}"#);
+        let (p, cfg) = local_provider(s.port, "ollama");
+        let http = GuardedHttp::new(EgressGuard::from_profile(&p).unwrap(), Arc::new(NullSink));
+        let prov = providers::build(&cfg, http, None, Arc::new(Pricing::default())).unwrap();
+        let err = prov.call_json(&req(), &serde_json::json!({"type":"object"}), &CancelToken::new()).unwrap_err();
+        assert!(matches!(err, VkError::Config(ref m) if m.contains(&format!("HTTP {status}"))), "{status}: {err:?}");
+    }
+    for status in [408, 429, 500, 503] {
+        let s = spy(status, "", r#"{"error":"temporaire"}"#);
+        let (p, cfg) = local_provider(s.port, "ollama");
+        let http = GuardedHttp::new(EgressGuard::from_profile(&p).unwrap(), Arc::new(NullSink));
+        let prov = providers::build(&cfg, http, None, Arc::new(Pricing::default())).unwrap();
+        let err = prov.call_json(&req(), &serde_json::json!({"type":"object"}), &CancelToken::new()).unwrap_err();
+        assert!(matches!(err, VkError::Other(ref m) if m.contains(&format!("HTTP {status}"))), "{status}: {err:?}");
+    }
+}

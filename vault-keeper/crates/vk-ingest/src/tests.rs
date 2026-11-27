@@ -152,3 +152,11 @@ fn custom_converter_takes_precedence() {
     assert_eq!(docs(r.convert("a.txt", b"abc").unwrap().1)[0].text, "ABC");
     assert_eq!(r.ids()[0], "upper");
 }
+
+#[test]
+fn normalize_doc_borne_et_retire_les_nuls() {
+    let mut d = Doc { title: "t".into(), text: format!("a\0b{}", "x".repeat(MAX_TEXT + 10)), meta: vec![] };
+    normalize_doc(&mut d);
+    assert!(d.text.chars().count() <= MAX_TEXT && !d.text.contains('\0'));
+    assert!(d.meta.contains(&("tronque".into(), "oui".into())));
+}

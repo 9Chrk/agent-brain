@@ -209,6 +209,8 @@ export interface Backend {
   reject(job: string): Promise<void>;
   sendToInbox(job: string): Promise<Job>;
   retry(job: string): Promise<void>;
+  /** Relance tous les jobs échoués (et ignorés faute d'outil local) ; renvoie leur nombre. */
+  retryFailed(): Promise<number>;
   /** Acquitte (`acked=true`) ou rétablit des échecs ; renvoie le nombre de jobs touchés (seuls les `failed`). */
   ackJobs(ids: string[], acked: boolean): Promise<number>;
   /** Échecs non acquittés, récents d'abord (défaut/max 2000). */
@@ -281,6 +283,7 @@ function tauriBackend(invoke: Invoke, listen: (cb: (e: Event) => void) => Promis
     reject: (job) => invoke("reject", { job }),
     sendToInbox: (job) => invoke("send_to_inbox", { job }),
     retry: (job) => invoke("retry", { job }),
+    retryFailed: () => invoke("retry_failed"),
     ackJobs: (ids, acked) => invoke("ack_jobs", { ids, acked }),
     listOpenFailures: (limit = 2000) => invoke("list_open_failures", { limit }),
     markNotificationsSeen: (at) => invoke("mark_notifications_seen", { at: at ?? null }),
