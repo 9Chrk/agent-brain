@@ -107,6 +107,12 @@ fn retry(s: State<'_, AppState>, job: String) -> R<()> {
     s.engine.retry(&job).map_err(e)
 }
 
+/// Relance tous les jobs échoués (et ignorés faute d'outil local) ; renvoie leur nombre.
+#[tauri::command]
+fn retry_failed(s: State<'_, AppState>) -> R<usize> {
+    s.engine.retry_failed().map_err(e)
+}
+
 #[tauri::command]
 fn cancel(s: State<'_, AppState>, job: String) -> R<()> {
     s.engine.cancel(&job).map_err(e)
@@ -394,6 +400,7 @@ pub fn run() {
             reject,
             send_to_inbox,
             retry,
+            retry_failed,
             cancel,
             purge,
             history,

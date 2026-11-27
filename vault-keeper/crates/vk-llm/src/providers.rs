@@ -55,12 +55,20 @@ fn s(v: &Value, p: &str) -> u64 {
 }
 
 /// Message d'erreur de l'API, tronqué et sans écho de la requête.
+/// Les erreurs client déterministes (400, 401, 403, 404 : requête invalide, clé refusée,
+/// modèle absent) sont renvoyées en `VkError::Config` pour éviter 3 réessais inutiles ;
+/// 408, 429 et 5xx restent transitoires (`VkError::Other`).
 fn api_error(status: u16, body: &str) -> VkError {
     let msg = serde_json::from_str::<Value>(body)
         .ok()
         .and_then(|v| v.pointer("/error/message").or_else(|| v.get("error")).and_then(|m| m.as_str().map(String::from)))
         .unwrap_or_else(|| body.chars().take(200).collect());
-    VkError::Other(format!("HTTP {status} : {msg}"))
+    let text = format!("HTTP {status} : {msg}");
+    if matches!(status, 400 | 401 | 403 | 404) {
+        VkError::Config(text)
+    } else {
+        VkError::Other(text)
+    }
 }
 
 impl HttpProvider {

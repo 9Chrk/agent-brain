@@ -211,7 +211,7 @@ impl Queue {
     fn find_by_sha(&self, sha: &str, vault: Option<&str>) -> VkResult<Option<Job>> {
         let c = self.c();
         let mut st = c
-            .prepare("SELECT * FROM jobs WHERE sha256=?1 AND state NOT IN ('cancelled','failed') AND (vault IS ?2 OR vault IS NULL OR ?2 IS NULL) LIMIT 1")
+            .prepare("SELECT * FROM jobs WHERE sha256=?1 AND state != 'cancelled' AND (vault IS ?2 OR vault IS NULL OR ?2 IS NULL) LIMIT 1")
             .map_err(e)?;
         st.query_row(params![sha, vault], row_to_job).optional().map_err(e)
     }
@@ -245,6 +245,27 @@ impl Queue {
             }
         }
         Ok(None)
+    }
+
+    /// Prochain job `queued` aux étapes gratuites (avant `Classify`) : ne dépend pas de la
+    /// fenêtre des jobs récents (pas de famine en pause globale).
+    pub fn next_free_runnable(&self) -> VkResult<Option<Job>> {
+        let c = self.c();
+        let mut st = c
+            .prepare(
+                "SELECT * FROM jobs WHERE state='queued' AND stage IN ('detect','convert','archive','redact') \
+                 ORDER BY priority DESC, created_at ASC LIMIT 1",
+            )
+            .map_err(e)?;
+        st.query_row([], row_to_job).optional().map_err(e)
+    }
+
+    /// Jobs d'un état donné (sans limite), du plus ancien au plus récent.
+    pub fn list_all_in_state(&self, state: JobState) -> VkResult<Vec<Job>> {
+        let c = self.c();
+        let mut st = c.prepare("SELECT * FROM jobs WHERE state=?1 ORDER BY created_at ASC").map_err(e)?;
+        let rows = st.query_map([state.as_str()], row_to_job).map_err(e)?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(e)
     }
 
     pub fn update(&self, job: &Job) -> VkResult<Job> {
@@ -583,6 +604,31 @@ mod tests {
         assert_eq!(q.next_runnable(&[]).unwrap().unwrap().id, b.id, "priorité d'abord");
         assert_eq!(q.next_runnable(std::slice::from_ref(&b.id)).unwrap().unwrap().id, a.id);
         assert_eq!(q.pending_estimate().unwrap(), (2, 30));
+    }
+
+    #[test]
+    fn dedup_keeps_failed_and_skipped_but_not_cancelled() {
+        let q = Queue::open_in_memory().unwrap();
+        for (sha, st, again) in [("f1", JobState::Failed, false), ("s1", JobState::Skipped, false), ("c1", JobState::Cancelled, true)] {
+            let (a, _) = q.enqueue(JobKind::Ingest, src(sha), "p", Some("main"), 0, 1).unwrap();
+            q.set_state(&a.id, st, Some("x")).unwrap();
+            let (b, created) = q.enqueue(JobKind::Ingest, src(sha), "p", Some("main"), 0, 1).unwrap();
+            assert_eq!(created, again, "{sha}");
+            assert_eq!(b.id == a.id, !again, "{sha}");
+        }
+    }
+
+    #[test]
+    fn free_runnable_ignores_recency_window() {
+        let q = Queue::open_in_memory().unwrap();
+        let (old, _) = q.enqueue(JobKind::Ingest, src("old"), "p", None, 0, 1).unwrap();
+        for i in 0..300 {
+            let (j, _) = q.enqueue(JobKind::Ingest, src(&format!("n{i}")), "p", None, 0, 1).unwrap();
+            let mut j = j;
+            j.stage = Stage::Classify;
+            q.update(&j).unwrap();
+        }
+        assert_eq!(q.next_free_runnable().unwrap().unwrap().id, old.id);
     }
 
     #[test]

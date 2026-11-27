@@ -30,12 +30,29 @@ export function Queue() {
       toast(String(e), "error");
     }
   };
+  const failedCount = status?.counts.failed ?? 0;
+  const doRetryFailed = async () => {
+    try {
+      const n = await b!.retryFailed();
+      toast(`${n} job(s) relancé(s)`, "ok");
+      refresh();
+    } catch (e) {
+      toast(String(e), "error");
+    }
+  };
   return (
     <Panel
       title="File"
       actions={
-        <span className="muted">
-          {status?.pending_jobs ?? 0} job(s) en attente ≈ {fmtTokens(status?.pending_tokens ?? 0)} tokens
+        <span className="row">
+          {failedCount > 0 && (
+            <button className="btn btn-sm" onClick={doRetryFailed}>
+              Relancer les échecs ({failedCount})
+            </button>
+          )}
+          <span className="muted">
+            {status?.pending_jobs ?? 0} job(s) en attente ≈ {fmtTokens(status?.pending_tokens ?? 0)} tokens
+          </span>
         </span>
       }
     >

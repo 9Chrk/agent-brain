@@ -131,3 +131,27 @@ fn hooks_robustes_aux_erreurs_d_usage() {
     // Hors hook, une erreur d'usage reste une vraie erreur.
     assert_eq!(lance(&["status", "--drapeau-inconnu"]), Some(2));
 }
+
+#[test]
+fn retry_exige_un_job_ou_le_drapeau_failed() {
+    let d = tempfile::tempdir().unwrap();
+    let home = d.path().join("home");
+    let answers = d.path().join("answers.json");
+    std::fs::write(
+        &answers,
+        serde_json::json!({
+            "vault_path": d.path().join("Coffre").display().to_string(),
+            "usage": ["perso"], "structure": ["keep"], "llm_mode": ["none"], "automation": ["review"]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let (ok, o) = vk(&home, &["init", "--answers", answers.to_str().unwrap()], None);
+    assert!(ok, "{o}");
+    let (ok, o) = vk(&home, &["retry"], None);
+    assert!(!ok && o.contains("--failed"), "{o}");
+    let (ok, o) = vk(&home, &["retry", "--failed"], None);
+    assert!(ok && o.contains("0 jobs relancés"), "{o}");
+    let (ok, _) = vk(&home, &["retry", "abc", "--failed"], None);
+    assert!(!ok, "job et --failed sont exclusifs");
+}

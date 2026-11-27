@@ -77,7 +77,8 @@ fn kill_tree(child: &mut std::process::Child) {
     #[cfg(unix)]
     {
         // Le fils est chef de son groupe (process_group(0)) : on tue tout le groupe.
-        let _ = Command::new("kill").args(["-KILL", &format!("-{}", child.id())]).status();
+        // `--` est requis par procps-ng (Linux) pour ne pas traiter `-PGID` comme une option.
+        let _ = Command::new("kill").args(["-s", "KILL", "--", &format!("-{}", child.id())]).status();
     }
     #[cfg(windows)]
     {
