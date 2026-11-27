@@ -327,6 +327,9 @@ export async function api(): Promise<Backend> {
     const core = await import("@tauri-apps/api/core");
     const ev = await import("@tauri-apps/api/event");
     backend = tauriBackend(core.invoke as Invoke, async (cb) => ev.listen<Event>("vk-event", (m) => cb(m.payload)));
+  } else if (import.meta.env.VITE_VK_MOCK === "1") {
+    // Dev uniquement (`npm run dev:mock`) : backend de démo riche, jamais embarqué en production.
+    backend = (await import("./demo")).demoBackend();
   } else {
     backend = mockBackend();
   }
