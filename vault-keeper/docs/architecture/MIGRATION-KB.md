@@ -50,7 +50,7 @@ Légende du statut : ✅ existe déjà en Rust · 🆕 porté dans ce lot · ✂
 | `call_json_claude`, `_claude_bin` | ✅ | `vk-agents` adaptateur `claude` (bac à sable : outils coupés, cwd vide, env blanc ; `VK_CHILD=1` remplace `KB_CAPTURE_CHILD`) |
 | `call_json` (dispatch + mapping haiku/sonnet) | ✅ | `vk_llm::select` (`[llm.routing]` par tâche, repli local, pauses) |
 | `status` | ✅ | `vk status`, `vk test-provider`, `vk doctor` |
-| `enqueue`, `pending`, `drain` (file JSON) | ✅ | file SQLite `vk-queue` + reprise automatique (`run_until_idle`, `vk retry`) |
+| `enqueue`, `pending`, `drain` (file JSON) | ✅ | file SQLite `vk-queue` + reprise automatique (`run_until_idle`, `vk retry`, `vk retry --failed`) |
 | `LLMUnavailable` | ✅ | `VkError::Paused` / erreurs fournisseur ⇒ job remis en file |
 
 ### `kb/queue.py`, `kb/hook.py`, `kb/worker.py`, `kb/capture.py` (capture des sessions)
