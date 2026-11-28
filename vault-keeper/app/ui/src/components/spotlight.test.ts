@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { installSpotlight } from "./spotlight";
 
 const el = (tag: string, cls?: string, id?: string, parent: HTMLElement = document.body) => {
@@ -12,7 +12,15 @@ const move = (target: Element) => target.dispatchEvent(new MouseEvent("pointermo
 
 describe("lueur au pointeur", () => {
   let stop = () => {};
+  beforeEach(() => {
+    // rAF synchrone : la lueur est coalescée à la frame, le test vérifie le résultat posé.
+    vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
+      cb(0);
+      return 0;
+    });
+  });
   afterEach(() => {
+    vi.unstubAllGlobals();
     stop();
     document.body.replaceChildren();
   });

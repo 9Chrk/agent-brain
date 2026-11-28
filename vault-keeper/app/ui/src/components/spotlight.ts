@@ -8,13 +8,27 @@ export const SPOTLIT = ".panel, .card, .hit, .vk-card";
 export function installSpotlight(doc: Document = document): () => void {
   const reduced = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
   if (reduced) return () => {};
+  let raf = 0;
+  let lastX = 0;
+  let lastY = 0;
+  let target: Element | null = null;
   const onMove = (e: MouseEvent) => {
-    const el = (e.target as Element | null)?.closest?.<HTMLElement>(SPOTLIT);
-    if (!el) return;
-    const r = el.getBoundingClientRect();
-    el.style.setProperty("--mx", `${Math.round(e.clientX - r.left)}px`);
-    el.style.setProperty("--my", `${Math.round(e.clientY - r.top)}px`);
+    lastX = e.clientX;
+    lastY = e.clientY;
+    target = e.target as Element | null;
+    if (raf) return;
+    raf = requestAnimationFrame(() => {
+      raf = 0;
+      const el = target?.closest?.<HTMLElement>(SPOTLIT);
+      if (!el) return;
+      const r = el.getBoundingClientRect();
+      el.style.setProperty("--mx", `${Math.round(lastX - r.left)}px`);
+      el.style.setProperty("--my", `${Math.round(lastY - r.top)}px`);
+    });
   };
   doc.addEventListener("pointermove", onMove, { passive: true });
-  return () => doc.removeEventListener("pointermove", onMove);
+  return () => {
+    if (raf) cancelAnimationFrame(raf);
+    doc.removeEventListener("pointermove", onMove);
+  };
 }

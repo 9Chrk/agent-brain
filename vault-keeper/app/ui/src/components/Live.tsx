@@ -55,12 +55,15 @@ export function Ticker() {
 export function Toasts() {
   const { feed } = useVk();
   const { toasts, flash, dismissToast, dismissFlash, openCenter, holdToasts } = useNotifications();
-  const [now, setNow] = useState(Date.now());
-  useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(id);
-  }, []);
+  const [, setTick] = useState(0);
+  const now = Date.now();
   const live = feed.filter((f) => f.level !== "info" && now - f.at < (f.action ? 7000 : 4500));
+  useEffect(() => {
+    if (live.length === 0) return;
+    const nextExpiry = Math.min(...live.map((f) => f.at + (f.action ? 7000 : 4500) - Date.now()));
+    const id = window.setTimeout(() => setTick((n) => n + 1), Math.max(50, nextExpiry + 20));
+    return () => window.clearTimeout(id);
+  }, [live.length, feed]);
   const room = Math.max(0, MAX_TOASTS - toasts.length - (flash ? 1 : 0));
   return (
     <div

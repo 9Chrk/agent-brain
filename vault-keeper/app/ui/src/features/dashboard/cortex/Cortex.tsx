@@ -55,8 +55,8 @@ export function Cortex({
   reserveLeft?: number;
 }) {
   const graph = useMemo(
-    () => (realGraph && realGraph.nodes.length > 0 ? buildGraphFromReal(realGraph, jobs) : buildGraph(data)),
-    [realGraph, data, jobs],
+    () => (realGraph && realGraph.nodes.length > 0 ? buildGraphFromReal(realGraph, []) : buildGraph(data)),
+    [realGraph, data],
   );
   const host = useRef<HTMLDivElement>(null);
   const r = {
@@ -164,7 +164,10 @@ export function Cortex({
 
   const node = graph.nodes[focus] ?? graph.nodes[0];
   const spark = useMemo(() => sparkPaths(node?.spark ?? []), [node]);
-  const neighbors = node ? Array.from(node.neighbors, (i) => graph.nodes[i]).sort((a, b) => Number(b.isHub) - Number(a.isHub)) : [];
+  const neighbors = useMemo(
+    () => (node ? Array.from(node.neighbors, (i) => graph.nodes[i]).sort((a, b) => Number(b.isHub) - Number(a.isHub)) : []),
+    [graph, node],
+  );
   const goTo = (i: number) => {
     engine.current?.focus(i, true);
     setFocus(i);
@@ -278,7 +281,7 @@ export function Cortex({
       <div ref={r.hoverTag} className="cx-hover" />
 
       <aside className="cx-inspector cx-panel" data-ascii-mask aria-label="Détail de la note" aria-hidden={!inspector} style={{ width: INSPECTOR_W }}>
-        {node && (() => {
+        {inspector && node && (() => {
           const matchesNode = (j: Job) =>
             nodeForJob(graph, j) === node.index ||
             (!!node.vaultId && j.vault === node.vaultId && !!node.notePath && j.source.name === node.notePath.split("/").pop());

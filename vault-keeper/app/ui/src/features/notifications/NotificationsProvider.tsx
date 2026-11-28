@@ -350,11 +350,53 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  const value: NotificationsCtx = {
-    notices, groups, failureGroups, open: notices.length, failures, unseen, seenAt, truncated,
-    centerOpen, focusKey, openFilter, openCenter, closeCenter, dismiss, retry, markAllSeen,
-    toasts, flash, dismissToast, dismissFlash, holdToasts,
-  };
+  const value = useMemo<NotificationsCtx>(
+    () => ({
+      notices,
+      groups,
+      failureGroups,
+      open: notices.length,
+      failures,
+      unseen,
+      seenAt,
+      truncated,
+      centerOpen,
+      focusKey,
+      openFilter,
+      openCenter,
+      closeCenter,
+      dismiss,
+      retry,
+      markAllSeen,
+      toasts,
+      flash,
+      dismissToast,
+      dismissFlash,
+      holdToasts,
+    }),
+    [
+      notices,
+      groups,
+      failureGroups,
+      failures,
+      unseen,
+      seenAt,
+      truncated,
+      centerOpen,
+      focusKey,
+      openFilter,
+      openCenter,
+      closeCenter,
+      dismiss,
+      retry,
+      markAllSeen,
+      toasts,
+      flash,
+      dismissToast,
+      dismissFlash,
+      holdToasts,
+    ],
+  );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 

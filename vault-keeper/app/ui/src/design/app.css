@@ -460,3 +460,6 @@ button.stat-tile:hover { background: var(--hover); }
 /* texte réservé aux lecteurs d'écran */
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .decode { white-space: pre-wrap; }
+
+/* Rendu différé natif des longues listes (File, Historique, Audit, Recherche) */
+.list > li, tbody > tr, .turn { content-visibility: auto; contain-intrinsic-size: auto 56px; }

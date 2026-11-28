@@ -55,6 +55,9 @@ export function VkProvider({ children }: { children: ReactNode }) {
     setFeed((f) => [{ at: Date.now(), text, level, action }, ...f].slice(0, 200));
   }, []);
 
+  const jobsStamp = (list: Job[]) =>
+    list.map((x) => `${x.id}:${x.state}:${x.stage}:${x.updated_at}:${x.acked_at ?? ""}:${x.last_error ?? ""}`).join("|");
+
   const refresh = useCallback(async () => {
     if (!b) return;
     const [s, j] = await Promise.all([b.status(), b.listJobs(undefined, 300)]);
@@ -63,7 +66,7 @@ export function VkProvider({ children }: { children: ReactNode }) {
       statusSig.current = nextStatusSig;
       setStatus(s);
     }
-    const nextJobsSig = JSON.stringify(j);
+    const nextJobsSig = jobsStamp(j);
     if (nextJobsSig !== jobsSig.current) {
       jobsSig.current = nextJobsSig;
       setJobs(j);
@@ -84,7 +87,7 @@ export function VkProvider({ children }: { children: ReactNode }) {
         case "job_updated":
           setJobs((js) => {
             const next = [e.job, ...js.filter((x) => x.id !== e.job.id)].slice(0, 300);
-            jobsSig.current = JSON.stringify(next);
+            jobsSig.current = jobsStamp(next);
             return next;
           });
           if (e.job.state === "queued" && e.job.stage === "detect") setPulseAt(performance.now() - t0.current);
@@ -115,10 +118,17 @@ export function VkProvider({ children }: { children: ReactNode }) {
           break;
       }
     }).then((u) => (un = u));
-    const id = setInterval(refresh, 5000);
+    const id = setInterval(() => {
+      if (typeof document === "undefined" || !document.hidden) void refresh();
+    }, 5000);
+    const onVis = () => {
+      if (!document.hidden) void refresh();
+    };
+    document.addEventListener("visibilitychange", onVis);
     return () => {
       un?.();
       clearInterval(id);
+      document.removeEventListener("visibilitychange", onVis);
       window.clearTimeout(tpsTimer.current);
     };
   }, [b, refresh, toast]);

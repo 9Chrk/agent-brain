@@ -1,22 +1,23 @@
 // Architecture de navigation (lot B1) : une fonction = un seul endroit.
 // Ajouter un écran : une entrée ici + le composant dans features/ (docs/extending/add-screen.md).
-import type { ComponentType } from "react";
+import { lazy, type ComponentType } from "react";
 import type { IconName } from "./components/Icon";
 import { Dashboard } from "./features/dashboard/Dashboard";
-import { Search } from "./features/search/Search";
 import { Drop } from "./features/drop/Drop";
-import { Watchers } from "./features/watch/Watchers";
-import { Queue } from "./features/queue/Queue";
-import { Review } from "./features/review/Review";
-import { History } from "./features/history/History";
-import { Llm } from "./features/llm/Llm";
-import { Routing } from "./features/routing/Routing";
-import { Vaults } from "./features/vaults/Vaults";
-import { Machine } from "./features/machine/Machine";
-import { Audit } from "./features/audit/Audit";
-import { Settings } from "./features/settings/Settings";
-import { Howto } from "./features/howto/Howto";
-import { Onboarding } from "./features/onboarding/Onboarding";
+
+const Search = lazy(() => import("./features/search/Search").then((m) => ({ default: m.Search })));
+const Watchers = lazy(() => import("./features/watch/Watchers").then((m) => ({ default: m.Watchers })));
+const Queue = lazy(() => import("./features/queue/Queue").then((m) => ({ default: m.Queue })));
+const Review = lazy(() => import("./features/review/Review").then((m) => ({ default: m.Review })));
+const History = lazy(() => import("./features/history/History").then((m) => ({ default: m.History })));
+const Llm = lazy(() => import("./features/llm/Llm").then((m) => ({ default: m.Llm })));
+const Routing = lazy(() => import("./features/routing/Routing").then((m) => ({ default: m.Routing })));
+const Vaults = lazy(() => import("./features/vaults/Vaults").then((m) => ({ default: m.Vaults })));
+const Machine = lazy(() => import("./features/machine/Machine").then((m) => ({ default: m.Machine })));
+const Audit = lazy(() => import("./features/audit/Audit").then((m) => ({ default: m.Audit })));
+const Settings = lazy(() => import("./features/settings/Settings").then((m) => ({ default: m.Settings })));
+const Howto = lazy(() => import("./features/howto/Howto").then((m) => ({ default: m.Howto })));
+const Onboarding = lazy(() => import("./features/onboarding/Onboarding").then((m) => ({ default: m.Onboarding })));
 
 export interface ScreenProps {
   go: (s: ScreenId, opts?: { jobId?: string }) => void;

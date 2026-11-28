@@ -141,8 +141,16 @@ function draw(ms: number) {
   }
 }
 
+let raf = 0;
+
+function wake() {
+  if (!raf && visible && !reduced && canvas) raf = requestAnimationFrame(step);
+}
+
 function step(ms: number) {
-  if (visible && !reduced && ms - last >= FRAME_MS) {
+  raf = 0;
+  if (!visible || reduced) return;
+  if (ms - last >= FRAME_MS) {
     last = ms;
     // lissage du pointeur et allumage/extinction progressifs de la lanterne
     sx += (tx - sx) * 0.18;
@@ -150,7 +158,7 @@ function step(ms: number) {
     lamp += ((tIn ? 1 : 0) - lamp) * 0.08;
     draw(ms);
   }
-  requestAnimationFrame(step);
+  raf = requestAnimationFrame(step);
 }
 
 function size(w: number, h: number, dpr: number) {
@@ -184,7 +192,7 @@ self.onmessage = (e: MessageEvent<EngravingMsg>) => {
       tx = sx = W * 0.62;
       ty = sy = H * 0.4;
       draw(performance.now());
-      requestAnimationFrame(step);
+      wake();
       break;
     case "resize":
       size(m.width, m.height, m.dpr);
@@ -199,11 +207,13 @@ self.onmessage = (e: MessageEvent<EngravingMsg>) => {
       tx = m.x;
       ty = m.y;
       tIn = m.inside;
+      wake();
       break;
     case "visibility":
       visible = m.visible;
       reduced = m.reduced;
-      if (reduced) draw(performance.now()); // image figée
+      if (reduced || visible) draw(performance.now());
+      wake();
       break;
   }
 };

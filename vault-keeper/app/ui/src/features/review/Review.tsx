@@ -335,16 +335,7 @@ export function Review({ go, focusJobId, clearFocusJob }: ScreenProps) {
                 </div>
               )}
 
-              {tab === "diff" && (
-                <div className="diff" role="region" aria-label={`Différences pour ${p.path}`}>
-                  {diffLines(p.before ?? "", previewContent).map((l, k) => (
-                    <div key={k} className={`dl dl-${l.kind}`}>
-                      <span className="dl-sign">{l.kind === "add" ? "+" : l.kind === "del" ? "−" : " "}</span>
-                      {l.text}
-                    </div>
-                  ))}
-                </div>
-              )}
+              {tab === "diff" && <ReviewDiffBlock path={p.path} before={p.before ?? ""} after={previewContent} />}
 
               {tab === "edit" && op && (
                 <div className="op-editor" style={{ display: "flex", flexDirection: "column", gap: 8, padding: 12, border: "1px solid var(--border)", borderRadius: "var(--r)", background: "var(--bg-1)" }}>
@@ -430,6 +421,20 @@ export function Review({ go, focusJobId, clearFocusJob }: ScreenProps) {
           </div>
         )}
       </Panel>
+    </div>
+  );
+}
+
+function ReviewDiffBlock({ path, before, after }: { path: string; before: string; after: string }) {
+  const rows = useMemo(() => diffLines(before, after), [before, after]);
+  return (
+    <div className="diff" role="region" aria-label={`Différences pour ${path}`}>
+      {rows.map((l, k) => (
+        <div key={k} className={`dl dl-${l.kind}`}>
+          <span className="dl-sign">{l.kind === "add" ? "+" : l.kind === "del" ? "−" : " "}</span>
+          {l.text}
+        </div>
+      ))}
     </div>
   );
 }

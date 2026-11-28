@@ -59,16 +59,18 @@ export function EngravingBackground({ anchor, tint, focus }: { anchor: HTMLEleme
       },
       [off],
     );
-    let px = 0, py = 0, inside = false, queued = false;
+    let px = 0, py = 0, rawX = 0, rawY = 0, inside = false, queued = false;
     const move = (e: PointerEvent) => {
-      const r = el.getBoundingClientRect();
-      px = e.clientX - r.left;
-      py = e.clientY - r.top;
-      inside = px >= 0 && py >= 0 && px <= r.width && py <= r.height;
+      rawX = e.clientX;
+      rawY = e.clientY;
       if (queued) return;
       queued = true;
       requestAnimationFrame(() => {
         queued = false;
+        const r = el.getBoundingClientRect();
+        px = rawX - r.left;
+        py = rawY - r.top;
+        inside = px >= 0 && py >= 0 && px <= r.width && py <= r.height;
         send({ type: "pointer", x: px, y: py, inside });
       });
     };

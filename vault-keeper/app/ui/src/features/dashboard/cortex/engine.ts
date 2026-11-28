@@ -208,42 +208,47 @@ function twoPass(uniforms: Uniforms, vertexShader: string, fragmentShader: strin
   return { back: mk(back, THREE.GreaterDepth), front: mk(front, THREE.LessEqualDepth) };
 }
 
+let occluderTemplates: THREE.BufferGeometry[] | null = null;
+
 function buildOccluders(group: THREE.Group) {
   const mat = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: true, depthTest: true });
-  const hemi = (side: number) => {
-    const geo = new THREE.IcosahedronGeometry(1, 4);
-    const pos = geo.attributes.position;
-    const cx = side * 0.46;
-    for (let i = 0; i < pos.count; i++) {
-      const p = evaluateHemisphere(side, pos.getX(i), pos.getY(i), pos.getZ(i), false);
-      let sx = cx + (p.x - cx) * 0.855;
-      sx = side > 0 ? Math.max(0.068, sx) : Math.min(-0.068, sx);
-      pos.setXYZ(i, sx, 0.04 + (p.y - 0.04) * 0.855, -0.02 + (p.z + 0.02) * 0.855);
-    }
-    return geo;
-  };
-  const cereb = () => {
-    const geo = new THREE.IcosahedronGeometry(1, 3);
-    const pos = geo.attributes.position;
-    for (let i = 0; i < pos.count; i++) {
-      const p = evaluateCerebellum(pos.getX(i), pos.getY(i), pos.getZ(i), false);
-      pos.setXYZ(i, p.x * 0.85, -0.71 + (p.y + 0.71) * 0.85, -0.8 + (p.z + 0.8) * 0.85);
-    }
-    return geo;
-  };
-  const stem = () => {
-    const geo = new THREE.CylinderGeometry(1, 1, 1, 24, 24, false);
-    const pos = geo.attributes.position;
-    for (let i = 0; i < pos.count; i++) {
-      const vx = pos.getX(i);
-      const vz = pos.getZ(i);
-      const p = evaluateBrainstem(clamp(pos.getY(i) + 0.5, 0, 1), Math.atan2(vz, vx), 0.84 * Math.min(1, Math.hypot(vx, vz)), false);
-      pos.setXYZ(i, p.x, p.y, p.z);
-    }
-    return geo;
-  };
-  for (const geo of [hemi(-1), hemi(1), cereb(), stem()]) {
-    const m = new THREE.Mesh(geo, mat);
+  if (!occluderTemplates) {
+    const hemi = (side: number) => {
+      const geo = new THREE.IcosahedronGeometry(1, 4);
+      const pos = geo.attributes.position;
+      const cx = side * 0.46;
+      for (let i = 0; i < pos.count; i++) {
+        const p = evaluateHemisphere(side, pos.getX(i), pos.getY(i), pos.getZ(i), false);
+        let sx = cx + (p.x - cx) * 0.855;
+        sx = side > 0 ? Math.max(0.068, sx) : Math.min(-0.068, sx);
+        pos.setXYZ(i, sx, 0.04 + (p.y - 0.04) * 0.855, -0.02 + (p.z + 0.02) * 0.855);
+      }
+      return geo;
+    };
+    const cereb = () => {
+      const geo = new THREE.IcosahedronGeometry(1, 3);
+      const pos = geo.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        const p = evaluateCerebellum(pos.getX(i), pos.getY(i), pos.getZ(i), false);
+        pos.setXYZ(i, p.x * 0.85, -0.71 + (p.y + 0.71) * 0.85, -0.8 + (p.z + 0.8) * 0.85);
+      }
+      return geo;
+    };
+    const stem = () => {
+      const geo = new THREE.CylinderGeometry(1, 1, 1, 24, 24, false);
+      const pos = geo.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        const vx = pos.getX(i);
+        const vz = pos.getZ(i);
+        const p = evaluateBrainstem(clamp(pos.getY(i) + 0.5, 0, 1), Math.atan2(vz, vx), 0.84 * Math.min(1, Math.hypot(vx, vz)), false);
+        pos.setXYZ(i, p.x, p.y, p.z);
+      }
+      return geo;
+    };
+    occluderTemplates = [hemi(-1), hemi(1), cereb(), stem()];
+  }
+  for (const tpl of occluderTemplates) {
+    const m = new THREE.Mesh(tpl.clone(), mat);
     m.renderOrder = 1;
     group.add(m);
   }
@@ -468,6 +473,9 @@ export function createCortex(host: HTMLElement, graph: CortexGraph, dust: DustCl
       return { node: i, el, line, dot, w: 84, h: 24 };
     });
     requestAnimationFrame(() => {
+      const pr = ov.primaryTag.getBoundingClientRect();
+      primarySize.w = pr.width || 210;
+      primarySize.h = pr.height || 30;
       for (const c of cards) {
         const r = c.el.getBoundingClientRect();
         c.w = Math.max(54, r.width);
@@ -488,6 +496,9 @@ export function createCortex(host: HTMLElement, graph: CortexGraph, dust: DustCl
     });
   };
 
+  const primarySize = { w: 210, h: 30 };
+  const cvRect = { left: 0, top: 0, w: 0, h: 0 };
+  let hoverVisible = false;
   const proj = nodes.map(() => ({ x: 0, y: 0, visible: false, camDist: 99 }));
   const tmp = new THREE.Vector3();
   const set = (el: Element, attrs: Record<string, string | number>) => {
@@ -499,8 +510,8 @@ export function createCortex(host: HTMLElement, graph: CortexGraph, dust: DustCl
   };
 
   const updateOverlay = () => {
-    const W = renderer.domElement.clientWidth;
-    const H = renderer.domElement.clientHeight;
+    const W = cvRect.w || renderer.domElement.clientWidth;
+    const H = cvRect.h || renderer.domElement.clientHeight;
     brain.updateMatrixWorld(false);
     nodes.forEach((n, i) => {
       tmp.set(n.pos.x, n.pos.y, n.pos.z).applyMatrix4(brain.matrixWorld);
@@ -528,9 +539,8 @@ export function createCortex(host: HTMLElement, graph: CortexGraph, dust: DustCl
         set(ov.chTop, { x1: fx, y1: 0, x2: fx, y2: Math.max(0, fy - gap) });
         set(ov.chBottom, { x1: fx, y1: Math.min(H, fy + gap), x2: fx, y2: H });
       } else show(ov.crosshair, 0);
-      const pr = ov.primaryTag.getBoundingClientRect();
-      const pw = pr.width || 210;
-      const ph = pr.height || 30;
+      const pw = primarySize.w;
+      const ph = primarySize.h;
       let px = fx + 36;
       if (px + pw > right - 12) px = fx - pw - 36;
       const tagMinX = Math.min(minLeft, Math.max(12, right - 12 - pw));
@@ -589,18 +599,30 @@ export function createCortex(host: HTMLElement, graph: CortexGraph, dust: DustCl
       set(ov.hoverCircle, { cx: hp.x, cy: hp.y });
       ov.hoverTag.textContent = nodes[st.hovered].label;
       ov.hoverTag.style.transform = `translate3d(${(hp.x + 14).toFixed(1)}px, ${(hp.y - 14).toFixed(1)}px, 0)`;
-      ov.hoverTag.classList.add("visible");
+      if (!hoverVisible) {
+        hoverVisible = true;
+        ov.hoverTag.classList.add("visible");
+      }
     } else {
       show(ov.hoverRing, 0);
-      ov.hoverTag.classList.remove("visible");
+      if (hoverVisible) {
+        hoverVisible = false;
+        ov.hoverTag.classList.remove("visible");
+      }
     }
   };
 
   // --- sélection 3D → 2D ---
   const pick = (clientX: number, clientY: number, radius: number) => {
-    const r = renderer.domElement.getBoundingClientRect();
-    const mx = clientX - r.left;
-    const my = clientY - r.top;
+    if (!cvRect.w) {
+      const r = renderer.domElement.getBoundingClientRect();
+      cvRect.left = r.left;
+      cvRect.top = r.top;
+      cvRect.w = r.width;
+      cvRect.h = r.height;
+    }
+    const mx = clientX - cvRect.left;
+    const my = clientY - cvRect.top;
     let best = -1;
     let score = Infinity;
     proj.forEach((p, i) => {
@@ -615,13 +637,24 @@ export function createCortex(host: HTMLElement, graph: CortexGraph, dust: DustCl
   };
   let downX = 0;
   let downY = 0;
+  let moveQueued = false;
+  let lastPointerX = 0;
+  let lastPointerY = 0;
   const onMove = (e: PointerEvent) => {
-    const hit = dragging ? -1 : pick(e.clientX, e.clientY, 14);
-    if (hit !== st.hovered) {
-      st.hovered = hit;
-      renderer.domElement.style.cursor = hit >= 0 ? "pointer" : "grab";
-      kick();
-    }
+    lastPointerX = e.clientX;
+    lastPointerY = e.clientY;
+    if (moveQueued) return;
+    moveQueued = true;
+    requestAnimationFrame(() => {
+      moveQueued = false;
+      if (disposed) return;
+      const hit = dragging ? -1 : pick(lastPointerX, lastPointerY, 14);
+      if (hit !== st.hovered) {
+        st.hovered = hit;
+        renderer.domElement.style.cursor = hit >= 0 ? "pointer" : "grab";
+        kick();
+      }
+    });
   };
   const onLeave = () => {
     st.hovered = -1;
@@ -642,7 +675,7 @@ export function createCortex(host: HTMLElement, graph: CortexGraph, dust: DustCl
     }
   };
   const cv = renderer.domElement;
-  cv.addEventListener("pointermove", onMove);
+  cv.addEventListener("pointermove", onMove, { passive: true });
   cv.addEventListener("pointerleave", onLeave);
   cv.addEventListener("pointerdown", onDown);
   cv.addEventListener("pointerup", onUp);
@@ -674,9 +707,9 @@ export function createCortex(host: HTMLElement, graph: CortexGraph, dust: DustCl
   // Cadrage : centre le cerveau dans l'espace libre (entre les réserves gauche / droite de l'hôte)
   // et le réduit si cet espace est étroit. Décalage de vue + zoom caméra, amortis (pas de saut
   // quand l'inspecteur s'ouvre). Le cerveau occupe ~0,86 × la hauteur en largeur à zoom 1.
-  const fit = { ox: 0, zoom: 1 };
+  const fit = { ox: 0, zoom: 1, lastW: 0, lastH: 0, lastOx: NaN, lastZoom: NaN };
   const reframe = (dt: number): boolean => {
-    const W = host.clientWidth, H = host.clientHeight;
+    const W = cvRect.w || host.clientWidth, H = cvRect.h || host.clientHeight;
     if (!W || !H) return false;
     const L = opts.leftInset?.() ?? 0, R = opts.rightInset();
     const free = Math.max(1, W - L - R);
@@ -690,12 +723,21 @@ export function createCortex(host: HTMLElement, graph: CortexGraph, dust: DustCl
       fit.ox = tOx;
       fit.zoom = tZoom;
     }
-    camera.zoom = fit.zoom;
-    camera.setViewOffset(W, H, fit.ox, 0, W, H);
-    camera.updateProjectionMatrix();
+    if (fit.lastW !== W || fit.lastH !== H || fit.lastOx !== fit.ox || fit.lastZoom !== fit.zoom) {
+      fit.lastW = W;
+      fit.lastH = H;
+      fit.lastOx = fit.ox;
+      fit.lastZoom = fit.zoom;
+      camera.zoom = fit.zoom;
+      camera.setViewOffset(W, H, fit.ox, 0, W, H);
+      camera.updateProjectionMatrix();
+    }
     return !settled;
   };
 
+  const sDiff = new THREE.Vector3();
+  const sTmp = new THREE.Vector3();
+  const sVel = new THREE.Vector3();
   const step = (dt: number): boolean => {
     let busy = reframe(dt);
     const rate = reduced ? 1 : Math.min(1, dt * 5.2);
@@ -722,15 +764,15 @@ export function createCortex(host: HTMLElement, graph: CortexGraph, dust: DustCl
       nodeGeo.attributes.aLit.needsUpdate = true;
       busy = true;
     }
-    if (!reduced) updatePearls(dt, 1 + st.ripple.strength * 1.6);
     if (spring.on) {
       const omega = 5.6;
       const e = Math.exp(-omega * dt);
       const springTo = (cur: THREE.Vector3, goal: THREE.Vector3, vel: THREE.Vector3) => {
-        const diff = cur.clone().sub(goal);
-        const t = vel.clone().addScaledVector(diff, omega).multiplyScalar(dt);
-        vel.sub(t.clone().multiplyScalar(omega)).multiplyScalar(e);
-        cur.copy(goal).add(diff.add(t).multiplyScalar(e));
+        sDiff.copy(cur).sub(goal);
+        sTmp.copy(vel).addScaledVector(sDiff, omega).multiplyScalar(dt);
+        sVel.copy(sTmp).multiplyScalar(omega);
+        vel.sub(sVel).multiplyScalar(e);
+        cur.copy(goal).add(sDiff.add(sTmp).multiplyScalar(e));
       };
       springTo(camera.position, spring.pos, spring.vPos);
       springTo(controls.target, spring.target, spring.vTarget);
@@ -741,9 +783,12 @@ export function createCortex(host: HTMLElement, graph: CortexGraph, dust: DustCl
       } else busy = true;
     }
     controls.autoRotate = st.autoRotate && !reduced && !dragging && !spring.on;
+    if (!reduced && (controls.autoRotate || busy || dragging)) {
+      updatePearls(dt, 1 + st.ripple.strength * 1.6);
+    }
     controls.update();
     setUniforms();
-    return busy || controls.autoRotate || !reduced || dragging;
+    return busy || controls.autoRotate || dragging;
   };
 
   let raf = 0;
@@ -793,9 +838,17 @@ export function createCortex(host: HTMLElement, graph: CortexGraph, dust: DustCl
   }
 
   const ro = new ResizeObserver(() => {
-    const w = host.clientWidth;
-    const h = host.clientHeight;
+    const r = host.getBoundingClientRect();
+    const w = Math.round(r.width) || host.clientWidth;
+    const h = Math.round(r.height) || host.clientHeight;
     if (!w || !h) return;
+    cvRect.left = r.left;
+    cvRect.top = r.top;
+    cvRect.w = w;
+    cvRect.h = h;
+    const pr = ov.primaryTag.getBoundingClientRect();
+    if (pr.width) primarySize.w = pr.width;
+    if (pr.height) primarySize.h = pr.height;
     camera.aspect = w / h;
     reframe(0);
     renderer.setPixelRatio(dpr());

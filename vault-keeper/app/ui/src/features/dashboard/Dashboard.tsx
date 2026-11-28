@@ -1,6 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { STATE_LABEL, fmtTokens, isTauri, type CortexGraphData } from "../../ipc/api";
-import { MOCK_CORTEX } from "../../ipc/mock-cortex";
 import { useVk } from "../../store";
 import { useNotifications } from "../notifications/NotificationsProvider";
 import { headline, summarize } from "../notifications/group";
@@ -9,7 +8,7 @@ import { Count } from "../../components/Count";
 import { NoteDrawer, type NoteTarget } from "../../components/NoteDrawer";
 import { STAGE_LABEL } from "../../components/ui";
 import type { ScreenProps } from "../../nav";
-import { cortexFromVaults } from "./cortex/graph";
+import { cortexFromVaults, type CortexData } from "./cortex/graph";
 import type { CortexHandle } from "./cortex/Cortex";
 import { DOTS, activityOrder, isInProgress, litDots, toneOf } from "./activity";
 import "./dashboard.css";
@@ -31,6 +30,7 @@ export function Dashboard({ go }: ScreenProps) {
   const [feedOpen, setFeedOpen] = useState(false);
   const [notes, setNotes] = useState<number | null>(null);
   const [realGraph, setRealGraph] = useState<CortexGraphData | null>(null);
+  const [devMockCortex, setDevMockCortex] = useState<CortexData | null>(null);
   const [previewNote, setPreviewNote] = useState<NoteTarget | null>(null);
   const onInspector = useCallback((open: boolean) => setInspecting(open), []);
   const onSize = useCallback((n: number) => setNotes(n), []);
@@ -47,28 +47,51 @@ export function Dashboard({ go }: ScreenProps) {
   const recent = activityOrder(jobs.filter((j) => isInProgress(j.state)).slice(0, 8));
   const scopedPauses = (status?.paused ?? []).filter((p) => p.scope !== "global");
 
-  // Données réelles dans l'app (vraies notes et wikilinks des coffres) ;
-  // repli sur cortexFromVaults ou jeu d'exemple si aucun coffre n'est lisible.
-  const vaults = status?.vaults;
-  const vaultSig = JSON.stringify(vaults ?? []);
+  // En mode navigateur dev hors Tauri, charge le jeu de démo 3D à la demande (exclu du bundle prod).
   useEffect(() => {
-    if (!b) return;
+    if (isTauri() || !import.meta.env.DEV) return;
     let alive = true;
-    b.cortexGraph(260)
-      .then((g) => {
-        if (alive) setRealGraph(g.nodes.length > 0 ? g : null);
-      })
-      .catch(() => {
-        if (alive) setRealGraph(null);
-      });
+    import("../../ipc/mock-cortex").then((m) => {
+      if (alive) setDevMockCortex(m.MOCK_CORTEX);
+    });
     return () => {
       alive = false;
     };
+  }, []);
+
+  // Données réelles dans l'app (vraies notes et wikilinks des coffres) ;
+  // debounce lors des rafales d'ingestions (`appliedTotal`) pour ne pas reconstruire WebGL en boucle.
+  const vaults = status?.vaults;
+  const vaultSig = JSON.stringify(vaults ?? []);
+  const firstGraphFetch = useRef(true);
+  useEffect(() => {
+    if (!b) return;
+    let alive = true;
+    const load = () => {
+      b.cortexGraph(260)
+        .then((g) => {
+          if (alive) setRealGraph(g.nodes.length > 0 ? g : null);
+        })
+        .catch(() => {
+          if (alive) setRealGraph(null);
+        });
+    };
+    if (firstGraphFetch.current) {
+      firstGraphFetch.current = false;
+      load();
+      return () => {
+        alive = false;
+      };
+    }
+    const timer = window.setTimeout(load, 1200);
+    return () => {
+      alive = false;
+      window.clearTimeout(timer);
+    };
   }, [b, vaultSig, appliedTotal]);
 
-  const shape = isTauri() ? JSON.stringify([vaults, jobs.map((j) => [j.id, j.vault, j.pipeline])]) : "demo";
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const cortex = useMemo(() => (isTauri() ? cortexFromVaults(vaults ?? [], jobs) : MOCK_CORTEX), [shape]);
+  const cortex = useMemo(() => (devMockCortex ?? cortexFromVaults(vaults ?? [], [])), [vaultSig, devMockCortex]);
   const hasReal = Boolean(realGraph && realGraph.nodes.length > 0);
   const vaultCount = hasReal ? realGraph!.vaults.length : cortex.domains.length;
   const noteCount = hasReal ? realGraph!.total_notes : notes;

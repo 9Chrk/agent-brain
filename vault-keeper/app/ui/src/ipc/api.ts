@@ -30,7 +30,6 @@ import type { CortexVaultInfo } from "./generated/CortexVaultInfo";
 import type { CortexNoteNode } from "./generated/CortexNoteNode";
 import type { CortexNoteEdge } from "./generated/CortexNoteEdge";
 import type { IpcError } from "./generated/IpcError";
-import { mockBackend } from "./mock";
 
 export type {
   Event,
@@ -403,12 +402,36 @@ export async function api(): Promise<Backend> {
   if (isTauri()) {
     const core = await import("@tauri-apps/api/core");
     const ev = await import("@tauri-apps/api/event");
-    backend = tauriBackend(core.invoke as Invoke, async (cb) => ev.listen<Event>("vk-event", (m) => cb(m.payload)));
+    const subs = new Set<(e: Event) => void>();
+    let unlisten: (() => void) | null = null;
+    let attaching: Promise<void> | null = null;
+    const onEvent = async (cb: (e: Event) => void) => {
+      subs.add(cb);
+      if (!unlisten && !attaching) {
+        attaching = ev.listen<Event>("vk-event", (m) => {
+          for (const fn of subs) fn(m.payload);
+        }).then((u) => {
+          unlisten = u;
+          attaching = null;
+        });
+      }
+      if (attaching) await attaching;
+      return () => {
+        subs.delete(cb);
+        if (subs.size === 0 && unlisten) {
+          unlisten();
+          unlisten = null;
+        }
+      };
+    };
+    backend = tauriBackend(core.invoke as Invoke, onEvent);
   } else if (import.meta.env.VITE_VK_MOCK === "1") {
     // Dev uniquement (`npm run dev:mock`) : backend de démo riche, jamais embarqué en production.
     backend = (await import("./demo")).demoBackend();
+  } else if (import.meta.env.DEV) {
+    backend = (await import("./mock")).mockBackend();
   } else {
-    backend = mockBackend();
+    throw new Error("Environnement Tauri requis en production");
   }
   return backend;
 }

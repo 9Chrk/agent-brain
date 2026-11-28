@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import type { SearchHit } from "../../ipc/api";
 import type { ScreenProps } from "../../nav";
 import { useVk } from "../../store";
@@ -135,25 +135,39 @@ export function Search({ ascii }: ScreenProps) {
     return () => clearTimeout(t);
   }, [b, q, run]);
 
-  const open = async (h: SearchHit) => {
-    try {
-      await b?.openNote(h.vault, h.path);
-      toast(`Ouverture dans Obsidian : ${splitPath(h.path).name}`, "ok");
-    } catch (e) {
-      toast(`Impossible d'ouvrir : ${String(e)}`, "error");
-    }
-  };
+  const open = useCallback(
+    async (h: SearchHit) => {
+      try {
+        await b?.openNote(h.vault, h.path);
+        toast(`Ouverture dans Obsidian : ${splitPath(h.path).name}`, "ok");
+      } catch (e) {
+        toast(`Impossible d'ouvrir : ${String(e)}`, "error");
+      }
+    },
+    [b, toast],
+  );
 
-  const copyLink = async (h: SearchHit) => {
-    const cleanPath = h.path.replace(/\.md$/, "");
-    const link = `[[${cleanPath}]]`;
-    try {
-      await navigator.clipboard.writeText(link);
-      toast(`Lien copié : ${link}`, "ok");
-    } catch {
-      toast("Presse-papiers indisponible", "warn");
-    }
-  };
+  const copyLink = useCallback(
+    async (h: SearchHit) => {
+      const cleanPath = h.path.replace(/\.md$/, "");
+      const link = `[[${cleanPath}]]`;
+      try {
+        await navigator.clipboard.writeText(link);
+        toast(`Lien copié : ${link}`, "ok");
+      } catch {
+        toast("Presse-papiers indisponible", "warn");
+      }
+    },
+    [toast],
+  );
+
+  const onPreviewHit = useCallback((h: SearchHit) => {
+    setPreviewNote({ vault: h.vault, path: h.path, title: h.title });
+  }, []);
+
+  const onFilterVault = useCallback((v: string) => {
+    setSel(new Set([v]));
+  }, []);
 
   const reindex = async () => {
     if (!b) return;
@@ -318,9 +332,9 @@ export function Search({ ascii }: ScreenProps) {
                 t={t}
                 sel={sel}
                 onOpen={open}
-                onPreview={(h) => setPreviewNote({ vault: h.vault, path: h.path, title: h.title })}
+                onPreview={onPreviewHit}
                 onCopy={copyLink}
-                onFilter={(v) => setSel(new Set([v]))}
+                onFilter={onFilterVault}
               />
             ))}
             <div ref={end} />
@@ -345,7 +359,7 @@ export function Search({ ascii }: ScreenProps) {
   );
 }
 
-function TurnView({
+const TurnView = memo(function TurnView({
   t,
   sel,
   onOpen,
@@ -448,4 +462,4 @@ function TurnView({
       </div>
     </section>
   );
-}
+});

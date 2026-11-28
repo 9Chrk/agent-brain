@@ -138,21 +138,31 @@ function draw(ms: number, fxLive: boolean) {
   if (perf.length > 240) perf.shift();
 }
 
+let raf = 0;
+
+function wake() {
+  if (!raf && visible && canvas) raf = requestAnimationFrame(loop);
+}
+
 function loop(ms: number) {
+  raf = 0;
+  if (!visible) return;
   const t = (ms - t0) / 1000;
   const fxLive = !reduced && fxActive(fx, t);
   const interval = frameInterval(state.mode, reduced, battery, fxLive);
   // tolérance de 4 ms : sinon à 60 Hz on rate une image sur deux et 30 fps tombent à 20
-  if (visible && ms - last >= interval - 4) {
+  if (ms - last >= interval - 4) {
     last = ms;
     fx.ripples = pruneRipples(fx.ripples, t);
     draw(ms, fxLive);
-  } else if (visible && fxWasLive && !fxLive) {
-    // dernier effet éteint en champ figé : une image propre, puis plus rien
+  } else if (fxWasLive && !fxLive) {
+    // dernier effet éteint en champ figé : une image propre, puis repos complet
     draw(ms, false);
   }
   fxWasLive = fxLive;
-  requestAnimationFrame(loop);
+  if (interval < Infinity || fxLive) {
+    raf = requestAnimationFrame(loop);
+  }
 }
 
 function redraw() {
@@ -181,42 +191,51 @@ self.onmessage = (e: MessageEvent<Msg>) => {
       ctx = canvas.getContext("2d");
       size(m.width, m.height, m.dpr);
       redraw();
-      requestAnimationFrame(loop);
+      wake();
       break;
     case "resize":
       size(m.width, m.height, m.dpr);
-      redraw();
+      if (visible) redraw();
       break;
     case "state":
       state = { ...state, ...m.state };
-      redraw(); // une image immédiate (utile en pause / mouvement réduit)
+      if (visible) redraw(); // une image immédiate (utile en pause / mouvement réduit)
+      wake();
       break;
     case "theme":
       ({ color, hot, hot2 } = m);
       buildAtlas();
-      redraw();
+      if (visible) redraw();
       break;
     case "mask":
       rects = m.rects;
       mask = rects.length ? buildMask(cols, rows, CELL_W, CELL_H, rects, undefined, mask ?? undefined) : null;
-      redraw();
+      if (visible) redraw();
       break;
     case "visibility":
       visible = m.visible;
       reduced = m.reducedMotion;
       battery = m.onBattery;
+      if (visible) {
+        redraw();
+        wake();
+      }
       break;
     case "pointer":
       fx.trail = pushTrail(fx.trail, m.x, m.y, now());
+      wake();
       break;
     case "ripple":
       fx.ripples = [...pruneRipples(fx.ripples, now()), { x: m.x, y: m.y, t: now(), kind: m.kind }].slice(-12);
+      wake();
       break;
     case "focus":
       fx.focus = m.rect ? { ...m.rect, t: now() } : null;
+      wake();
       break;
     case "sweep":
       fx.sweepAt = now();
+      wake();
       break;
     case "stats": {
       const v = [...perf].sort((a, b) => a - b);

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AsciiBackground } from "./ascii/AsciiBackground";
 import { fxRipple, fxSweep } from "./ascii/bus";
 import { useVk } from "./store";
@@ -12,7 +12,7 @@ import { Logo } from "./brand/Logo";
 import { Icon } from "./components/Icon";
 import { installSpotlight } from "./components/spotlight";
 import { applyLiquidGlass, readLiquidGlass, writeLiquidGlass } from "./design/material";
-import { Onboarding } from "./features/onboarding/Onboarding";
+const Onboarding = lazy(() => import("./features/onboarding/Onboarding").then((m) => ({ default: m.Onboarding })));
 import { Tour } from "./features/tour/Tour";
 import { TOUR_STEPS } from "./features/tour/steps";
 import * as tourEngine from "./features/tour/tourEngine";
@@ -158,6 +158,7 @@ function Shell() {
     }
   }, [screen, ascii]);
 
+  const { centerOpen, openCenter, closeCenter } = notif;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const mod = e.metaKey || e.ctrlKey;
@@ -170,8 +171,8 @@ function Shell() {
         setPalette((p) => !p);
       } else if (mod && e.shiftKey && e.key.toLowerCase() === "n") {
         e.preventDefault();
-        if (notif.centerOpen) notif.closeCenter();
-        else notif.openCenter();
+        if (centerOpen) closeCenter();
+        else openCenter();
       } else if (mod && e.shiftKey && e.key.toLowerCase() === "p") {
         e.preventDefault();
         b?.setPause({ scope: "global" }, !globalPaused);
@@ -188,7 +189,7 @@ function Shell() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [b, globalPaused, go, notif, toggleSide]);
+  }, [b, globalPaused, go, centerOpen, openCenter, closeCenter, toggleSide]);
 
   const tokensToday = status?.providers.reduce((a, p) => a + p.tokens_today, 0) ?? 0;
   const costToday = status?.providers.reduce((a, p) => a + p.cost_today, 0) ?? 0;
@@ -262,10 +263,12 @@ function Shell() {
     );
   };
 
+  const fullCanvasScreen = screen === "home" || screen === "search";
+
   return (
     <>
-      <AsciiBackground state={scene} enabled={ascii} />
-      {liquidGlass && <Grain />}
+      <AsciiBackground state={scene} enabled={ascii} suspended={fullCanvasScreen} />
+      {liquidGlass && !fullCanvasScreen && <Grain />}
       <div className={`shell${collapsed ? " side-collapsed" : ""}${sideAnim ? " side-anim" : ""}`}>
         <header className="topbar" data-tauri-drag-region>
           <div className="brand" data-tauri-drag-region>
@@ -325,39 +328,41 @@ function Shell() {
         </nav>
 
         <main className="content">
-          {firstRun && screen !== "onboarding" ? (
-            <Onboarding go={go} ascii={ascii} setAscii={setAscii} liquidGlass={liquidGlass} setLiquidGlass={setLiquidGlass} />
-          ) : (
-            <div className="page" key={page.id}>
-              {page.id !== "home" && page.id !== "search" && page.id !== "onboarding" && (
-                <header className={`page-head${tabs.length ? " has-tabs" : ""}`} data-tour="page-head">
-                  <div>
-                    {(section.label || section.foot) && <span className="page-eyebrow">{section.label || "Système"}</span>}
-                    <h1>{head.label}</h1>
-                    <p>{page.blurb}</p>
-                  </div>
-                  {tabs.length > 0 && (
-                    <div className="page-tabs" role="tablist" aria-label={`Sections de ${head.label}`}>
-                      {tabs.map((t) => (
-                        <button key={t.id} role="tab" aria-selected={t.id === page.id} className={`page-tab${t.id === page.id ? " on" : ""}`} onClick={() => go(t.id)}>
-                          {t.tab ?? t.label}
-                        </button>
-                      ))}
+          <Suspense fallback={null}>
+            {firstRun && screen !== "onboarding" ? (
+              <Onboarding go={go} ascii={ascii} setAscii={setAscii} liquidGlass={liquidGlass} setLiquidGlass={setLiquidGlass} />
+            ) : (
+              <div className="page" key={page.id}>
+                {page.id !== "home" && page.id !== "search" && page.id !== "onboarding" && (
+                  <header className={`page-head${tabs.length ? " has-tabs" : ""}`} data-tour="page-head">
+                    <div>
+                      {(section.label || section.foot) && <span className="page-eyebrow">{section.label || "Système"}</span>}
+                      <h1>{head.label}</h1>
+                      <p>{page.blurb}</p>
                     </div>
-                  )}
-                </header>
-              )}
-              <Current
-                go={go}
-                ascii={ascii}
-                setAscii={setAscii}
-                liquidGlass={liquidGlass}
-                setLiquidGlass={setLiquidGlass}
-                focusJobId={focusJobId}
-                clearFocusJob={clearFocusJob}
-              />
-            </div>
-          )}
+                    {tabs.length > 0 && (
+                      <div className="page-tabs" role="tablist" aria-label={`Sections de ${head.label}`}>
+                        {tabs.map((t) => (
+                          <button key={t.id} role="tab" aria-selected={t.id === page.id} className={`page-tab${t.id === page.id ? " on" : ""}`} onClick={() => go(t.id)}>
+                            {t.tab ?? t.label}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </header>
+                )}
+                <Current
+                  go={go}
+                  ascii={ascii}
+                  setAscii={setAscii}
+                  liquidGlass={liquidGlass}
+                  setLiquidGlass={setLiquidGlass}
+                  focusJobId={focusJobId}
+                  clearFocusJob={clearFocusJob}
+                />
+              </div>
+            )}
+          </Suspense>
         </main>
         <div className="frame-marks" aria-hidden="true" />
         <Ticker />

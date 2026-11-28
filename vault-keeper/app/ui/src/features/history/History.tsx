@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { STATE_LABEL, type HistoryDiff, type HistoryEntry } from "../../ipc/api";
 import { useVk } from "../../store";
 import type { ScreenProps } from "../../nav";
@@ -78,7 +78,16 @@ export function History({ go, focusJobId, clearFocusJob }: ScreenProps) {
       .catch((e) => toast(String(e), "error"));
   }, [b, limit, toast]);
 
-  useEffect(load, [load, jobs]);
+  const terminalSig = useMemo(
+    () =>
+      jobs
+        .filter((j) => j.state === "applied" || j.state === "failed" || j.state === "skipped" || j.state === "cancelled")
+        .map((j) => `${j.id}:${j.state}:${j.updated_at}`)
+        .join("|"),
+    [jobs],
+  );
+
+  useEffect(load, [load, terminalSig]);
 
   useEffect(() => {
     if (!confirmPurge) return;
@@ -264,17 +273,7 @@ export function History({ go, focusJobId, clearFocusJob }: ScreenProps) {
                           </li>
                         ))}
                       </ul>
-                      {sel && sel.job === e.job_id && diff && (
-                        <div className="diff" role="region" aria-label={`Différences pour ${sel.path}`}>
-                          {diff.changed_since && <p className="empty">Le fichier a été modifié depuis l'écriture.</p>}
-                          {diffLines(diff.before ?? "", diff.after ?? "").map((l, k) => (
-                            <div key={k} className={`dl dl-${l.kind}`}>
-                              <span className="dl-sign">{l.kind === "add" ? "+" : l.kind === "del" ? "−" : " "}</span>
-                              {l.text}
-                            </div>
-                          ))}
-                        </div>
-                      )}
+                      {sel && sel.job === e.job_id && diff && <HistoryDiffView path={sel.path} diff={diff} />}
                     </div>
                   )}
                 </li>
@@ -292,5 +291,20 @@ export function History({ go, focusJobId, clearFocusJob }: ScreenProps) {
       </Panel>
       <NoteDrawer note={previewNote} onClose={() => setPreviewNote(null)} onNavigate={setPreviewNote} />
     </>
+  );
+}
+
+function HistoryDiffView({ path, diff }: { path: string; diff: HistoryDiff }) {
+  const rows = useMemo(() => diffLines(diff.before ?? "", diff.after ?? ""), [diff.before, diff.after]);
+  return (
+    <div className="diff" role="region" aria-label={`Différences pour ${path}`}>
+      {diff.changed_since && <p className="empty">Le fichier a été modifié depuis l'écriture.</p>}
+      {rows.map((l, k) => (
+        <div key={k} className={`dl dl-${l.kind}`}>
+          <span className="dl-sign">{l.kind === "add" ? "+" : l.kind === "del" ? "−" : " "}</span>
+          {l.text}
+        </div>
+      ))}
+    </div>
   );
 }

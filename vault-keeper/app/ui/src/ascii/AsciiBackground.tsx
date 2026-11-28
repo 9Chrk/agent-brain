@@ -21,9 +21,12 @@ const maxDpr = () => Math.min(window.devicePixelRatio || 1, 1.5);
  * Fond ASCII animé, rendu hors du thread UI. S'arrête si la fenêtre est masquée.
  * Le thread UI ne fait que relayer pointeur / clics / survols (au plus 1 message par image).
  */
-export function AsciiBackground({ state, enabled }: { state: Partial<SceneState>; enabled: boolean }) {
+export function AsciiBackground({ state, enabled, suspended = false }: { state: Partial<SceneState>; enabled: boolean; suspended?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   const worker = useRef<Worker | null>(null);
+  const suspendedRef = useRef(suspended);
+  suspendedRef.current = suspended;
+  const batteryRef = useRef(false);
 
   useEffect(() => {
     const host = ref.current;
@@ -56,8 +59,13 @@ export function AsciiBackground({ state, enabled }: { state: Partial<SceneState>
     );
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
     const dark = window.matchMedia("(prefers-color-scheme: dark)");
-    let onBattery = false;
-    const vis = () => w.postMessage({ type: "visibility", visible: !document.hidden, reducedMotion: reduced.matches, onBattery });
+    const vis = () =>
+      w.postMessage({
+        type: "visibility",
+        visible: !document.hidden && !suspendedRef.current,
+        reducedMotion: reduced.matches,
+        onBattery: batteryRef.current,
+      });
     const resize = () => {
       w.postMessage({ type: "resize", width: window.innerWidth, height: window.innerHeight, dpr: maxDpr() });
       mask();
@@ -67,7 +75,7 @@ export function AsciiBackground({ state, enabled }: { state: Partial<SceneState>
     const nav = navigator as Navigator & { getBattery?: () => Promise<{ charging: boolean; addEventListener: (e: string, f: () => void) => void }> };
     nav.getBattery?.().then((b) => {
       const upd = () => {
-        onBattery = !b.charging;
+        batteryRef.current = !b.charging;
         vis();
       };
       b.addEventListener("chargingchange", upd);
@@ -77,18 +85,22 @@ export function AsciiBackground({ state, enabled }: { state: Partial<SceneState>
     // pointeur → sillage (regroupé : au plus un message par image)
     let px = -1, py = -1, queued = false;
     const move = (e: PointerEvent) => {
+      if (suspendedRef.current) return;
       px = e.clientX;
       py = e.clientY;
       if (queued) return;
       queued = true;
       requestAnimationFrame(() => {
         queued = false;
-        w.postMessage({ type: "pointer", x: px, y: py });
+        if (!suspendedRef.current) w.postMessage({ type: "pointer", x: px, y: py });
       });
     };
-    const down = (e: PointerEvent) => w.postMessage({ type: "ripple", x: e.clientX, y: e.clientY, kind: "click" });
+    const down = (e: PointerEvent) => {
+      if (!suspendedRef.current) w.postMessage({ type: "ripple", x: e.clientX, y: e.clientY, kind: "click" });
+    };
     let focused: Element | null = null;
     const over = (e: PointerEvent) => {
+      if (suspendedRef.current) return;
       const t = (e.target as Element | null)?.closest?.(REACTIVE) ?? null;
       if (t === focused) return;
       focused = t;
@@ -98,9 +110,10 @@ export function AsciiBackground({ state, enabled }: { state: Partial<SceneState>
     };
     const leave = () => {
       focused = null;
-      w.postMessage({ type: "focus", rect: null });
+      if (!suspendedRef.current) w.postMessage({ type: "focus", rect: null });
     };
     const scroll = () => {
+      if (suspendedRef.current) return;
       if (focused) leave();
       mask();
     };
@@ -110,6 +123,7 @@ export function AsciiBackground({ state, enabled }: { state: Partial<SceneState>
     let maskQueued = false;
     const sendMask = () => {
       maskQueued = false;
+      if (suspendedRef.current) return;
       const vw = window.innerWidth, vh = window.innerHeight;
       const raw: Rect[] = [];
       const add = (el: Element) => {
@@ -131,19 +145,22 @@ export function AsciiBackground({ state, enabled }: { state: Partial<SceneState>
       w.postMessage({ type: "mask", rects });
     };
     const mask = () => {
-      if (maskQueued) return;
+      if (maskQueued || suspendedRef.current) return;
       maskQueued = true;
       requestAnimationFrame(sendMask);
     };
     const mo = new MutationObserver(mask);
-    mo.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "hidden", "aria-expanded", "data-collapsed"] });
+    mo.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden", "aria-expanded", "data-collapsed"] });
     const ro = new ResizeObserver(mask);
     ro.observe(document.body);
     document.addEventListener("animationend", mask, true);
-    document.addEventListener("transitionend", mask, true);
     mask();
 
-    const unFx = onFx((f) => (f.kind === "sweep" ? w.postMessage({ type: "sweep" }) : w.postMessage({ type: "ripple", x: f.x, y: f.y, kind: f.kind })));
+    const unFx = onFx((f) => {
+      if (suspendedRef.current) return;
+      if (f.kind === "sweep") w.postMessage({ type: "sweep" });
+      else w.postMessage({ type: "ripple", x: f.x, y: f.y, kind: f.kind });
+    });
 
     window.addEventListener("pointermove", move, { passive: true });
     window.addEventListener("pointerdown", down, { passive: true });
@@ -187,7 +204,6 @@ export function AsciiBackground({ state, enabled }: { state: Partial<SceneState>
       mo.disconnect();
       ro.disconnect();
       document.removeEventListener("animationend", mask, true);
-      document.removeEventListener("transitionend", mask, true);
       unFx();
       w.terminate();
       worker.current = null;
@@ -196,14 +212,26 @@ export function AsciiBackground({ state, enabled }: { state: Partial<SceneState>
   }, [enabled]);
 
   useEffect(() => {
+    const w = worker.current;
+    if (!w) return;
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    w.postMessage({
+      type: "visibility",
+      visible: !document.hidden && !suspended,
+      reducedMotion: reduced,
+      onBattery: batteryRef.current,
+    });
+  }, [suspended]);
+
+  useEffect(() => {
     worker.current?.postMessage({ type: "state", state });
   }, [state]);
 
   if (!enabled) return null;
   return (
     <>
-      <div ref={ref} className="ascii-bg" aria-hidden="true" />
-      <div className="vignette" aria-hidden="true" />
+      <div ref={ref} className="ascii-bg" aria-hidden="true" style={suspended ? { display: "none" } : undefined} />
+      <div className="vignette" aria-hidden="true" style={suspended ? { display: "none" } : undefined} />
     </>
   );
 }
