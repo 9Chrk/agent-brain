@@ -192,7 +192,7 @@
 .note-drawer {
   width: min(680px, 92vw);
   height: 100%;
-  background: var(--bg-1);
+  background: var(--bg-raised);
   border-left: 1px solid var(--border);
   display: flex;
   flex-direction: column;
@@ -222,7 +222,7 @@
 
 .note-drawer-title .muted {
   font-size: 11.5px;
-  font-family: var(--mono);
+  font-family: var(--font-mono);
 }
 
 .note-drawer-body {

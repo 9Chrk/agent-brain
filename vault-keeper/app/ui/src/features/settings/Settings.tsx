@@ -8,7 +8,7 @@ import { readPref, writePref } from "../../components/collapse";
 import { TOUR_UI } from "../tour/steps";
 
 /** Réglages : apparence, configuration guidée, profil TOML brut (avancé). L'annulation vit dans Historique. */
-export function Settings({ ascii, setAscii, go }: ScreenProps) {
+export function Settings({ ascii, setAscii, liquidGlass = false, setLiquidGlass, go }: ScreenProps) {
   const { b, toast, refresh, startTour } = useVk();
   const [toml, setToml] = useState("");
   const [tint, setTint] = useState<Tint>(() => readPref<Tint>("vk.search.tint", "theme"));
@@ -24,6 +24,21 @@ export function Settings({ ascii, setAscii, go }: ScreenProps) {
     <div className="stack">
       <Panel title="Apparence">
         <div className="settings-rows">
+          <div className="setting">
+            <div>
+              <b>Liquid Glass (Apple)</b>
+              <p className="hint">
+                Surfaces en verre translucide façon macOS, reflets spéculaires et barres flottantes. Désactivé par défaut ; respecte « Réduire la transparence ».
+              </p>
+            </div>
+            <button
+              className="switch"
+              role="switch"
+              aria-checked={liquidGlass}
+              aria-label="Liquid Glass (Apple)"
+              onClick={() => setLiquidGlass?.(!liquidGlass)}
+            />
+          </div>
           <div className="setting">
             <div>
               <b>Fond ASCII animé</b>

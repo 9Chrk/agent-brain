@@ -6,10 +6,12 @@ import { fmtCost, fmtTokens, isTauri } from "./ipc/api";
 import { PAGES, SECTIONS, findPage, tabsOf, type ScreenId, type Section } from "./nav";
 import { Palette } from "./components/Palette";
 import { Splash } from "./components/Splash";
+import { Grain } from "./components/Grain";
 import { Ticker, Toasts } from "./components/Live";
 import { Logo } from "./brand/Logo";
 import { Icon } from "./components/Icon";
 import { installSpotlight } from "./components/spotlight";
+import { applyLiquidGlass, readLiquidGlass, writeLiquidGlass } from "./design/material";
 import { Onboarding } from "./features/onboarding/Onboarding";
 import { Tour } from "./features/tour/Tour";
 import { TOUR_STEPS } from "./features/tour/steps";
@@ -40,6 +42,15 @@ function Shell() {
   const [globalDrag, setGlobalDrag] = useState(false);
   const [palette, setPalette] = useState(false);
   const [ascii, setAscii] = useState<boolean>(() => readPref("vk.ascii", true));
+  const [liquidGlass, setLiquidGlassState] = useState<boolean>(() => readLiquidGlass());
+  const setLiquidGlass = useCallback((v: boolean) => {
+    setLiquidGlassState(v);
+    writeLiquidGlass(v);
+    applyLiquidGlass(v);
+  }, []);
+  useEffect(() => {
+    applyLiquidGlass(liquidGlass);
+  }, [liquidGlass]);
   const [tour, setTour] = useState<tourEngine.TourState>(tourEngine.idle);
   const hadFirstRun = useRef(false);
   useEffect(() => {
@@ -254,9 +265,10 @@ function Shell() {
   return (
     <>
       <AsciiBackground state={scene} enabled={ascii} />
+      {liquidGlass && <Grain />}
       <div className={`shell${collapsed ? " side-collapsed" : ""}${sideAnim ? " side-anim" : ""}`}>
-        <header className="topbar">
-          <div className="brand">
+        <header className="topbar" data-tauri-drag-region>
+          <div className="brand" data-tauri-drag-region>
             <Logo size={30} />
             <span className="brand-word">VAULT KEEPER</span>
           </div>
@@ -314,7 +326,7 @@ function Shell() {
 
         <main className="content">
           {firstRun && screen !== "onboarding" ? (
-            <Onboarding go={go} ascii={ascii} setAscii={setAscii} />
+            <Onboarding go={go} ascii={ascii} setAscii={setAscii} liquidGlass={liquidGlass} setLiquidGlass={setLiquidGlass} />
           ) : (
             <div className="page" key={page.id}>
               {page.id !== "home" && page.id !== "search" && page.id !== "onboarding" && (
@@ -335,7 +347,15 @@ function Shell() {
                   )}
                 </header>
               )}
-              <Current go={go} ascii={ascii} setAscii={setAscii} focusJobId={focusJobId} clearFocusJob={clearFocusJob} />
+              <Current
+                go={go}
+                ascii={ascii}
+                setAscii={setAscii}
+                liquidGlass={liquidGlass}
+                setLiquidGlass={setLiquidGlass}
+                focusJobId={focusJobId}
+                clearFocusJob={clearFocusJob}
+              />
             </div>
           )}
         </main>
@@ -351,7 +371,7 @@ function Shell() {
       )}
       <Toasts />
       <NotificationCenter go={go} />
-      {palette && <Palette onClose={() => setPalette(false)} go={go} />}
+      {palette && <Palette onClose={() => setPalette(false)} go={go} liquidGlass={liquidGlass} setLiquidGlass={setLiquidGlass} />}
       {tour.status === "active" && <Tour index={tour.index} onNext={tourNext} onPrev={tourPrev} onSkip={tourSkip} go={go} />}
       <Splash />
     </>
