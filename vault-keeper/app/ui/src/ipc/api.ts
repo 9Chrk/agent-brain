@@ -25,9 +25,42 @@ import type { FoundVault } from "./generated/FoundVault";
 import type { RouteExplanation } from "./generated/RouteExplanation";
 import type { ThermalMode } from "./generated/ThermalMode";
 import type { ThermalStatus } from "./generated/ThermalStatus";
+import type { CortexGraphData } from "./generated/CortexGraphData";
+import type { CortexVaultInfo } from "./generated/CortexVaultInfo";
+import type { CortexNoteNode } from "./generated/CortexNoteNode";
+import type { CortexNoteEdge } from "./generated/CortexNoteEdge";
+import type { IpcError } from "./generated/IpcError";
 import { mockBackend } from "./mock";
 
-export type { Event, FileChangeKind, HistoryDiff, HistoryEntry, Job, JobState, OpPreview, EgressRecord, Status, Usage, WritePlan, PauseScope, LlmDetection, VaultScan, VaultScanKind, FoundVault, PresetDiff, PresetInfo, PresetRuleBrief, ThermalMode, ThermalStatus, RouteExplanation };
+export type {
+  Event,
+  FileChangeKind,
+  HistoryDiff,
+  HistoryEntry,
+  Job,
+  JobState,
+  OpPreview,
+  EgressRecord,
+  Status,
+  Usage,
+  WritePlan,
+  PauseScope,
+  LlmDetection,
+  VaultScan,
+  VaultScanKind,
+  FoundVault,
+  PresetDiff,
+  PresetInfo,
+  PresetRuleBrief,
+  ThermalMode,
+  ThermalStatus,
+  RouteExplanation,
+  CortexGraphData,
+  CortexVaultInfo,
+  CortexNoteNode,
+  CortexNoteEdge,
+  IpcError,
+};
 
 /** Rapport qualité (miroir de `vk_garden::LintReport`). */
 export interface LintReport {
@@ -279,6 +312,8 @@ export interface Backend {
   backupVaults(vault?: string): Promise<string[]>;
   /** Réindexe un coffre (ou tous) ; renvoie le nombre de notes mises à jour. */
   reindexNotes(vault?: string): Promise<number>;
+  /** Graphe réel des coffres pour le Cortex (Option A). */
+  cortexGraph(maxNodes?: number): Promise<CortexGraphData>;
   questionnaire(): Promise<Question[]>;
   finishOnboarding(answers: Record<string, Answer>): Promise<string | null>;
   /** Règles préfaites par usage (étudiant, dev, journal…) et leur état dans le profil courant. */
@@ -347,6 +382,7 @@ function tauriBackend(invoke: Invoke, listen: (cb: (e: Event) => void) => Promis
     clipUrl: (url, vault) => invoke("clip_url", { url, vault: vault ?? null }),
     backupVaults: (vault) => invoke("backup_vaults", { vault: vault ?? null }),
     reindexNotes: (vault) => invoke("reindex_notes", { vault: vault ?? null }),
+    cortexGraph: (maxNodes) => invoke("cortex_graph", { maxNodes: maxNodes ?? 260 }),
     questionnaire: () => invoke("questionnaire"),
     finishOnboarding: (answers) => invoke("finish_onboarding", { answers }),
     listPresets: () => invoke("list_presets"),

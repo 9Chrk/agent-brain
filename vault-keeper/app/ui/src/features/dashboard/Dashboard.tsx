@@ -1,11 +1,12 @@
-import { lazy, Suspense, useCallback, useMemo, useRef, useState } from "react";
-import { STATE_LABEL, fmtTokens, isTauri } from "../../ipc/api";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { STATE_LABEL, fmtTokens, isTauri, type CortexGraphData } from "../../ipc/api";
 import { MOCK_CORTEX } from "../../ipc/mock-cortex";
 import { useVk } from "../../store";
 import { useNotifications } from "../notifications/NotificationsProvider";
 import { headline, summarize } from "../notifications/group";
 import { Icon } from "../../components/Icon";
 import { Count } from "../../components/Count";
+import { NoteDrawer, type NoteTarget } from "../../components/NoteDrawer";
 import { STAGE_LABEL } from "../../components/ui";
 import type { ScreenProps } from "../../nav";
 import { cortexFromVaults } from "./cortex/graph";
@@ -29,6 +30,8 @@ export function Dashboard({ go }: ScreenProps) {
   const [inspecting, setInspecting] = useState(false);
   const [feedOpen, setFeedOpen] = useState(false);
   const [notes, setNotes] = useState<number | null>(null);
+  const [realGraph, setRealGraph] = useState<CortexGraphData | null>(null);
+  const [previewNote, setPreviewNote] = useState<NoteTarget | null>(null);
   const onInspector = useCallback((open: boolean) => setInspecting(open), []);
   const onSize = useCallback((n: number) => setNotes(n), []);
   const cx = useRef<CortexHandle | null>(null);
@@ -39,17 +42,58 @@ export function Dashboard({ go }: ScreenProps) {
   const running = activeRunning + activeQueued;
   const review = status ? (status.counts.needs_review ?? 0) : jobs.filter((j) => j.state === "needs_review").length;
   const applied = jobs.filter((j) => j.state === "applied" && new Date(j.updated_at).toDateString() === today).length;
+  const appliedTotal = status ? (status.counts.applied ?? applied) : applied;
   const failed = failures; // compteur serveur (`failed_open`) affiné par le centre de notifications
   const recent = activityOrder(jobs.filter((j) => isInProgress(j.state)).slice(0, 8));
   const scopedPauses = (status?.paused ?? []).filter((p) => p.scope !== "global");
 
-  // Données réelles dans l'app (un domaine par coffre, une note par fichier ingéré) ;
-  // jeu d'exemple avec le backend simulé. Le graphe n'est reconstruit que si sa forme change.
+  // Données réelles dans l'app (vraies notes et wikilinks des coffres) ;
+  // repli sur cortexFromVaults ou jeu d'exemple si aucun coffre n'est lisible.
   const vaults = status?.vaults;
+  const vaultSig = JSON.stringify(vaults ?? []);
+  useEffect(() => {
+    if (!b) return;
+    let alive = true;
+    b.cortexGraph(260)
+      .then((g) => {
+        if (alive) setRealGraph(g.nodes.length > 0 ? g : null);
+      })
+      .catch(() => {
+        if (alive) setRealGraph(null);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [b, vaultSig, appliedTotal]);
+
   const shape = isTauri() ? JSON.stringify([vaults, jobs.map((j) => [j.id, j.vault, j.pipeline])]) : "demo";
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const cortex = useMemo(() => (isTauri() ? cortexFromVaults(vaults ?? [], jobs) : MOCK_CORTEX), [shape]);
-  const vaultCount = cortex.domains.length;
+  const hasReal = Boolean(realGraph && realGraph.nodes.length > 0);
+  const vaultCount = hasReal ? realGraph!.vaults.length : cortex.domains.length;
+  const noteCount = hasReal ? realGraph!.total_notes : notes;
+
+  const onOpenNote = useCallback(
+    (vault: string, path: string) => {
+      b?.openNote(vault, path).catch((e) => toast(String(e), "error"));
+    },
+    [b, toast],
+  );
+  const onPreviewNote = useCallback((vault: string, path: string, title: string) => {
+    setPreviewNote({ vault, path, title });
+  }, []);
+  const onReviewJob = useCallback((jobId: string) => go("review", { jobId }), [go]);
+  const onRetryJob = useCallback(
+    (jobId: string) => {
+      b?.retry(jobId)
+        .then(() => {
+          toast("Fichier relancé.", "ok");
+          refresh();
+        })
+        .catch((e) => toast(String(e), "error"));
+    },
+    [b, toast, refresh],
+  );
 
   const state = globalPaused
     ? "En pause — l'IA attend, la conversion continue."
@@ -68,15 +112,28 @@ export function Dashboard({ go }: ScreenProps) {
   return (
     <div className={`hm${inspecting ? " inspecting" : ""}`}>
       <Suspense fallback={<div className="cx-wait" aria-busy="true" />}>
-        <Cortex data={cortex} jobs={jobs} onInspector={onInspector} onSize={onSize} reserveRight={332} reserveLeft={250} handle={cx} />
+        <Cortex
+          data={cortex}
+          realGraph={realGraph}
+          jobs={jobs}
+          onInspector={onInspector}
+          onSize={onSize}
+          onOpenNote={onOpenNote}
+          onPreviewNote={onPreviewNote}
+          onReviewJob={onReviewJob}
+          onRetryJob={onRetryJob}
+          reserveRight={332}
+          reserveLeft={250}
+          handle={cx}
+        />
       </Suspense>
 
       <header className="hm-intro">
         <span className="hm-eyebrow">Accueil</span>
         <h1>Ton cortex</h1>
         <p>
-          {notes ?? "…"} notes · {vaultCount} coffre{vaultCount > 1 ? "s" : ""}
-          {cortex.demo ? " · exemple" : ""}
+          {noteCount ?? "…"} notes · {vaultCount} coffre{vaultCount > 1 ? "s" : ""}
+          {!hasReal && cortex.demo ? " · exemple" : ""}
         </p>
       </header>
 
@@ -222,6 +279,7 @@ export function Dashboard({ go }: ScreenProps) {
           {feed.length === 0 && <li className="hm-note">Le journal se remplit au fil des événements.</li>}
         </ol>
       </aside>
+      <NoteDrawer note={previewNote} onClose={() => setPreviewNote(null)} onNavigate={setPreviewNote} />
     </div>
   );
 }

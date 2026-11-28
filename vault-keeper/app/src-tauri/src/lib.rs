@@ -102,8 +102,9 @@ fn prompt_of(s: State<'_, AppState>, job: String) -> R<Option<String>> {
 }
 
 #[tauri::command]
-fn approve(s: State<'_, AppState>, job: String, plan: Option<WritePlan>) -> R<Job> {
-    s.engine.approve(&job, plan).map_err(e)
+async fn approve(s: State<'_, AppState>, job: String, plan: Option<WritePlan>) -> R<Job> {
+    let eng = s.engine.clone();
+    tauri::async_runtime::spawn_blocking(move || eng.approve(&job, plan)).await.map_err(e)?.map_err(e)
 }
 
 #[tauri::command]
@@ -184,13 +185,15 @@ fn set_priority(s: State<'_, AppState>, job: String, priority: i32) -> R<()> {
 }
 
 #[tauri::command]
-fn undo_job(s: State<'_, AppState>, job: String) -> R<(usize, Vec<String>)> {
-    s.engine.undo_job(&job).map_err(e)
+async fn undo_job(s: State<'_, AppState>, job: String) -> R<(usize, Vec<String>)> {
+    let eng = s.engine.clone();
+    tauri::async_runtime::spawn_blocking(move || eng.undo_job(&job)).await.map_err(e)?.map_err(e)
 }
 
 #[tauri::command]
-fn undo_hours(s: State<'_, AppState>, hours: i64) -> R<(usize, Vec<String>)> {
-    s.engine.undo_since_hours(hours.clamp(1, 24 * 90)).map_err(e)
+async fn undo_hours(s: State<'_, AppState>, hours: i64) -> R<(usize, Vec<String>)> {
+    let eng = s.engine.clone();
+    tauri::async_runtime::spawn_blocking(move || eng.undo_since_hours(hours.clamp(1, 24 * 90))).await.map_err(e)?.map_err(e)
 }
 
 #[tauri::command]
@@ -226,13 +229,14 @@ fn explain_route(
 
 /// Analyse en lecture seule du dossier choisi pour le coffre (onboarding).
 #[tauri::command]
-fn scan_vault_path(path: String) -> vk_types::VaultScan {
-    vk_onboarding::scan_vault_path(&path)
+async fn scan_vault_path(path: String) -> R<vk_types::VaultScan> {
+    tauri::async_runtime::spawn_blocking(move || vk_onboarding::scan_vault_path(&path)).await.map_err(e)
 }
 
 #[tauri::command]
-fn detect_llms(s: State<'_, AppState>) -> LlmDetection {
-    s.engine.detect_llms()
+async fn detect_llms(s: State<'_, AppState>) -> R<LlmDetection> {
+    let eng = s.engine.clone();
+    tauri::async_runtime::spawn_blocking(move || eng.detect_llms()).await.map_err(e)
 }
 
 #[tauri::command]
@@ -262,8 +266,9 @@ fn save_profile_json(s: State<'_, AppState>, profile: Profile) -> R<()> {
 
 /// Un dossier est-il un coffre, ou en contient-il plusieurs ? (lecture seule)
 #[tauri::command]
-fn detect_vaults(s: State<'_, AppState>, path: String) -> vk_config::VaultDetection {
-    vk_config::vaults::detect_vaults(&s.engine.profile(), &path)
+async fn detect_vaults(s: State<'_, AppState>, path: String) -> R<vk_config::VaultDetection> {
+    let p = s.engine.profile();
+    tauri::async_runtime::spawn_blocking(move || vk_config::vaults::detect_vaults(&p, &path)).await.map_err(e)
 }
 
 #[tauri::command]
@@ -339,18 +344,22 @@ fn audit(s: State<'_, AppState>, limit: usize) -> R<Vec<EgressRecord>> {
 }
 
 #[tauri::command]
-fn lint(s: State<'_, AppState>, vault: String) -> R<vk_garden::LintReport> {
-    s.engine.lint(&vault).map_err(e)
+async fn lint(s: State<'_, AppState>, vault: String) -> R<vk_garden::LintReport> {
+    let eng = s.engine.clone();
+    tauri::async_runtime::spawn_blocking(move || eng.lint(&vault)).await.map_err(e)?.map_err(e)
 }
 
 #[tauri::command]
-fn garden(s: State<'_, AppState>, vault: String) -> R<usize> {
-    s.engine.garden(&vault).map_err(e)
+async fn garden(s: State<'_, AppState>, vault: String) -> R<usize> {
+    let eng = s.engine.clone();
+    tauri::async_runtime::spawn_blocking(move || eng.garden(&vault)).await.map_err(e)?.map_err(e)
 }
 
 #[tauri::command]
-fn search_notes(s: State<'_, AppState>, query: String, vault: Option<String>, limit: Option<usize>) -> R<Vec<vk_queue::SearchHit>> {
-    s.engine.search(&query, vault.as_deref(), limit.unwrap_or(10).clamp(1, 100)).map_err(e)
+async fn search_notes(s: State<'_, AppState>, query: String, vault: Option<String>, limit: Option<usize>) -> R<Vec<vk_queue::SearchHit>> {
+    let eng = s.engine.clone();
+    let lim = limit.unwrap_or(10).clamp(1, 100);
+    tauri::async_runtime::spawn_blocking(move || eng.search(&query, vault.as_deref(), lim)).await.map_err(e)?.map_err(e)
 }
 
 /// Ouvre une note trouvée par la recherche (coffre + chemin relatif). Le moteur
@@ -366,27 +375,39 @@ fn open_note(app: AppHandle, s: State<'_, AppState>, vault: String, path: String
 
 /// Lit le contenu Markdown brut d'une note du coffre (lecture seule, bornée par la jail).
 #[tauri::command]
-fn read_note(s: State<'_, AppState>, vault: String, path: String) -> R<String> {
-    s.engine.read_note(&vault, &path).map_err(e)
+async fn read_note(s: State<'_, AppState>, vault: String, path: String) -> R<String> {
+    let eng = s.engine.clone();
+    tauri::async_runtime::spawn_blocking(move || eng.read_note(&vault, &path)).await.map_err(e)?.map_err(e)
 }
 
 /// Capture Web opt-in (`app.allow_url_fetch = true`, HTTPS uniquement, auditée).
 #[tauri::command]
-fn clip_url(s: State<'_, AppState>, url: String, vault: Option<String>) -> R<vk_types::Job> {
-    let (j, _) = s.engine.clip_url(&url, vault.as_deref()).map_err(e)?;
+async fn clip_url(s: State<'_, AppState>, url: String, vault: Option<String>) -> R<vk_types::Job> {
+    let eng = s.engine.clone();
+    let (j, _) = tauri::async_runtime::spawn_blocking(move || eng.clip_url(&url, vault.as_deref())).await.map_err(e)?.map_err(e)?;
     Ok(j)
 }
 
 /// Sauvegarde Git locale des coffres (`git_snapshot = true`, ou un coffre précis).
 #[tauri::command]
-fn backup_vaults(s: State<'_, AppState>, vault: Option<String>) -> R<Vec<String>> {
-    let reps = s.engine.backup(vault.as_deref(), false).map_err(e)?;
+async fn backup_vaults(s: State<'_, AppState>, vault: Option<String>) -> R<Vec<String>> {
+    let eng = s.engine.clone();
+    let reps = tauri::async_runtime::spawn_blocking(move || eng.backup(vault.as_deref(), false)).await.map_err(e)?.map_err(e)?;
     Ok(reps.into_iter().map(|r| format!("{} : {:?}", r.vault, r.outcome)).collect())
 }
 
 #[tauri::command]
-fn reindex_notes(s: State<'_, AppState>, vault: Option<String>) -> R<usize> {
-    s.engine.reindex(vault.as_deref()).map_err(e)
+async fn reindex_notes(s: State<'_, AppState>, vault: Option<String>) -> R<usize> {
+    let eng = s.engine.clone();
+    tauri::async_runtime::spawn_blocking(move || eng.reindex(vault.as_deref())).await.map_err(e)?.map_err(e)
+}
+
+/// Graphe réel des coffres pour le Cortex (Option A : notes, dossiers, vrais wikilinks).
+#[tauri::command]
+async fn cortex_graph(s: State<'_, AppState>, max_nodes: Option<usize>) -> R<vk_engine::CortexGraphData> {
+    let eng = s.engine.clone();
+    let cap = max_nodes.unwrap_or(260).clamp(24, 600);
+    tauri::async_runtime::spawn_blocking(move || eng.cortex_graph(cap)).await.map_err(e)?.map_err(e)
 }
 
 #[tauri::command]
@@ -616,6 +637,7 @@ pub fn run() {
             clip_url,
             backup_vaults,
             reindex_notes,
+            cortex_graph,
             route_test,
             questionnaire,
             finish_onboarding,

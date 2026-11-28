@@ -164,6 +164,8 @@ impl ureq::Resolver for GuardedResolver {
 pub struct GuardedHttp {
     guard: Arc<EgressGuard>,
     sink: Arc<dyn EgressSink>,
+    /// Cache d'agents `ureq` (clé = `(loopback_only, timeout_secs)`) pour réutiliser les sessions TLS / keep-alive.
+    agents: Arc<std::sync::Mutex<std::collections::BTreeMap<(bool, u64), ureq::Agent>>>,
 }
 
 pub struct HttpResponse {
@@ -173,7 +175,7 @@ pub struct HttpResponse {
 
 impl GuardedHttp {
     pub fn new(guard: EgressGuard, sink: Arc<dyn EgressSink>) -> Self {
-        Self { guard: Arc::new(guard), sink }
+        Self { guard: Arc::new(guard), sink, agents: Arc::new(std::sync::Mutex::new(std::collections::BTreeMap::new())) }
     }
 
     pub fn guard(&self) -> &EgressGuard {
@@ -181,13 +183,20 @@ impl GuardedHttp {
     }
 
     fn agent(&self, a: &AllowedHost, timeout: Duration) -> ureq::Agent {
-        ureq::AgentBuilder::new()
-            .redirects(0)
-            .timeout_connect(Duration::from_secs(10))
-            .timeout(timeout)
-            .user_agent("vault-keeper")
-            .resolver(GuardedResolver { loopback_only: a.loopback })
-            .build()
+        let key = (a.loopback, timeout.as_secs());
+        let mut cache = self.agents.lock().unwrap_or_else(|p| p.into_inner());
+        cache
+            .entry(key)
+            .or_insert_with(|| {
+                ureq::AgentBuilder::new()
+                    .redirects(0)
+                    .timeout_connect(Duration::from_secs(10))
+                    .timeout(timeout)
+                    .user_agent("vault-keeper")
+                    .resolver(GuardedResolver { loopback_only: a.loopback })
+                    .build()
+            })
+            .clone()
     }
 
     /// POST JSON. `headers` peut contenir la clé API (jamais journalisée).

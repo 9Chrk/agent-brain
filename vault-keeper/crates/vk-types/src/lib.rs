@@ -573,6 +573,42 @@ pub enum VkError {
     Other(String),
 }
 
+/// Erreur IPC typée exposée au frontend (code stable + caractère réessayable).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct IpcError {
+    pub code: String,
+    pub message: String,
+    pub retryable: bool,
+}
+
+impl VkError {
+    pub fn code(&self) -> &'static str {
+        match self {
+            VkError::Jail(_) => "jail",
+            VkError::FolderNotAllowed(_) => "folder_not_allowed",
+            VkError::Locked(_) => "locked",
+            VkError::Conflict(_) => "conflict",
+            VkError::Egress(_) => "egress",
+            VkError::Sensitivity(_) => "sensitivity",
+            VkError::Budget(_) => "budget",
+            VkError::Paused(_) => "paused",
+            VkError::Cancelled => "cancelled",
+            VkError::InvalidOutput(_) => "invalid_output",
+            VkError::Config(_) => "config",
+            VkError::Other(_) => "other",
+        }
+    }
+
+    pub fn retryable(&self) -> bool {
+        matches!(self, VkError::Paused(_) | VkError::Budget(_) | VkError::Conflict(_) | VkError::Other(_))
+    }
+
+    pub fn to_ipc(&self) -> IpcError {
+        IpcError { code: self.code().into(), message: self.to_string(), retryable: self.retryable() }
+    }
+}
+
 pub type VkResult<T> = Result<T, VkError>;
 
 const ISO: &str = "%Y-%m-%dT%H:%M:%S%z";

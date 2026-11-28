@@ -190,5 +190,30 @@ fn spawn_with_known(engine: Arc<Engine>, known: Option<&BTreeSet<(String, PathBu
             }
         }
     });
-    Ok(Handle { engine, stop, tx, rig: Some(rig), workers: vec![w_ingest, w_run], _daemon_lock: Some(daemon_lock), active_watchers })
+    // Voie coopérative n° 2 : active uniquement quand `Throttle.max_concurrent_jobs >= 2`,
+    // pour éviter qu'un long OCR/LLM ne bloque l'ingestion rapide de notes Markdown.
+    let (e3, s3) = (engine.clone(), stop.clone());
+    let w_run_2 = std::thread::spawn(move || {
+        while !s3.load(Ordering::SeqCst) {
+            let t = e3.thermal_throttle();
+            if t.max_concurrent_jobs < 2 {
+                sleep_unless_stopped(Duration::from_secs(1), &s3);
+                continue;
+            }
+            match e3.run_until_idle_unless(10, &s3) {
+                Ok(0) | Err(_) => sleep_unless_stopped(Duration::from_millis(650), &s3),
+                Ok(_) if t.cooldown_ms > 0 => sleep_unless_stopped(Duration::from_millis(t.cooldown_ms), &s3),
+                Ok(_) => {}
+            }
+        }
+    });
+    Ok(Handle {
+        engine,
+        stop,
+        tx,
+        rig: Some(rig),
+        workers: vec![w_ingest, w_run, w_run_2],
+        _daemon_lock: Some(daemon_lock),
+        active_watchers,
+    })
 }

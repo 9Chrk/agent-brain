@@ -1,7 +1,7 @@
 // Graphe de notes du Cortex : données → nœuds placés sur le cerveau, arêtes, voisinages,
 // placement des étiquettes. Pur (aucun three.js, aucun DOM), testé dans graph.test.ts.
 
-import type { Job } from "../../../ipc/api";
+import type { CortexGraphData, Job } from "../../../ipc/api";
 import { clamp, mulberry32, projectDirection, type Part, type Vec3 } from "./anatomy";
 
 export interface CortexHub {
@@ -59,6 +59,12 @@ export interface CortexNode {
   outCount: number;
   /** Activité sur 14 jours (0..1). */
   spark: number[];
+  /** Métadonnées réelles (Option A) : permettent l'aperçu Markdown et l'ouverture dans Obsidian. */
+  vaultId?: string;
+  notePath?: string;
+  folder?: string;
+  words?: number;
+  real?: boolean;
 }
 
 export type EdgeKind = "spoke" | "hub" | "bridge" | "local";
@@ -405,7 +411,224 @@ export const snapshot = (jobs: Pick<Job, "id" | "state" | "stage">[]) => new Map
 
 /** Nœud d'un job : sa note quand elle existe dans le graphe (données réelles), sinon un nœud stable. */
 export function nodeForJob(g: CortexGraph, job: Pick<Job, "id" | "vault" | "pipeline" | "source">): number {
+  const stem = job.source.name.replace(/\.[^.]+$/, "").toLowerCase();
   const label = `${job.pipeline}/${job.source.name}`;
-  const hit = g.nodes.find((n) => n.label === label && (!job.vault || n.domainId === job.vault));
+  const hit = g.nodes.find(
+    (n) =>
+      (!job.vault || n.domainId === job.vault) &&
+      (n.label === label ||
+        n.notePath?.toLowerCase().endsWith(stem) ||
+        n.short.toLowerCase() === stem),
+  );
   return hit ? hit.index : jobNode(job.id, g.nodes.length);
+}
+
+/** Courbe d'activité réelle sur 14 jours à partir des dates de modification des notes et des jobs. */
+function realActivitySpark(timestamps: string[], now: number): number[] {
+  const buckets = new Array<number>(14).fill(0);
+  const dayMs = 86_400_000;
+  for (const iso of timestamps) {
+    const t = Date.parse(iso);
+    if (Number.isNaN(t)) continue;
+    const daysAgo = Math.floor((now - t) / dayMs);
+    if (daysAgo >= 0 && daysAgo < 14) {
+      buckets[13 - daysAgo]++;
+    }
+  }
+  const max = Math.max(1, ...buckets);
+  return buckets.map((b) => (b === 0 ? 0.06 : 0.14 + (b / max) * 0.84));
+}
+
+/**
+ * Construit le graphe Option A depuis le vrai graphe des coffres (`Engine::cortex_graph`) :
+ * - conserve une représentation cérébrale riche et symétrique (hémisphères gauche/droit + cervelet),
+ * - place chaque dossier comme pôle cortical et chaque note réelle comme neurone autour de son dossier,
+ * - relie les notes par leurs vrais `[[wikilinks]]` + rayons de dossier + ponts inter-lobes,
+ * - zéro métrique fabriquée : vrais compteurs de liens, vrais mots, vraies dates et activité 14 j réelle.
+ */
+export function buildGraphFromReal(data: CortexGraphData, jobs: Job[], now = Date.now(), seed = 20261126): CortexGraph {
+  const rng = mulberry32(seed ^ 0x5bd1e995);
+  const nodes: CortexNode[] = [];
+  const hubById = new Map<string, CortexNode>();
+  const domainHubs = new Map<string, CortexNode[]>();
+  const indexById = new Map<string, number>();
+
+  const vaultOrder = data.vaults.length
+    ? data.vaults
+    : Array.from(new Set(data.nodes.map((n) => n.vault))).map((id) => ({ id, name: id, path: id, note_count: 0 }));
+  const vaultIndex = new Map(vaultOrder.map((v, i) => [v.id, i]));
+  const vaultNameById = new Map(vaultOrder.map((v) => [v.id, v.name || v.id]));
+  const singleVault = vaultOrder.length <= 1;
+
+  // Groupe les notes par (coffre, dossier) afin de répartir les lobes harmonieusement sur les 2 hémisphères.
+  const folderGroups = new Map<string, typeof data.nodes>();
+  for (const n of data.nodes) {
+    const key = `${n.vault}::${n.folder}`;
+    const list = folderGroups.get(key) ?? [];
+    list.push(n);
+    folderGroups.set(key, list);
+  }
+  const folderKeys = Array.from(folderGroups.keys());
+  const folderAnchor = new Map<string, { dir: [number, number, number]; side: number; part: Part; region: string; hubIdx: number }>();
+
+  // Activité 14 jours réelle par (coffre, dossier) + jobs du coffre.
+  const folderDates = new Map<string, string[]>();
+  for (const n of data.nodes) {
+    if (!n.updated_at) continue;
+    const k = `${n.vault}::${n.folder}`;
+    const arr = folderDates.get(k) ?? [];
+    arr.push(n.updated_at);
+    folderDates.set(k, arr);
+  }
+  for (const j of jobs) {
+    if (!j.vault) continue;
+    for (const fk of folderKeys) {
+      if (fk.startsWith(`${j.vault}::`)) {
+        const arr = folderDates.get(fk) ?? [];
+        arr.push(j.updated_at);
+        folderDates.set(fk, arr);
+      }
+    }
+  }
+
+  // 1) Place d'abord les pôles (1 pôle principal par dossier + MOCs explicites) sur la silhouette corticale.
+  folderKeys.forEach((fk, fi) => {
+    const group = folderGroups.get(fk)!;
+    const vi = vaultIndex.get(group[0].vault) ?? 0;
+    // Avec 1 seul coffre, alterne gauche/droite par dossier pour remplir les deux hémisphères du cerveau.
+    const side = singleVault ? (fi % 2 === 0 ? 1 : -1) : vi % 2 === 0 ? 1 : -1;
+    const part: Part = fi >= 6 && fi % 5 === 4 ? "cerebellum" : "cortex";
+    const dir = spread(fi, Math.max(folderKeys.length, 6));
+    const region = part === "cerebellum" ? "Cervelet" : side > 0 ? "Hémisphère droit" : "Hémisphère gauche";
+
+    // Choisit le pôle principal du dossier (is_hub en tête).
+    const hubSrc = group.find((n) => n.is_hub) ?? group[0];
+    const spark = realActivitySpark(folderDates.get(fk) ?? [], now);
+    const hubIdx = nodes.length;
+    const hubPos = projectDirection(dir, part === "cortex" ? side : 0, part, 0.975);
+    const hubNode: CortexNode = {
+      index: hubIdx,
+      id: hubSrc.id,
+      label: hubSrc.title || hubSrc.path,
+      short: hubSrc.title || hubSrc.path.split("/").pop() || hubSrc.path,
+      domainId: hubSrc.vault,
+      domainName: vaultNameById.get(hubSrc.vault) ?? hubSrc.vault,
+      regionLabel: `${hubSrc.folder} · ${region}`,
+      isHub: true,
+      pos: hubPos,
+      excerpt: hubSrc.excerpt,
+      tags: hubSrc.tags,
+      sync: hubSrc.updated_at ? ago(hubSrc.updated_at, now) : "—",
+      edits: `${hubSrc.words} mots`,
+      neighbors: new Set(),
+      inCount: hubSrc.in_links,
+      outCount: hubSrc.out_links,
+      spark,
+      vaultId: hubSrc.vault,
+      notePath: hubSrc.path,
+      folder: hubSrc.folder,
+      words: hubSrc.words,
+      real: true,
+    };
+    nodes.push(hubNode);
+    hubById.set(hubNode.id, hubNode);
+    indexById.set(hubNode.id, hubIdx);
+    const dList = domainHubs.get(hubNode.domainId) ?? [];
+    dList.push(hubNode);
+    domainHubs.set(hubNode.domainId, dList);
+    folderAnchor.set(fk, { dir, side, part, region, hubIdx });
+  });
+
+  // 2) Place toutes les autres notes réelles en grappes corticales denses autour du pôle de leur dossier.
+  for (const fk of folderKeys) {
+    const group = folderGroups.get(fk)!;
+    const anchor = folderAnchor.get(fk)!;
+    const parent = nodes[anchor.hubIdx];
+    const spark = realActivitySpark(folderDates.get(fk) ?? [], now);
+    for (const src of group) {
+      if (indexById.has(src.id)) continue;
+      const jitter: [number, number, number] = [
+        anchor.dir[0] + (rng() - 0.5) * 0.62,
+        anchor.dir[1] + (rng() - 0.5) * 0.58,
+        anchor.dir[2] + (rng() - 0.5) * 0.62,
+      ];
+      const pos = projectDirection(jitter, anchor.part === "cortex" ? anchor.side : 0, anchor.part, 0.905 + rng() * 0.08);
+      if (dist(pos, parent.pos) < 0.09) {
+        pos.x += (rng() - 0.5) * 0.14;
+        pos.y += (rng() - 0.5) * 0.14;
+        pos.z += (rng() - 0.5) * 0.14;
+      }
+      const idx = nodes.length;
+      const node: CortexNode = {
+        index: idx,
+        id: src.id,
+        label: src.title || src.path,
+        short: src.title || src.path.split("/").pop() || src.path,
+        domainId: src.vault,
+        domainName: vaultNameById.get(src.vault) ?? src.vault,
+        regionLabel: `${src.folder} · ${anchor.region}`,
+        isHub: src.is_hub,
+        parentHubIndex: parent.index,
+        pos,
+        excerpt: src.excerpt,
+        tags: src.tags,
+        sync: src.updated_at ? ago(src.updated_at, now) : "—",
+        edits: `${src.words} mots`,
+        neighbors: new Set(),
+        inCount: src.in_links,
+        outCount: src.out_links,
+        spark,
+        vaultId: src.vault,
+        notePath: src.path,
+        folder: src.folder,
+        words: src.words,
+        real: true,
+      };
+      nodes.push(node);
+      indexById.set(node.id, idx);
+      if (src.is_hub) {
+        hubById.set(node.id, node);
+        const dList = domainHubs.get(node.domainId) ?? [];
+        dList.push(node);
+        domainHubs.set(node.domainId, dList);
+      }
+    }
+  }
+
+  // 3) Arêtes : vrais wikilinks en priorité, puis rayons de dossier et ponts structurants inter-lobes
+  //    (les compteurs `inCount`/`outCount` restent strictement les vrais wikilinks du coffre).
+  const edges: CortexEdge[] = [];
+  const seen = new Set<string>();
+  const linkVisual = (from: number, to: number, kind: EdgeKind) => {
+    if (from === to) return;
+    const a = Math.min(from, to);
+    const b = Math.max(from, to);
+    const key = `${a}:${b}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    edges.push({ a, b, kind });
+    nodes[a].neighbors.add(b);
+    nodes[b].neighbors.add(a);
+  };
+
+  for (const e of data.edges) {
+    const a = indexById.get(e.from);
+    const b = indexById.get(e.to);
+    if (a === undefined || b === undefined) continue;
+    const sameFolder = nodes[a].folder === nodes[b].folder && nodes[a].domainId === nodes[b].domainId;
+    linkVisual(a, b, sameFolder ? "local" : "bridge");
+  }
+  for (const n of nodes) {
+    if (n.parentHubIndex !== undefined) {
+      linkVisual(n.index, n.parentHubIndex, "spoke");
+    }
+  }
+  // Relie les pôles corticaux d'un même coffre (et le premier pôle entre coffres) pour un maillage cérébral continu.
+  const hubs = Array.from(hubById.values());
+  for (let i = 1; i < hubs.length; i++) {
+    const sameVault = hubs[i].domainId === hubs[0].domainId;
+    linkVisual(hubs[0].index, hubs[i].index, sameVault ? "hub" : "bridge");
+  }
+
+  return { nodes, edges, hubById, domainHubs, focus: 0 };
 }

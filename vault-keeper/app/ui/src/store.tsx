@@ -48,6 +48,8 @@ export function VkProvider({ children }: { children: ReactNode }) {
   const startTour = useCallback(() => setTourRequest((n) => n + 1), []);
   const t0 = useRef(performance.now());
   const tpsTimer = useRef<number | undefined>(undefined);
+  const statusSig = useRef<string>("");
+  const jobsSig = useRef<string>("");
 
   const toast = useCallback((text: string, level: FeedItem["level"] = "info", action?: ToastAction) => {
     setFeed((f) => [{ at: Date.now(), text, level, action }, ...f].slice(0, 200));
@@ -56,8 +58,16 @@ export function VkProvider({ children }: { children: ReactNode }) {
   const refresh = useCallback(async () => {
     if (!b) return;
     const [s, j] = await Promise.all([b.status(), b.listJobs(undefined, 300)]);
-    setStatus(s);
-    setJobs(j);
+    const nextStatusSig = JSON.stringify(s);
+    if (nextStatusSig !== statusSig.current) {
+      statusSig.current = nextStatusSig;
+      setStatus(s);
+    }
+    const nextJobsSig = JSON.stringify(j);
+    if (nextJobsSig !== jobsSig.current) {
+      jobsSig.current = nextJobsSig;
+      setJobs(j);
+    }
     setReady(true);
   }, [b]);
 
@@ -72,7 +82,11 @@ export function VkProvider({ children }: { children: ReactNode }) {
     b.onEvent((e: Event) => {
       switch (e.type) {
         case "job_updated":
-          setJobs((js) => [e.job, ...js.filter((x) => x.id !== e.job.id)].slice(0, 300));
+          setJobs((js) => {
+            const next = [e.job, ...js.filter((x) => x.id !== e.job.id)].slice(0, 300);
+            jobsSig.current = JSON.stringify(next);
+            return next;
+          });
           if (e.job.state === "queued" && e.job.stage === "detect") setPulseAt(performance.now() - t0.current);
           if (e.job.state === "failed") {
             setErrorAt(Date.now());
@@ -110,7 +124,7 @@ export function VkProvider({ children }: { children: ReactNode }) {
   }, [b, refresh, toast]);
 
   const globalPaused = !!status?.paused.some((p) => p.scope === "global");
-  const active = jobs.filter((j) => j.state === "running" || j.state === "queued").length;
+  const active = useMemo(() => jobs.filter((j) => j.state === "running" || j.state === "queued").length, [jobs]);
 
   const scene = useMemo<Partial<SceneState>>(() => {
     const mode: SceneState["mode"] = globalPaused
@@ -127,7 +141,12 @@ export function VkProvider({ children }: { children: ReactNode }) {
     return { mode, activeJobs: active, tokensPerSec: tps, pulseAt, focusX: 0.42, focusY: 0.5 };
   }, [globalPaused, errorAt, hover, tps, active, pulseAt]);
 
-  return <C.Provider value={{ b, status, jobs, feed, scene, refresh, toast, setHover, globalPaused, ready, tourRequest, startTour }}>{children}</C.Provider>;
+  const ctxValue = useMemo<Ctx>(
+    () => ({ b, status, jobs, feed, scene, refresh, toast, setHover, globalPaused, ready, tourRequest, startTour }),
+    [b, status, jobs, feed, scene, refresh, toast, globalPaused, ready, tourRequest, startTour],
+  );
+
+  return <C.Provider value={ctxValue}>{children}</C.Provider>;
 }
 
 export function useVk(): Ctx {
