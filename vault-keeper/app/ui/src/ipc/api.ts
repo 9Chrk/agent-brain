@@ -273,6 +273,10 @@ export interface Backend {
   openNote(vault: string, path: string): Promise<void>;
   /** Lit le contenu Markdown brut d'une note du coffre (lecture seule). */
   readNote(vault: string, path: string): Promise<string>;
+  /** Capture Web opt-in (HTTPS uniquement, nécessite app.allow_url_fetch = true). */
+  clipUrl(url: string, vault?: string): Promise<Job>;
+  /** Sauvegarde Git locale des coffres. */
+  backupVaults(vault?: string): Promise<string[]>;
   /** Réindexe un coffre (ou tous) ; renvoie le nombre de notes mises à jour. */
   reindexNotes(vault?: string): Promise<number>;
   questionnaire(): Promise<Question[]>;
@@ -340,6 +344,8 @@ function tauriBackend(invoke: Invoke, listen: (cb: (e: Event) => void) => Promis
     searchNotes: (query, vault, limit) => invoke("search_notes", { query, vault: vault ?? null, limit: limit ?? 30 }),
     openNote: (vault, path) => invoke("open_note", { vault, path }),
     readNote: (vault, path) => invoke("read_note", { vault, path }),
+    clipUrl: (url, vault) => invoke("clip_url", { url, vault: vault ?? null }),
+    backupVaults: (vault) => invoke("backup_vaults", { vault: vault ?? null }),
     reindexNotes: (vault) => invoke("reindex_notes", { vault: vault ?? null }),
     questionnaire: () => invoke("questionnaire"),
     finishOnboarding: (answers) => invoke("finish_onboarding", { answers }),

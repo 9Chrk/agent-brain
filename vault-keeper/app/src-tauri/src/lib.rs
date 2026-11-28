@@ -370,6 +370,20 @@ fn read_note(s: State<'_, AppState>, vault: String, path: String) -> R<String> {
     s.engine.read_note(&vault, &path).map_err(e)
 }
 
+/// Capture Web opt-in (`app.allow_url_fetch = true`, HTTPS uniquement, auditée).
+#[tauri::command]
+fn clip_url(s: State<'_, AppState>, url: String, vault: Option<String>) -> R<vk_types::Job> {
+    let (j, _) = s.engine.clip_url(&url, vault.as_deref()).map_err(e)?;
+    Ok(j)
+}
+
+/// Sauvegarde Git locale des coffres (`git_snapshot = true`, ou un coffre précis).
+#[tauri::command]
+fn backup_vaults(s: State<'_, AppState>, vault: Option<String>) -> R<Vec<String>> {
+    let reps = s.engine.backup(vault.as_deref(), false).map_err(e)?;
+    Ok(reps.into_iter().map(|r| format!("{} : {:?}", r.vault, r.outcome)).collect())
+}
+
 #[tauri::command]
 fn reindex_notes(s: State<'_, AppState>, vault: Option<String>) -> R<usize> {
     s.engine.reindex(vault.as_deref()).map_err(e)
@@ -599,6 +613,8 @@ pub fn run() {
             search_notes,
             open_note,
             read_note,
+            clip_url,
+            backup_vaults,
             reindex_notes,
             route_test,
             questionnaire,

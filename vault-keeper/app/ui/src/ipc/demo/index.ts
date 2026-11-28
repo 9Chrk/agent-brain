@@ -757,6 +757,28 @@ export function demoBackend(search: string = typeof location !== "undefined" ? l
       if (!note) throw new Error(`note introuvable : ${rel}`);
       return `---\ntitle: "${note.title}"\ntags: [${note.tags.join(", ")}]\n---\n# ${note.title}\n\n${note.body}\n`;
     },
+    clipUrl: async (url, vault) => {
+      const target = vault ?? w.profile.default_vault ?? w.profile.vaults[0]?.id ?? "perso";
+      const j: Job = {
+        id: `clip-${Date.now()}`,
+        kind: "ingest",
+        state: "queued",
+        stage: "detect",
+        vault: target,
+        pipeline: "default",
+        source: { name: `${url.replace(/^https?:\/\//, "").slice(0, 32)}.html`, sha256: "demo", path: null, origin: { kind: "drop" } },
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+        attempts: 0,
+        priority: 0,
+        est_tokens: 0,
+        acked_at: null,
+        last_error: null,
+      };
+      w.jobs.unshift(j);
+      return j;
+    },
+    backupVaults: async (vault) => [`${vault ?? "tous"} : instantané Git enregistré (démo)`],
     reindexNotes: async (vault) => w.notes.filter((n) => !vault || n.vault === vault).length,
     questionnaire: async () => questions,
     finishOnboarding: async (answers) => {

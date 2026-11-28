@@ -28,6 +28,15 @@ CREATE TABLE IF NOT EXISTS notes_fts_meta (
   fts_rowid INTEGER NOT NULL,
   PRIMARY KEY (vault, path)
 );
+CREATE TABLE IF NOT EXISTS note_embeddings (
+  vault TEXT NOT NULL,
+  path TEXT NOT NULL,
+  model TEXT NOT NULL,
+  dims INTEGER NOT NULL,
+  vec BLOB NOT NULL,
+  fingerprint TEXT NOT NULL,
+  PRIMARY KEY (vault, path)
+);
 "#;
 
 /// Pondération BM25 par colonne (vault, path, title, tags, body) : un mot dans
@@ -85,6 +94,7 @@ fn remove_row(conn: &Connection, vault: &str, path: &str) -> VkResult<bool> {
         .query_row("SELECT fts_rowid FROM notes_fts_meta WHERE vault=?1 AND path=?2", params![vault, path], |r| r.get(0))
         .optional()
         .map_err(e)?;
+    conn.execute("DELETE FROM note_embeddings WHERE vault=?1 AND path=?2", params![vault, path]).map_err(e)?;
     let Some(rowid) = rowid else { return Ok(false) };
     conn.execute("DELETE FROM notes_fts WHERE rowid=?1", [rowid]).map_err(e)?;
     conn.execute("DELETE FROM notes_fts_meta WHERE vault=?1 AND path=?2", params![vault, path]).map_err(e)?;
@@ -121,12 +131,12 @@ impl Queue {
     }
 
     /// Renomme un coffre dans toute la base (jobs, journal d'annulation, purges, index de
-    /// recherche), en une transaction. Renvoie le nombre de lignes modifiées.
+    /// recherche et embeddings), en une transaction. Renvoie le nombre de lignes modifiées.
     pub fn rename_vault(&self, old: &str, new: &str) -> VkResult<usize> {
         let mut c = self.c();
         let tx = c.transaction().map_err(e)?;
         let mut n = 0;
-        for table in ["jobs", "undo", "purges", "notes_fts_meta", "notes_fts"] {
+        for table in ["jobs", "undo", "purges", "notes_fts_meta", "notes_fts", "note_embeddings"] {
             n += tx.execute(&format!("UPDATE {table} SET vault=?2 WHERE vault=?1"), [old, new]).map_err(e)?;
         }
         tx.commit().map_err(e)?;
@@ -414,6 +424,128 @@ impl Queue {
         }
         Ok(hits)
     }
+
+    /// Enregistre ou met à jour l'embedding vectoriel d'une note (opt-in local).
+    pub fn upsert_embedding(&self, vault: &str, path: &str, model: &str, vec: &[f32], fingerprint: &str) -> VkResult<()> {
+        let mut bytes = Vec::with_capacity(vec.len() * 4);
+        for &v in vec {
+            bytes.extend_from_slice(&v.to_le_bytes());
+        }
+        self.c()
+            .execute(
+                "INSERT OR REPLACE INTO note_embeddings(vault, path, model, dims, vec, fingerprint) VALUES (?1,?2,?3,?4,?5,?6)",
+                params![vault, path, model, vec.len() as i64, bytes, fingerprint],
+            )
+            .map_err(e)?;
+        Ok(())
+    }
+
+    /// Indique si l'embedding stocké correspond déjà à ce modèle et cette empreinte.
+    pub fn has_embedding(&self, vault: &str, path: &str, model: &str, fingerprint: &str) -> VkResult<bool> {
+        let hit: Option<i64> = self
+            .c()
+            .query_row(
+                "SELECT 1 FROM note_embeddings WHERE vault=?1 AND path=?2 AND model=?3 AND fingerprint=?4",
+                params![vault, path, model, fingerprint],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(e)?;
+        Ok(hit.is_some())
+    }
+
+    /// Nombre d'embeddings disponibles pour un modèle donné (tous coffres ou un seul).
+    pub fn embedding_count(&self, vault: Option<&str>, model: &str) -> VkResult<usize> {
+        let n: i64 = self
+            .c()
+            .query_row("SELECT COUNT(*) FROM note_embeddings WHERE model=?1 AND (?2 IS NULL OR vault=?2)", params![model, vault], |r| {
+                r.get(0)
+            })
+            .map_err(e)?;
+        Ok(n as usize)
+    }
+
+    /// Recherche sémantique par similarité cosinus sur les embeddings locaux stockés.
+    pub fn semantic_search(&self, query_vec: &[f32], model: &str, vault: Option<&str>, limit: usize) -> VkResult<Vec<SearchHit>> {
+        if query_vec.is_empty() || limit == 0 {
+            return Ok(vec![]);
+        }
+        let q_norm = query_vec.iter().map(|x| (*x as f64) * (*x as f64)).sum::<f64>().sqrt();
+        if q_norm <= f64::EPSILON {
+            return Ok(vec![]);
+        }
+        let c = self.c();
+        let mut st = c
+            .prepare(
+                "SELECT e.vault, e.path, e.vec, COALESCE(f.title, e.path), COALESCE(substr(f.body, 1, 180), '')
+                 FROM note_embeddings e
+                 LEFT JOIN notes_fts f ON f.vault = e.vault AND f.path = e.path
+                 WHERE e.model = ?1 AND e.dims = ?2 AND (?3 IS NULL OR e.vault = ?3)",
+            )
+            .map_err(e)?;
+        let rows = st
+            .query_map(params![model, query_vec.len() as i64, vault], |r| {
+                let v: String = r.get(0)?;
+                let p: String = r.get(1)?;
+                let blob: Vec<u8> = r.get(2)?;
+                let title: String = r.get(3)?;
+                let snippet: String = r.get(4)?;
+                Ok((v, p, blob, title, snippet))
+            })
+            .map_err(e)?;
+        let mut scored: Vec<SearchHit> = vec![];
+        for row in rows {
+            let (v, p, blob, title, snippet) = row.map_err(e)?;
+            if blob.len() != query_vec.len() * 4 {
+                continue;
+            }
+            let mut dot = 0.0f64;
+            let mut n2 = 0.0f64;
+            for (chunk, &q) in blob.as_chunks::<4>().0.iter().zip(query_vec.iter()) {
+                let val = f32::from_le_bytes(*chunk) as f64;
+                dot += val * (q as f64);
+                n2 += val * val;
+            }
+            let denom = q_norm * n2.sqrt();
+            if denom <= f64::EPSILON {
+                continue;
+            }
+            let sim = dot / denom;
+            if sim > 0.15 {
+                scored.push(SearchHit { vault: v, path: p, title, snippet, score: sim });
+            }
+        }
+        scored.sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap_or(std::cmp::Ordering::Equal));
+        scored.truncate(limit);
+        Ok(scored)
+    }
+}
+
+/// Fusionne deux classements (FTS5 BM25 + sémantique cosinus) via Reciprocal Rank Fusion (k = 60).
+pub fn hybrid_fuse_rrf(fts: Vec<SearchHit>, sem: Vec<SearchHit>, limit: usize) -> Vec<SearchHit> {
+    use std::collections::BTreeMap;
+    const K: f64 = 60.0;
+    let mut by_key: BTreeMap<(String, String), (SearchHit, f64)> = BTreeMap::new();
+    for (rank, hit) in fts.into_iter().enumerate() {
+        let key = (hit.vault.clone(), hit.path.clone());
+        let rrf = 1.0 / (K + (rank as f64) + 1.0);
+        by_key.insert(key, (hit, rrf * 1.15)); // légère prime au match lexical exact
+    }
+    for (rank, hit) in sem.into_iter().enumerate() {
+        let key = (hit.vault.clone(), hit.path.clone());
+        let rrf = 1.0 / (K + (rank as f64) + 1.0);
+        by_key.entry(key).and_modify(|(_, sc)| *sc += rrf).or_insert((hit, rrf));
+    }
+    let mut merged: Vec<SearchHit> = by_key
+        .into_values()
+        .map(|(mut hit, sc)| {
+            hit.score = sc * 100.0;
+            hit
+        })
+        .collect();
+    merged.sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap_or(std::cmp::Ordering::Equal));
+    merged.truncate(limit);
+    merged
 }
 
 #[cfg(test)]
@@ -556,5 +688,24 @@ mod tests {
         assert!(by_tag.snippet.contains(">>> "), "{}", by_tag.snippet);
         let by_title = &q.search("Guide", None, 5).unwrap()[0];
         assert!(by_title.snippet.contains(">>> "), "{}", by_title.snippet);
+    }
+
+    #[test]
+    fn embeddings_locaux_et_fusion_hybride_rrf() {
+        let q = Queue::open_in_memory().unwrap();
+        add(&q, "v", "01-Cours/crypto", "Cryptographie", &["secu"], "Chiffrement asymétrique RSA.", "fp1");
+        add(&q, "v", "01-Cours/cuisine", "Recette pâtes", &["perso"], "Eau bouillante et basilic.", "fp2");
+        q.upsert_embedding("v", "01-Cours/crypto", "nomic-embed-text", &[1.0, 0.0, 0.0], "fp1").unwrap();
+        q.upsert_embedding("v", "01-Cours/cuisine", "nomic-embed-text", &[0.0, 1.0, 0.0], "fp2").unwrap();
+        assert!(q.has_embedding("v", "01-Cours/crypto", "nomic-embed-text", "fp1").unwrap());
+        assert_eq!(q.embedding_count(Some("v"), "nomic-embed-text").unwrap(), 2);
+
+        let sem = q.semantic_search(&[0.95, 0.05, 0.0], "nomic-embed-text", Some("v"), 5).unwrap();
+        assert_eq!(sem.len(), 1);
+        assert_eq!(sem[0].path, "01-Cours/crypto");
+
+        let fts = q.search("RSA", Some("v"), 5).unwrap();
+        let fused = hybrid_fuse_rrf(fts, sem, 5);
+        assert_eq!(fused[0].path, "01-Cours/crypto");
     }
 }

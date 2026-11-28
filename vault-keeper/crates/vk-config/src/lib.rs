@@ -509,6 +509,15 @@ pub struct AppCfg {
     /// Raccourci global OS pour ouvrir le dépôt / la capture rapide (`None` par défaut).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub quick_capture_shortcut: Option<String>,
+    /// Chemin du modèle Whisper (`ggml-*.bin`) pour la transcription locale (repli sur `VK_WHISPER_MODEL`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub whisper_model: Option<String>,
+    /// Capture d'URL web distante (opt-in strict : `false` par défaut, zéro réseau).
+    #[serde(default)]
+    pub allow_url_fetch: bool,
+    /// Modèle d'embeddings local Ollama (opt-in : `None` par défaut, ex. `nomic-embed-text`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub embed_model: Option<String>,
 }
 
 fn d_lang() -> String {
@@ -526,6 +535,9 @@ impl Default for AppCfg {
             thermal_mode: Default::default(),
             global_pause_shortcut: None,
             quick_capture_shortcut: None,
+            whisper_model: None,
+            allow_url_fetch: false,
+            embed_model: None,
         }
     }
 }

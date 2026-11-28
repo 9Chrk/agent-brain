@@ -339,6 +339,23 @@ export function mockBackend(): Backend {
       const title = clean.split("/").pop() ?? clean;
       return `---\ntitle: "${title}"\ntype: note\ntags: [${vault}, apercu]\n---\n# ${title}\n\nNote de démonstration dans **${vault}** (\`${clean}.md\`).\n\n> [!info] Aperçu en lecture seule\n> Utilise le bouton **Ouvrir dans Obsidian** pour éditer directement dans ton coffre.\n`;
     },
+    clipUrl: async (url, vault) => ({
+      id: `clip-${Date.now()}`,
+      kind: "ingest",
+      state: "queued",
+      stage: "detect",
+      vault: vault ?? "perso",
+      pipeline: "default",
+      source: { name: `${url.replace(/^https?:\/\//, "").slice(0, 32)}.html`, sha256: "demo", path: null, origin: { kind: "drop" } },
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+      attempts: 0,
+      priority: 0,
+      est_tokens: 0,
+      acked_at: null,
+      last_error: null,
+    }),
+    backupVaults: async (vault) => [`${vault ?? "perso"} : instantané Git enregistré (démo)`],
     reindexNotes: async () => MOCK_NOTE_COUNT,
     questionnaire: async () => questions,
     finishOnboarding: async () => null,

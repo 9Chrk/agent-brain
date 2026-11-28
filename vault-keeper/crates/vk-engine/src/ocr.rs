@@ -106,7 +106,8 @@ impl Engine {
             .clone()
             .filter(|p| Path::new(p).is_file())
             .ok_or_else(|| VkError::Other(format!("outil {tool} : fichier source introuvable")))?;
-        match vk_agents::tools::run(tool, Path::new(&path), &lang, &cancel) {
+        let whisper_model = self.profile().app.whisper_model.clone();
+        match vk_agents::tools::run_with_model(tool, Path::new(&path), &lang, whisper_model.as_deref(), &cancel) {
             Ok(text) => Ok(Ok(Doc { title, text, meta: vec![("outil".into(), tool.into())] })),
             // Outil optionnel absent : job ignoré proprement (pas de réessai en boucle).
             Err(e) if vk_agents::which("whisper-cli").is_none() => Ok(Err(e.to_string())),

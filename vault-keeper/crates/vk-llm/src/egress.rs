@@ -269,6 +269,94 @@ impl GuardedHttp {
         }
         Ok(HttpResponse { status, body: text })
     }
+
+    /// Capture Web opt-in strictement auditée : HTTPS uniquement, aucun identifiant dans l'URL,
+    /// résolution DNS filtrée contre le SSRF / DNS-rebinding (refuse privé/loopback/link-local),
+    /// taille bornée à 2 Mio, aucune redirection. Journalisé dans l'audit sous `web-clipper`.
+    pub fn fetch_public_url(sink: Arc<dyn EgressSink>, url: &str) -> VkResult<String> {
+        let u = Url::parse(url.trim()).map_err(|e| VkError::Egress(format!("URL invalide : {e}")))?;
+        if u.scheme() != "https" {
+            return Err(VkError::Egress("capture web : HTTPS obligatoire".into()));
+        }
+        if !u.username().is_empty() || u.password().is_some() {
+            return Err(VkError::Egress("capture web : identifiants dans l'URL refusés".into()));
+        }
+        let host = u.host_str().filter(|h| !h.is_empty()).ok_or_else(|| VkError::Egress("hôte manquant".into()))?.to_string();
+        if is_loopback_host(&host) {
+            return Err(VkError::Egress("capture web : hôte local interdit".into()));
+        }
+        let port = u.port_or_known_default().unwrap_or(443);
+        let allowed_host =
+            AllowedHost { provider: "web-clipper".into(), scheme: "https".into(), host: host.clone(), port, loopback: false };
+        let sha = hex::encode(Sha256::digest(url.as_bytes()));
+        let guard = EgressGuard { allowed: vec![allowed_host.clone()] };
+        let http = GuardedHttp::new(guard, sink.clone());
+        let agent = http.agent(&allowed_host, Duration::from_secs(20));
+        let res = agent.get(u.as_str()).set("user-agent", "VaultKeeper/0.1 (local-note-clipper)").call();
+        let (status, body, reason) = match res {
+            Ok(r) => {
+                use std::io::Read;
+                let st = r.status();
+                let mut buf = Vec::new();
+                r.into_reader().take(2 * 1024 * 1024).read_to_end(&mut buf).map_err(|e| VkError::Other(format!("lecture web : {e}")))?;
+                (st, String::from_utf8_lossy(&buf).into_owned(), "ok".to_string())
+            }
+            Err(ureq::Error::Status(st, _)) => (st, String::new(), format!("HTTP {st}")),
+            Err(ureq::Error::Transport(t)) => {
+                let msg = format!("transport : {t}");
+                sink.record(EgressRecord {
+                    at: now_iso(),
+                    provider: "web-clipper".into(),
+                    host,
+                    bytes_out: 0,
+                    bytes_in: 0,
+                    tokens: 0,
+                    payload_sha256: sha,
+                    allowed: false,
+                    reason: msg.clone(),
+                });
+                return Err(VkError::Other(msg));
+            }
+        };
+        sink.record(EgressRecord {
+            at: now_iso(),
+            provider: "web-clipper".into(),
+            host,
+            bytes_out: 0,
+            bytes_in: body.len() as u64,
+            tokens: 0,
+            payload_sha256: sha,
+            allowed: (200..300).contains(&status),
+            reason: reason.clone(),
+        });
+        if !(200..300).contains(&status) {
+            return Err(VkError::Egress(format!("capture web refusée ({reason})")));
+        }
+        Ok(body)
+    }
+
+    /// Embeddings 100 % locaux via Ollama (`/api/embeddings`, boucle locale uniquement).
+    pub fn embed_local_ollama(&self, provider: &str, base_url: &str, model: &str, text: &str) -> VkResult<Vec<f32>> {
+        let u = Url::parse(base_url).map_err(|e| VkError::Config(format!("URL Ollama invalide : {e}")))?;
+        let host = u.host_str().unwrap_or("");
+        if !is_loopback_host(host) {
+            return Err(VkError::Egress("embeddings : boucle locale uniquement".into()));
+        }
+        let endpoint = format!("{}/api/embeddings", base_url.trim_end_matches('/'));
+        let prompt: String = text.chars().take(4_000).collect();
+        let body = serde_json::json!({ "model": model, "prompt": prompt });
+        let resp = self.post_json(provider, &endpoint, &[], &body, Duration::from_secs(20))?;
+        if resp.status != 200 {
+            return Err(VkError::Other(format!("Ollama embeddings HTTP {}", resp.status)));
+        }
+        let v: serde_json::Value = serde_json::from_str(&resp.body).map_err(|e| VkError::Other(format!("JSON embeddings : {e}")))?;
+        let arr = v.get("embedding").and_then(|x| x.as_array()).ok_or_else(|| VkError::Other("champ embedding manquant".into()))?;
+        let vec: Vec<f32> = arr.iter().filter_map(|x| x.as_f64().map(|f| f as f32)).collect();
+        if vec.is_empty() {
+            return Err(VkError::Other("vecteur d'embedding vide".into()));
+        }
+        Ok(vec)
+    }
 }
 
 #[cfg(test)]

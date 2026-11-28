@@ -10,23 +10,77 @@ use vk_types::provider::CancelToken;
 use vk_types::{VkError, VkResult};
 
 pub fn available() -> Vec<(&'static str, bool)> {
-    vec![("ocr (tesseract)", which("tesseract").is_some()), ("transcribe (whisper-cli)", which("whisper-cli").is_some())]
+    vec![
+        ("ocr (tesseract)", which("tesseract").is_some()),
+        ("transcribe (whisper-cli)", which("whisper-cli").is_some()),
+        ("audio/video (ffmpeg)", which("ffmpeg").is_some()),
+    ]
 }
 
 /// Exécute l'outil demandé par `vk-ingest` (`Converted::NeedsTool`).
 pub fn run(tool: &str, input: &Path, lang: &str, cancel: &CancelToken) -> VkResult<String> {
+    run_with_model(tool, input, lang, None, cancel)
+}
+
+/// Comme [`run`], avec un chemin de modèle Whisper explicite issu du profil (repli sur `VK_WHISPER_MODEL`).
+/// Si le fichier audio/vidéo n'est pas déjà un `.wav` et que `ffmpeg` est installé, il est transcodé
+/// automatiquement en WAV 16 kHz mono dans un dossier temporaire isolé avant l'appel à `whisper-cli`.
+pub fn run_with_model(tool: &str, input: &Path, lang: &str, whisper_model: Option<&str>, cancel: &CancelToken) -> VkResult<String> {
     match tool {
         "ocr" => {
-            // Jamais de PDF brut : tesseract ne lit que des images (les PDF sont rasterisés
-            // par `vk-ingest::pdf` puis OCRisés page par page via `ocr_image`).
             let bytes = std::fs::read(input).map_err(|e| VkError::Other(format!("lecture de l'image : {e}")))?;
             ocr_image(&bytes, lang, Duration::from_secs(300), cancel)
         }
         "transcribe" => {
             let bin = which("whisper-cli")
                 .ok_or_else(|| VkError::Other("transcription indisponible : installez whisper.cpp (optionnel)".into()))?;
-            let model = std::env::var("VK_WHISPER_MODEL")
-                .map_err(|_| VkError::Config("VK_WHISPER_MODEL (chemin du modèle ggml) non défini".into()))?;
+            let model = whisper_model
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(String::from)
+                .or_else(|| std::env::var("VK_WHISPER_MODEL").ok())
+                .ok_or_else(|| VkError::Config("modèle Whisper non défini (app.whisper_model ou VK_WHISPER_MODEL)".into()))?;
+
+            let ext = input.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+            let _tmp_dir;
+            let audio_path = if ext != "wav" {
+                if let Some(ffmpeg) = which("ffmpeg") {
+                    let dir = tempfile::tempdir().map_err(|e| VkError::Other(format!("dossier temporaire : {e}")))?;
+                    let wav = dir.path().join("audio.wav");
+                    let conv = run_sandboxed(
+                        RunSpec {
+                            program: &ffmpeg,
+                            args: vec![
+                                "-y".into(),
+                                "-i".into(),
+                                input.display().to_string(),
+                                "-ar".into(),
+                                "16000".into(),
+                                "-ac".into(),
+                                "1".into(),
+                                "-c:a".into(),
+                                "pcm_s16le".into(),
+                                wav.display().to_string(),
+                            ],
+                            stdin: None,
+                            extra_env: &[],
+                            timeout: Duration::from_secs(300),
+                            cwd: Some(dir.path()),
+                        },
+                        cancel,
+                    )?;
+                    if conv.status != Some(0) || !wav.is_file() {
+                        return Err(VkError::Other(format!("ffmpeg a échoué (code {:?})", conv.status)));
+                    }
+                    _tmp_dir = Some(dir);
+                    wav
+                } else {
+                    input.to_path_buf()
+                }
+            } else {
+                input.to_path_buf()
+            };
+
             let out = run_sandboxed(
                 RunSpec {
                     program: &bin,
@@ -34,7 +88,7 @@ pub fn run(tool: &str, input: &Path, lang: &str, cancel: &CancelToken) -> VkResu
                         "-m".into(),
                         model,
                         "-f".into(),
-                        input.display().to_string(),
+                        audio_path.display().to_string(),
                         "-nt".into(),
                         "-l".into(),
                         lang.chars().take(2).collect(),

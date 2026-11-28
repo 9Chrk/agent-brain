@@ -485,7 +485,7 @@ impl Engine {
                 let vault = self.open_vault(job.vault.as_deref().unwrap_or_default())?;
                 let action: ActionKind = self.queue.get_json(&id, "action")?.unwrap_or_default();
                 let action_out: Option<ActionOutput> = self.queue.get_json(&id, "action_output")?;
-                let plan = if let Some(out) = self.queue.get_json::<DistillOutput>(&id, "distill")? {
+                let mut plan = if let Some(out) = self.queue.get_json::<DistillOutput>(&id, "distill")? {
                     let usage: Vec<Usage> = self.queue.get_json(&id, "usage")?.unwrap_or_default();
                     vk_plan::from_distill(&id, &vault, &out, &archive, usage)?
                 } else if action != ActionKind::Create && (action_out.is_some() || action == ActionKind::Tasks) {
@@ -532,6 +532,22 @@ impl Engine {
                         usage: vec![],
                     })?
                 };
+                // Si la source est une image archivée, on l'intègre visuellement (`![[...]]`) dans la note créée.
+                let kind: Option<vk_ingest::FileKind> = self.queue.get_json(&id, "kind")?;
+                if kind == Some(vk_ingest::FileKind::Image) && !archive.trim().is_empty() {
+                    let embed = format!("![[{archive}]]");
+                    for op in &mut plan.ops {
+                        if let WriteOp::CreateNote { body, .. } = op {
+                            if !body.contains(&embed) {
+                                if let Some((h, rest)) = body.split_once("\n\n") {
+                                    *body = format!("{h}\n\n{embed}\n\n{rest}");
+                                } else {
+                                    *body = format!("{body}\n\n{embed}");
+                                }
+                            }
+                        }
+                    }
+                }
                 self.queue.put_json(&id, "plan", &plan)?;
                 Ok(Flow::Next)
             }
@@ -588,11 +604,13 @@ impl Engine {
             Stage::Garden => {
                 let _gate = self.write_gate(&id)?;
                 let written: Vec<String> = self.queue.get_json(&id, "applied")?.unwrap_or_default();
-                let gardened = job.vault.as_deref().and_then(|v| self.profile().vault(v).map(|c| c.gardened)).unwrap_or(true);
+                let profile = self.profile();
+                let vcfg = job.vault.as_deref().and_then(|v| profile.vault(v)).cloned();
+                let gardened = vcfg.as_ref().map(|c| c.gardened).unwrap_or(true);
                 if let (Some(v), false, true) = (job.vault.as_deref(), written.is_empty(), gardened) {
                     let only: Vec<String> = written.iter().map(|w| w.trim_end_matches(".md").to_string()).collect();
                     let r = self.open_vault(v).and_then(|vault| {
-                        if let Some(plan) = vk_garden::autolink_plan(&vault, Some(&only), 5)? {
+                        if let Some(plan) = vk_garden::autolink_plan_with(&vault, vcfg.as_ref(), Some(&only), 5, true)? {
                             let rep = vault.apply(&plan, &today())?;
                             self.queue.record_undo(&id, v, &rep.undo)?;
                         }

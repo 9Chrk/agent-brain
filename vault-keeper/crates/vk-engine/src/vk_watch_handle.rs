@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use vk_types::{SourceKind, VkError, VkResult};
 
 enum QueuedWatch {
@@ -162,6 +162,8 @@ fn spawn_with_known(engine: Arc<Engine>, known: Option<&BTreeSet<(String, PathBu
     });
     let (e2, s2) = (engine.clone(), stop.clone());
     let w_run = std::thread::spawn(move || {
+        let mut last_maint = Instant::now();
+        let maint_every = Duration::from_secs(600);
         while !s2.load(Ordering::SeqCst) {
             // Bridage thermique (Lot E1) : 0 = aucun job ; sinon pause entre deux jobs.
             let t = e2.thermal_throttle();
@@ -171,7 +173,18 @@ fn spawn_with_known(engine: Arc<Engine>, known: Option<&BTreeSet<(String, PathBu
             }
             let batch = if t.cooldown_ms > 0 { 1 } else { 50 };
             match e2.run_until_idle_unless(batch, &s2) {
-                Ok(0) | Err(_) => sleep_unless_stopped(Duration::from_millis(500), &s2),
+                Ok(0) | Err(_) => {
+                    // Maintenance de fond à froid (toutes les 10 min) : réindexation incrémentale
+                    // et sauvegarde Git locale pour les coffres ayant `git_snapshot = true`.
+                    if last_maint.elapsed() >= maint_every {
+                        last_maint = Instant::now();
+                        let _ = e2.reindex(None);
+                        if e2.profile().vaults.iter().any(|v| v.git_snapshot) {
+                            let _ = e2.backup(None, false);
+                        }
+                    }
+                    sleep_unless_stopped(Duration::from_millis(500), &s2);
+                }
                 Ok(_) if t.cooldown_ms > 0 => sleep_unless_stopped(Duration::from_millis(t.cooldown_ms), &s2),
                 Ok(_) => {}
             }
