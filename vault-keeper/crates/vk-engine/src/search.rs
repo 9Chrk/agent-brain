@@ -125,6 +125,8 @@ impl Engine {
                     let (title, tags, body) = extract(rel, &text);
                     let fp = sha256_hex(text.as_bytes());
                     self.queue.index_note(&NoteDoc { vault, path: rel, title: &title, tags: &tags, body: &body, fingerprint: &fp })?;
+                } else {
+                    self.queue.remove_note(vault, rel)?;
                 }
             }
             Ok(())
@@ -132,6 +134,17 @@ impl Engine {
         if let Err(er) = r {
             self.hub.log("warn", format!("indexation de recherche impossible : {er}"));
         }
+    }
+
+    /// Synchronise l'index FTS5 après annulation / purge d'une opération d'écriture.
+    pub(crate) fn sync_reverted_note(&self, vault: &str, u: &vk_vault::UndoEntry) {
+        let mut touched = vec![u.path.clone()];
+        if let Some(src) = &u.moved_from {
+            touched.push(src.clone());
+        }
+        // Si la note n'existe plus sur disque (création annulée / purgée), `index_written`
+        // appelle désormais `remove_note` ; si elle a été restaurée, elle est réindexée.
+        self.index_written(vault, &touched);
     }
 }
 

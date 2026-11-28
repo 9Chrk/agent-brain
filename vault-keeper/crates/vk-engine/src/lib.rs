@@ -521,6 +521,13 @@ impl Engine {
         let profile = self.profile();
         let cfg = profile.provider(id).ok_or_else(|| VkError::Config(format!("fournisseur inconnu : {id}")))?;
         if cfg.kind == ProviderKind::Agent {
+            let mut denied_paths: Vec<PathBuf> = profile.vaults.iter().map(|v| v.root()).collect();
+            for s in ["~/.ssh", "~/.gnupg", "~/.aws"] {
+                let p = vk_config::expand_home(s);
+                if p.exists() {
+                    denied_paths.push(p);
+                }
+            }
             let a = vk_agents::AgentProvider::from_cfg(&vk_agents::vk_config_shim::ProviderLike {
                 id: cfg.id.clone(),
                 command: cfg.command.clone().unwrap_or_default(),
@@ -528,6 +535,7 @@ impl Engine {
                 model_fast: cfg.model_fast.clone(),
                 model_smart: cfg.model_smart.clone(),
                 timeout_s: cfg.timeout_s,
+                denied_paths,
             })?;
             return Ok(Arc::new(a));
         }
@@ -689,12 +697,12 @@ impl Engine {
             return Err(VkError::Other(format!("job {job} n'est pas en revue ({})", j.state.as_str())));
         }
         if let Some(mut p) = edited {
-            // Un plan édité garde le job et le coffre d'origine ; sa base est recalculée.
+            // Un plan édité garde le job, le coffre et les empreintes `base` des notes déjà visées.
             let orig = self.plan_of(job)?.ok_or_else(|| VkError::Other("plan manquant".into()))?;
             p.job_id = orig.job_id;
             p.vault = orig.vault;
             let v = self.open_vault(&p.vault)?;
-            vk_plan::rebase(&mut p, &v)?;
+            vk_plan::rebase_preserving(&mut p, &orig.base, &v)?;
             self.queue.put_json(job, "plan", &p)?;
         }
         self.queue.put_json(job, "approved", &true)?;
@@ -802,11 +810,12 @@ impl Engine {
         report.reverted = ok as u32;
         report.kept = conflicts;
         if let Some(rel) = self.queue.get_json::<String>(job, "archive")? {
+            let archive_vault = self.queue.get_json::<String>(job, "archive_vault")?.or_else(|| j.vault.clone());
             let sha = &j.source.sha256;
-            if self.queue.other_live_job_with_sha(sha, j.vault.as_deref(), job)? {
+            if self.queue.other_live_job_with_sha(sha, archive_vault.as_deref(), job)? {
                 report.archive_note = Some("archive partagée avec un autre job : conservée".into());
             } else {
-                match j.vault.as_deref().map(|v| self.open_vault(v)).transpose()?.map(|v| v.purge_raw_archive(&rel, sha)) {
+                match archive_vault.as_deref().map(|v| self.open_vault(v)).transpose()?.map(|v| v.purge_raw_archive(&rel, sha)) {
                     Some(Ok(removed)) => report.archive_removed = removed,
                     Some(Err(e)) => report.archive_note = Some(e.to_string()),
                     None => {}
@@ -835,6 +844,7 @@ impl Engine {
             match self.open_vault(&vault).and_then(|v| v.revert(&u)) {
                 Ok(()) => {
                     self.queue.mark_reverted(id)?;
+                    self.sync_reverted_note(&vault, &u);
                     ok += 1;
                 }
                 Err(VkError::Conflict(p)) => conflicts.push(p),
@@ -847,8 +857,10 @@ impl Engine {
     /// « Annuler ce job » : restaure l'état d'avant chaque écriture (sauf fichiers modifiés depuis).
     pub fn undo_job(&self, job: &str) -> VkResult<(usize, Vec<String>)> {
         let r = self.revert_entries(self.queue.undo_for_job(job)?)?;
-        if let Some(j) = self.queue.set_state(job, JobState::Cancelled, Some("annulé (undo)"))? {
-            self.emit_job(&j);
+        if r.0 > 0 || r.1.is_empty() {
+            if let Some(j) = self.queue.set_state(job, JobState::Cancelled, Some("annulé (undo)"))? {
+                self.emit_job(&j);
+            }
         }
         Ok(r)
     }

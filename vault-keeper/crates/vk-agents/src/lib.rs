@@ -66,13 +66,6 @@ pub struct RunSpec<'a> {
     pub cwd: Option<&'a Path>,
 }
 
-fn temp_dir() -> VkResult<PathBuf> {
-    let n = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
-    let d = std::env::temp_dir().join(format!("vk-agent-{}-{n}", std::process::id()));
-    std::fs::create_dir_all(&d).map_err(|e| VkError::Other(e.to_string()))?;
-    Ok(d)
-}
-
 fn kill_tree(child: &mut std::process::Child) {
     #[cfg(unix)]
     {
@@ -96,8 +89,13 @@ pub fn run_sandboxed(spec: RunSpec<'_>, cancel: &CancelToken) -> VkResult<RunOut
 /// Comme [`run_sandboxed`], avec des variables d'environnement à valeur **fixe** en plus
 /// de la liste blanche (ex. `GIT_TERMINAL_PROMPT=0`).
 pub fn run_sandboxed_with(spec: RunSpec<'_>, fixed_env: &[(&str, &str)], cancel: &CancelToken) -> VkResult<RunOutput> {
-    let owned_tmp = if spec.cwd.is_none() { Some(temp_dir()?) } else { None };
-    let cwd = spec.cwd.map(Path::to_path_buf).or_else(|| owned_tmp.clone()).unwrap_or_else(std::env::temp_dir);
+    let owned_tmp = if spec.cwd.is_none() {
+        Some(tempfile::Builder::new().prefix("vk-agent-").tempdir().map_err(|e| VkError::Other(e.to_string()))?)
+    } else {
+        None
+    };
+    let cwd =
+        spec.cwd.map(Path::to_path_buf).or_else(|| owned_tmp.as_ref().map(|d| d.path().to_path_buf())).unwrap_or_else(std::env::temp_dir);
     let mut cmd = Command::new(spec.program);
     cmd.args(&spec.args).current_dir(&cwd).env_clear().stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     for k in BASE_ENV.iter().chain(spec.extra_env.iter()) {
@@ -108,8 +106,9 @@ pub fn run_sandboxed_with(spec: RunSpec<'_>, fixed_env: &[(&str, &str)], cancel:
     for (k, v) in fixed_env {
         cmd.env(k, v);
     }
-    // Empêche les hooks d'un agent de ré-entrer dans Vault Keeper (boucle).
+    // Empêche les hooks d'un agent (vk ou legacy kb) de ré-entrer dans Vault Keeper (boucle).
     cmd.env("VK_CHILD", "1");
+    cmd.env("KB_CAPTURE_CHILD", "1");
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
@@ -155,25 +154,19 @@ pub fn run_sandboxed_with(spec: RunSpec<'_>, fixed_env: &[(&str, &str)], cancel:
         }
         if cancel.is_cancelled() {
             kill_tree(&mut child);
-            if let Some(d) = &owned_tmp {
-                let _ = std::fs::remove_dir_all(d);
-            }
+            drop(owned_tmp);
             return Err(VkError::Cancelled);
         }
         if started.elapsed() > spec.timeout {
             kill_tree(&mut child);
-            if let Some(d) = &owned_tmp {
-                let _ = std::fs::remove_dir_all(d);
-            }
+            drop(owned_tmp);
             return Err(VkError::Other(format!("{} : timeout ({} s)", spec.program.display(), spec.timeout.as_secs())));
         }
         std::thread::sleep(Duration::from_millis(30));
     };
     let stdout = String::from_utf8_lossy(&t_out.join().unwrap_or_default()).into_owned();
     let stderr = String::from_utf8_lossy(&t_err.join().unwrap_or_default()).into_owned();
-    if let Some(d) = &owned_tmp {
-        let _ = std::fs::remove_dir_all(d);
-    }
+    drop(owned_tmp);
     Ok(RunOutput { status, stdout, stderr, elapsed: started.elapsed() })
 }
 
@@ -214,6 +207,70 @@ pub fn detect_agents() -> Vec<(String, PathBuf)> {
     ["claude", "codex", "gemini", "qwen"].iter().filter_map(|n| which(n).map(|p| (n.to_string(), p))).collect()
 }
 
+/// Enveloppe OS optionnelle masquant les dossiers sensibles (`denied_paths`, ex. coffres Obsidian)
+/// lorsque `sandbox-exec` (macOS) ou `bwrap` (Linux avec namespaces actifs) est disponible.
+fn wrap_os_sandbox(program: &Path, args: Vec<String>, denied_paths: &[PathBuf]) -> (PathBuf, Vec<String>) {
+    let existing: Vec<PathBuf> = denied_paths
+        .iter()
+        .filter_map(|p| p.canonicalize().ok().or_else(|| p.exists().then(|| p.clone())))
+        .filter(|p| p.is_dir())
+        .collect();
+    if existing.is_empty() {
+        return (program.to_path_buf(), args);
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let sb = PathBuf::from("/usr/bin/sandbox-exec");
+        if sb.is_file() {
+            let mut prof = String::from("(version 1)(allow default)");
+            for p in &existing {
+                let escaped = p.display().to_string().replace('\\', "\\\\").replace('"', "\\\"");
+                prof.push_str(&format!("(deny file-read* file-write* (subpath \"{escaped}\"))"));
+            }
+            let mut wrapped = vec!["-p".to_string(), prof, program.display().to_string()];
+            wrapped.extend(args);
+            return (sb, wrapped);
+        }
+    }
+    #[cfg(target_os = "linux")]
+    {
+        use std::sync::OnceLock;
+        static BWRAP: OnceLock<Option<PathBuf>> = OnceLock::new();
+        let bw = BWRAP.get_or_init(|| {
+            let bin = which("bwrap")?;
+            let ok = Command::new(&bin)
+                .args(["--bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--", "true"])
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+                .map(|s| s.success())
+                .unwrap_or(false);
+            ok.then_some(bin)
+        });
+        if let Some(bin) = bw {
+            let mut wrapped = vec![
+                "--bind".into(),
+                "/".into(),
+                "/".into(),
+                "--dev".into(),
+                "/dev".into(),
+                "--proc".into(),
+                "/proc".into(),
+                "--die-with-parent".into(),
+            ];
+            for p in &existing {
+                wrapped.push("--tmpfs".into());
+                wrapped.push(p.display().to_string());
+            }
+            wrapped.push("--".into());
+            wrapped.push(program.display().to_string());
+            wrapped.extend(args);
+            return (bin.clone(), wrapped);
+        }
+    }
+    (program.to_path_buf(), args)
+}
+
 /// Agent CLI comme fournisseur LLM.
 pub struct AgentProvider {
     pub id: String,
@@ -222,6 +279,8 @@ pub struct AgentProvider {
     pub model_fast: Option<String>,
     pub model_smart: Option<String>,
     pub timeout: Duration,
+    /// Dossiers rendus illisibles au sous-process (coffres Obsidian, clés SSH/GPG/AWS).
+    pub denied_paths: Vec<PathBuf>,
 }
 
 impl AgentProvider {
@@ -235,12 +294,15 @@ impl AgentProvider {
             model_fast: cfg.model_fast.clone(),
             model_smart: cfg.model_smart.clone(),
             timeout: Duration::from_secs(cfg.timeout_s.clamp(5, 1800)),
+            denied_paths: cfg.denied_paths.clone(),
         })
     }
 }
 
 /// Vue minimale d'une config de fournisseur (évite une dépendance à `vk-config`).
 pub mod vk_config_shim {
+    use std::path::PathBuf;
+
     #[derive(Debug, Clone)]
     pub struct ProviderLike {
         pub id: String,
@@ -249,6 +311,7 @@ pub mod vk_config_shim {
         pub model_fast: Option<String>,
         pub model_smart: Option<String>,
         pub timeout_s: u64,
+        pub denied_paths: Vec<PathBuf>,
     }
 }
 
@@ -287,10 +350,11 @@ impl Provider for AgentProvider {
             _ => self.model_smart.as_ref().or(self.model_fast.as_ref()),
         });
         let inv = self.adapter.invocation(req, schema, explicit_model.map(String::as_str));
+        let (prog, args) = wrap_os_sandbox(&self.program, inv.args, &self.denied_paths);
         let out = run_sandboxed(
             RunSpec {
-                program: &self.program,
-                args: inv.args,
+                program: &prog,
+                args,
                 stdin: Some(inv.stdin),
                 extra_env: self.adapter.env_passthrough(),
                 timeout: self.timeout,

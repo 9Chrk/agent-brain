@@ -222,7 +222,7 @@ impl Engine {
         self.queue.get_json(&job.id, "doc")?.ok_or_else(|| VkError::Other("document converti manquant".into()))
     }
 
-    fn effective_policy(&self, job: &Job) -> (ReviewPolicy, f32) {
+    pub(crate) fn effective_policy(&self, job: &Job) -> (ReviewPolicy, f32) {
         let p = self.profile();
         let v = job.vault.as_deref().and_then(|v| p.vault(v));
         let w = match &job.source.origin {
@@ -320,13 +320,15 @@ impl Engine {
                 Ok(Flow::Next)
             }
             Stage::Archive => {
-                let vault = self.open_vault(job.vault.as_deref().unwrap_or_default())?;
+                let vault_id = job.vault.as_deref().unwrap_or_default().to_string();
+                let vault = self.open_vault(&vault_id)?;
                 let raw = self.queue.get_artifact(&id, "raw")?.unwrap_or_default();
                 let (y, m) = year_month();
                 // Pas d'écriture si le job est annulé / purgé (verrou partagé avec `purge`).
                 let _gate = self.write_gate(&id)?;
                 let rel = vault.archive_raw(&raw, &job.source.name, (&y, &m))?;
                 self.queue.put_json(&id, "archive", &rel)?;
+                self.queue.put_json(&id, "archive_vault", &vault_id)?;
                 Ok(Flow::Next)
             }
             Stage::Redact => {
@@ -355,9 +357,6 @@ impl Engine {
                 if self.queue.is_paused(&PauseScope::Global)? {
                     return Err(VkError::Paused("pause globale".into()));
                 }
-                // Pause thermique : on n'atteint pas la sélection, sinon `LocalFirst` pourrait
-                // passer au cloud pendant que le LLM local est bridé (jamais de bascule silencieuse).
-                self.thermal_gate()?;
                 if self.source_paused(job)? {
                     return Err(VkError::Paused("source en pause".into()));
                 }
@@ -370,6 +369,11 @@ impl Engine {
                 };
                 let (pol, _) = self.effective_policy(job);
                 let has_distill = pipe.stages.contains(&Stage::Distill);
+                // Pause thermique uniquement si ce job est susceptible d'appeler un LLM :
+                // les pipelines déterministes (`cours-sync`, `archive-only`, `NeverLlm`) passent.
+                if has_distill && pol != ReviewPolicy::NeverLlm && profile.llm.policy != vk_config::LlmPolicy::Off {
+                    self.thermal_gate()?;
+                }
                 let sens = self.sensitivity(job, forced.as_deref());
                 // Routage par contenu (D2) : seulement si une classification existe.
                 let class: Option<vk_types::classify::Classification> = self.queue.get_json(&id, "classification")?;
@@ -395,20 +399,61 @@ impl Engine {
                         &RouteInput { file_name: &name, text_head: &text, vault: &vault, forced_folder: forced.as_deref(), llm_allowed },
                     )
                 });
-                // Une règle peut envoyer vers un autre coffre.
+                // Une règle peut envoyer vers un autre coffre : on déplace aussi l'archive brute
+                // pour ne rien laisser dans le coffre initial et garder un wikilink valide.
                 if let RouteDecision::Route { vault: v, .. }
                 | RouteDecision::Inbox { vault: v, .. }
                 | RouteDecision::ArchiveOnly { vault: v } = &d
                 {
                     if Some(v) != job.vault.as_ref() {
+                        let old_vault = job.vault.clone();
                         job.vault = Some(v.clone());
+                        if let Some(old_rel) = self.queue.get_json::<String>(&id, "archive")? {
+                            let raw = self.queue.get_artifact(&id, "raw")?.unwrap_or_default();
+                            let (y, m) = year_month();
+                            let _gate = self.write_gate(&id)?;
+                            let dst = self.open_vault(v)?;
+                            let new_rel = dst.archive_raw(&raw, &job.source.name, (&y, &m))?;
+                            self.queue.put_json(&id, "archive", &new_rel)?;
+                            self.queue.put_json(&id, "archive_vault", v)?;
+                            if let Some(ov) = old_vault.as_deref() {
+                                if !self.queue.other_live_job_with_sha(&job.source.sha256, Some(ov), &id)? {
+                                    if let Ok(src) = self.open_vault(ov) {
+                                        let _ = src.purge_raw_archive(&old_rel, &job.source.sha256);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else if matches!(d, RouteDecision::Skip { .. }) {
+                    if let Some(old_rel) = self.queue.get_json::<String>(&id, "archive")? {
+                        let av = self.queue.get_json::<String>(&id, "archive_vault")?.or_else(|| job.vault.clone());
+                        let _gate = self.write_gate(&id)?;
+                        if let Some(ov) = av.as_deref() {
+                            if !self.queue.other_live_job_with_sha(&job.source.sha256, Some(ov), &id)? {
+                                if let Ok(src) = self.open_vault(ov) {
+                                    let _ = src.purge_raw_archive(&old_rel, &job.source.sha256);
+                                }
+                            }
+                        }
                     }
                 }
                 self.queue.put_json(&id, "route", &d)?;
                 self.queue.put_json(&id, "llm_allowed", &llm_allowed)?;
                 // Dossier choisi par une règle : sa sensibilité peut relever celle du document.
+                let eff_profile = self.profile_for(job);
                 let route_plan = match (&class, &d) {
-                    (Some(c), RouteDecision::Route { folder, .. }) => resolve(c, self.sensitivity(job, Some(folder))),
+                    (Some(c), RouteDecision::Route { folder, .. }) => {
+                        if eff_profile.llm.policy == vk_config::LlmPolicy::Off {
+                            None
+                        } else {
+                            let c = vk_types::classify::Classification {
+                                sensitivity: c.sensitivity.max(self.sensitivity(job, Some(folder))),
+                                ..c.clone()
+                            };
+                            vk_llm::route::resolve(&eff_profile, &c, &paused).ok()
+                        }
+                    }
                     _ => route_plan,
                 };
                 if let Some(rp) = &route_plan {

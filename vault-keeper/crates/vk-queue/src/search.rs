@@ -133,6 +133,16 @@ impl Queue {
         Ok(n)
     }
 
+    /// Retire une note précise de l'index plein texte (purge / annulation d'une création).
+    pub fn remove_note(&self, vault: &str, path: &str) -> VkResult<bool> {
+        let rel = path.trim_end_matches(".md");
+        let mut c = self.c();
+        let tx = c.transaction().map_err(e)?;
+        let removed = remove_row(&tx, vault, rel)?;
+        tx.commit().map_err(e)?;
+        Ok(removed)
+    }
+
     /// Retire de l'index les notes du coffre absentes de `keep` (supprimées
     /// sur disque). Renvoie le nombre de notes retirées.
     pub fn remove_missing(&self, vault: &str, keep: &[String]) -> VkResult<usize> {
