@@ -170,28 +170,249 @@ impl Queue {
             .map_err(e)?;
         Ok(n as usize)
     }
+}
 
-    /// Recherche plein texte (BM25, titre pondéré, extraits en contexte).
-    /// Une saisie vide ou sans terme exploitable renvoie une liste vide.
+fn clean_token(w: &str) -> String {
+    let cleaned: String =
+        w.chars().filter(|&c| c.is_alphanumeric() || c == '_' || c == '-' || ('\u{C0}'..='\u{FF}').contains(&c)).collect();
+    cleaned.trim_matches('-').to_string()
+}
+
+fn expand_french_term(cleaned: &str) -> String {
+    let lower = cleaned.to_lowercase();
+    let chars: Vec<char> = lower.chars().collect();
+    if chars.len() >= 5 && lower.ends_with("eaux") {
+        let singular = &cleaned[..cleaned.len() - 1];
+        return format!("(\"{cleaned}\"* OR \"{singular}\"*)");
+    }
+    if chars.len() >= 5 && lower.ends_with("aux") {
+        let stem = &cleaned[..cleaned.len() - 3];
+        return format!("(\"{cleaned}\"* OR \"{stem}al\"*)");
+    }
+    if chars.len() >= 4 && lower.ends_with('x') {
+        let singular = &cleaned[..cleaned.len() - 1];
+        return format!("(\"{cleaned}\"* OR \"{singular}\"*)");
+    }
+    format!("\"{cleaned}\"*")
+}
+
+#[derive(Debug, Default)]
+struct ParsedQuery {
+    fts_expr: Option<String>,
+    folders: Vec<String>,
+}
+
+fn tokenize_query(query: &str) -> Vec<(bool, String)> {
+    let mut out = vec![];
+    let mut chars = query.chars().peekable();
+    while let Some(&ch) = chars.peek() {
+        if ch.is_whitespace() {
+            chars.next();
+            continue;
+        }
+        if ch == '"' {
+            chars.next();
+            let mut phrase = String::new();
+            let mut closed = false;
+            for c in chars.by_ref() {
+                if c == '"' {
+                    closed = true;
+                    break;
+                }
+                phrase.push(c);
+            }
+            if closed && phrase.trim().contains(' ') {
+                out.push((true, phrase));
+            } else {
+                for w in phrase.split_whitespace() {
+                    out.push((false, w.to_string()));
+                }
+            }
+            continue;
+        }
+        let mut word = String::new();
+        while let Some(&c) = chars.peek() {
+            if c.is_whitespace() {
+                break;
+            }
+            word.push(c);
+            chars.next();
+        }
+        if !word.is_empty() {
+            out.push((false, word));
+        }
+    }
+    out
+}
+
+fn parse_search_query(query: &str) -> ParsedQuery {
+    let tokens = tokenize_query(query);
+    let mut positive: Vec<String> = vec![];
+    let mut excludes: Vec<String> = vec![];
+    let mut folders: Vec<String> = vec![];
+    let mut pending_or = false;
+
+    for (is_phrase, raw) in tokens {
+        if is_phrase {
+            let words: Vec<String> = raw.split_whitespace().map(clean_token).filter(|w| w.chars().count() >= 2).collect();
+            if !words.is_empty() {
+                let expr = format!("\"{}\"", words.join(" "));
+                if pending_or && !positive.is_empty() {
+                    let prev = positive.pop().expect("non-empty");
+                    positive.push(format!("({prev} OR {expr})"));
+                } else {
+                    positive.push(expr);
+                }
+                pending_or = false;
+            }
+            continue;
+        }
+        if raw == "OR" && !positive.is_empty() {
+            pending_or = true;
+            continue;
+        }
+        if let Some(tag_raw) = raw.strip_prefix("tag:").or_else(|| raw.strip_prefix("TAG:")).or_else(|| raw.strip_prefix('#')) {
+            let cleaned = clean_token(tag_raw);
+            if cleaned.chars().count() >= 2 {
+                positive.push(format!("tags:\"{cleaned}\"*"));
+                pending_or = false;
+            }
+            continue;
+        }
+        if let Some(folder_raw) = raw.strip_prefix("folder:").or_else(|| raw.strip_prefix("dossier:")) {
+            let folder: String = folder_raw
+                .chars()
+                .filter(|&c| c.is_alphanumeric() || matches!(c, '_' | '-' | '/' | ' ') || ('\u{C0}'..='\u{FF}').contains(&c))
+                .collect();
+            let folder = folder.trim_matches('/').to_string();
+            if folder.chars().count() >= 2 {
+                folders.push(folder);
+            }
+            pending_or = false;
+            continue;
+        }
+        // Exclusion explicite `-mot` (jamais `-mot-` ni `--x`).
+        if let Some(excl_raw) = raw.strip_prefix('-') {
+            if !excl_raw.starts_with('-') && !excl_raw.ends_with('-') {
+                let cleaned = clean_token(excl_raw);
+                if cleaned.chars().count() >= 2 {
+                    excludes.push(format!("\"{cleaned}\"*"));
+                    pending_or = false;
+                    continue;
+                }
+            }
+        }
+        let cleaned = clean_token(&raw);
+        if cleaned.chars().count() >= 2 {
+            let expr = expand_french_term(&cleaned);
+            if pending_or && !positive.is_empty() {
+                let prev = positive.pop().expect("non-empty");
+                positive.push(format!("({prev} OR {expr})"));
+            } else {
+                positive.push(expr);
+            }
+            pending_or = false;
+        }
+    }
+
+    let fts_expr = if positive.is_empty() {
+        None
+    } else {
+        let mut expr = positive.join(" AND ");
+        for ex in excludes {
+            expr.push_str(&format!(" NOT {ex}"));
+        }
+        Some(expr)
+    };
+    ParsedQuery { fts_expr, folders }
+}
+
+fn pick_snippet(body: String, title: String, tags: String) -> String {
+    if body.contains(">>> ") {
+        body
+    } else if title.contains(">>> ") {
+        title
+    } else if tags.contains(">>> ") {
+        format!("Tags : {tags}")
+    } else {
+        body
+    }
+}
+
+impl Queue {
+    /// Recherche plein texte (BM25, titre pondéré, extraits en contexte, facettes `tag:`/`#tag`/`folder:`,
+    /// phrases `"..."`, `OR`, `-exclusion`). Une saisie vide ou sans terme exploitable renvoie une liste vide.
     pub fn search(&self, query: &str, vault: Option<&str>, limit: usize) -> VkResult<Vec<SearchHit>> {
-        let fts = sanitize_fts_query(query);
-        if fts == "\"\"" {
+        let parsed = parse_search_query(query);
+        if parsed.fts_expr.is_none() && parsed.folders.is_empty() {
             return Ok(vec![]);
         }
-        let sql = format!(
-            "SELECT vault, path, title, snippet(notes_fts, 4, '>>> ', ' <<<', '...', 25), bm25(notes_fts, {BM25_WEIGHTS}) AS rank
-             FROM notes_fts
-             WHERE notes_fts MATCH ?1 AND (?2 IS NULL OR vault = ?2)
-             ORDER BY rank LIMIT ?3"
-        );
         let c = self.c();
-        let mut st = c.prepare(&sql).map_err(e)?;
+        if let Some(fts) = parsed.fts_expr {
+            let sql = format!(
+                "SELECT vault, path, title,
+                        snippet(notes_fts, 4, '>>> ', ' <<<', '...', 25),
+                        snippet(notes_fts, 2, '>>> ', ' <<<', '...', 16),
+                        snippet(notes_fts, 3, '>>> ', ' <<<', '...', 16),
+                        bm25(notes_fts, {BM25_WEIGHTS}) AS rank
+                 FROM notes_fts
+                 WHERE notes_fts MATCH ?1 AND (?2 IS NULL OR vault = ?2)
+                 ORDER BY rank LIMIT ?3"
+            );
+            let fetch_limit = if parsed.folders.is_empty() { limit } else { limit.saturating_mul(6).max(60) };
+            let mut st = c.prepare(&sql).map_err(e)?;
+            let rows = st
+                .query_map(params![fts, vault, fetch_limit as i64], |r| {
+                    let body_snip: String = r.get(3)?;
+                    let title_snip: String = r.get(4)?;
+                    let tags_snip: String = r.get(5)?;
+                    Ok(SearchHit {
+                        vault: r.get(0)?,
+                        path: r.get(1)?,
+                        title: r.get(2)?,
+                        snippet: pick_snippet(body_snip, title_snip, tags_snip),
+                        score: -r.get::<_, f64>(6)?,
+                    })
+                })
+                .map_err(e)?;
+            let mut hits: Vec<SearchHit> = rows.collect::<Result<_, _>>().map_err(e)?;
+            if !parsed.folders.is_empty() {
+                hits.retain(|h| {
+                    let lp = h.path.to_lowercase();
+                    parsed.folders.iter().all(|f| {
+                        let lf = f.to_lowercase();
+                        lp.starts_with(&lf) || lp.contains(&format!("/{lf}"))
+                    })
+                });
+                hits.truncate(limit);
+            }
+            return Ok(hits);
+        }
+
+        // Requête purement par dossier (`folder:01-Cours`).
+        let mut st = c
+            .prepare("SELECT vault, path, title, substr(body, 1, 180) FROM notes_fts WHERE (?1 IS NULL OR vault = ?1) ORDER BY path ASC")
+            .map_err(e)?;
         let rows = st
-            .query_map(params![fts, vault, limit as i64], |r| {
-                Ok(SearchHit { vault: r.get(0)?, path: r.get(1)?, title: r.get(2)?, snippet: r.get(3)?, score: -r.get::<_, f64>(4)? })
+            .query_map(params![vault], |r| {
+                Ok(SearchHit { vault: r.get(0)?, path: r.get(1)?, title: r.get(2)?, snippet: r.get(3)?, score: 1.0 })
             })
             .map_err(e)?;
-        rows.collect::<Result<_, _>>().map_err(e)
+        let mut hits = vec![];
+        for hit in rows {
+            let h = hit.map_err(e)?;
+            let lp = h.path.to_lowercase();
+            if parsed.folders.iter().all(|f| {
+                let lf = f.to_lowercase();
+                lp.starts_with(&lf) || lp.contains(&format!("/{lf}"))
+            }) {
+                hits.push(h);
+                if hits.len() >= limit {
+                    break;
+                }
+            }
+        }
+        Ok(hits)
     }
 }
 
@@ -305,5 +526,35 @@ mod tests {
         assert_eq!(q.indexed_count(Some("v")).unwrap(), 1);
         assert_eq!(q.indexed_count(Some("w")).unwrap(), 1, "l'autre coffre n'est pas touché");
         assert_eq!(q.remove_missing("v", &["m".to_string()]).unwrap(), 0);
+    }
+
+    #[test]
+    fn facettes_francais_et_extraits_titre_tags() {
+        let q = Queue::open_in_memory().unwrap();
+        add(&q, "v", "01-Cours/reseaux", "Réseaux informatiques", &["info", "tcp"], "Architecture du réseau local.", "f1");
+        add(&q, "v", "02-Projets/rust", "Guide Rust", &["code", "rust"], "Mémoire sans ramasse-miettes.", "f2");
+        add(&q, "v", "01-Cours/journal", "Journal de bord", &["perso"], "Notes quotidiennes.", "f3");
+
+        // Pluriel français -eaux -> -eau et -aux -> -al
+        assert_eq!(q.search("réseaux", None, 5).unwrap().len(), 1);
+        assert_eq!(q.search("journaux", None, 5).unwrap().len(), 1);
+
+        // Facettes tag:, #tag et folder:
+        assert_eq!(q.search("tag:tcp", None, 5).unwrap().len(), 1);
+        assert_eq!(q.search("#rust", None, 5).unwrap().len(), 1);
+        assert_eq!(q.search("folder:01-Cours", None, 10).unwrap().len(), 2);
+        assert_eq!(q.search("folder:01-Cours réseau", None, 5).unwrap().len(), 1);
+
+        // Phrase exacte, OR et exclusion
+        assert_eq!(q.search("\"réseau local\"", None, 5).unwrap().len(), 1);
+        assert_eq!(q.search("tcp OR rust", None, 5).unwrap().len(), 2);
+        assert_eq!(q.search("tag:info -guide", None, 5).unwrap().len(), 1);
+        assert_eq!(q.search("rust -ramasse", None, 5).unwrap().len(), 0);
+
+        // Extrait mis en avant même si le mot n'est que dans les tags ou le titre
+        let by_tag = &q.search("tcp", None, 5).unwrap()[0];
+        assert!(by_tag.snippet.contains(">>> "), "{}", by_tag.snippet);
+        let by_title = &q.search("Guide", None, 5).unwrap()[0];
+        assert!(by_title.snippet.contains(">>> "), "{}", by_title.snippet);
     }
 }

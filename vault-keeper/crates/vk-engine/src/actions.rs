@@ -81,18 +81,81 @@ impl Engine {
     /// et tout dossier moins sensible que le document (`min_sens`) : enrichir / fusionner une
     /// note publique avec un contenu privé reviendrait à écrire hors de la sensibilité imposée.
     fn catalog_for(&self, vault_id: &str, local: bool, min_sens: Sensitivity) -> VkResult<Vec<String>> {
+        self.catalog_for_doc(vault_id, local, min_sens, "")
+    }
+
+    /// Catalogue priorisé par pertinence FTS5 sur le document entrant, complété par les notes
+    /// du coffre (plafonné à 220 chemins), toujours filtré par la barrière de sensibilité.
+    fn catalog_for_doc(&self, vault_id: &str, local: bool, min_sens: Sensitivity, hint_text: &str) -> VkResult<Vec<String>> {
         let profile = self.profile();
         let vcfg = profile.vault(vault_id).ok_or_else(|| VkError::Config("coffre inconnu".into()))?.clone();
         let vault = self.open_vault(vault_id)?;
-        Ok(vault
-            .iter_notes()
-            .into_iter()
-            .filter(|n| {
-                let s = vcfg.sensitivity_of(n);
-                (local || s != Sensitivity::Secret) && s >= min_sens
-            })
-            .take(300)
-            .collect())
+        let allowed = |n: &str| {
+            let s = vcfg.sensitivity_of(n);
+            (local || s != Sensitivity::Secret) && s >= min_sens
+        };
+
+        let mut ranked: Vec<String> = vec![];
+        if !hint_text.trim().is_empty() {
+            // Extrait jusqu'à 8 mots-clés significatifs pour pré-filtrer par pertinence FTS5.
+            let keywords: Vec<String> = hint_text
+                .chars()
+                .take(1_200)
+                .collect::<String>()
+                .split(|c: char| !c.is_alphanumeric() && c != '-' && c != '_')
+                .filter(|w| w.chars().count() >= 4)
+                .take(8)
+                .map(String::from)
+                .collect();
+            if !keywords.is_empty() {
+                let query = keywords.join(" OR ");
+                if let Ok(hits) = self.search(&query, Some(vault_id), 60) {
+                    for h in hits {
+                        if allowed(&h.path) && !ranked.contains(&h.path) {
+                            ranked.push(h.path);
+                        }
+                    }
+                }
+            }
+        }
+        for n in vault.iter_notes() {
+            if ranked.len() >= 220 {
+                break;
+            }
+            if allowed(&n) && !ranked.contains(&n) {
+                ranked.push(n);
+            }
+        }
+        Ok(ranked)
+    }
+
+    /// Lit des extraits bornés des meilleures notes candidates pour les actions `enrich` et `merge`
+    /// afin que le modèle voie réellement le contenu existant avant de proposer un ajout/fusion.
+    fn existing_notes_context(&self, vault_id: &str, candidates: &[String], redactor: &vk_ingest::redact::Redactor) -> String {
+        let Ok(vault) = self.open_vault(vault_id) else {
+            return String::new();
+        };
+        let mut out = String::new();
+        let mut total = 0usize;
+        const MAX_PER_NOTE: usize = 1_400;
+        const MAX_TOTAL: usize = 5_200;
+        for rel in candidates.iter().take(4) {
+            if total >= MAX_TOTAL {
+                break;
+            }
+            let Ok(Some(raw)) = vault.read(&format!("{rel}.md")) else {
+                continue;
+            };
+            let scrubbed = redactor.scrub(&raw);
+            let budget = (MAX_TOTAL - total).min(MAX_PER_NOTE);
+            let excerpt: String = scrubbed.chars().take(budget).collect();
+            if excerpt.trim().is_empty() {
+                continue;
+            }
+            out.push_str(&format!("\n--- NOTE EXISTANTE : {rel} ---\n{}\n", excerpt.trim()));
+            total += excerpt.chars().count();
+        }
+        out
     }
 
     /// Action écrite : watcher > règle > route > `create`. Une action qui cible des
@@ -302,11 +365,19 @@ impl Engine {
             Some(f) => vec![f.clone()],
             None => vcfg.allowed_folders().into_iter().filter(|f| local || vcfg.sensitivity_of(f) != Sensitivity::Secret).collect(),
         };
-        let (_, text): (String, String) = self.queue.get_json(&id, "redacted")?.unwrap_or_default();
-        let catalog = self.catalog_for(&vault_id, local, sens)?;
+        let (doc_title, text): (String, String) = self.queue.get_json(&id, "redacted")?.unwrap_or_default();
+        let hint = format!("{doc_title}\n{}", text.chars().take(1_000).collect::<String>());
+        let catalog = self.catalog_for_doc(&vault_id, local, sens, &hint)?;
         let prompt_name = if action == ActionKind::Create { pipe.prompt.clone() } else { format!("actions/{}", action.as_str()) };
         let system = crate::prompts::render(self, &prompt_name, &folders, &vcfg.inbox_dir, &profile.app.language, &catalog)?;
-        let body: String = text.chars().take(pipe.max_input_chars).collect();
+        let redactor = self.redactor();
+        let mut body: String = text.chars().take(pipe.max_input_chars).collect();
+        if matches!(action, ActionKind::Enrich | ActionKind::Merge) && !catalog.is_empty() {
+            let ctx_notes = self.existing_notes_context(&vault_id, &catalog, &redactor);
+            if !ctx_notes.is_empty() {
+                body = format!("[notes existantes pertinentes]{ctx_notes}\n\n[nouveau document]\n{body}");
+            }
+        }
         let req = LlmRequest {
             task: LlmTask::Distill,
             system,
@@ -344,7 +415,6 @@ impl Engine {
         let default_type_for = |folder: &str| -> String {
             vcfg.folders.get(folder).and_then(|f| f.default_type.clone()).or_else(|| route_type.clone()).unwrap_or_else(|| "note".into())
         };
-        let redactor = self.redactor();
         let parse = |v: &serde_json::Value| -> VkResult<ActionOutput> {
             let mut out = if action == ActionKind::Create {
                 let mut o: DistillOutput = serde_json::from_value(v.clone()).map_err(|e| VkError::InvalidOutput(e.to_string()))?;

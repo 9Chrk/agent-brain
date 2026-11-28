@@ -334,6 +334,11 @@ export function mockBackend(): Backend {
       return mockSearch(query, vault, limit);
     },
     openNote: async () => {},
+    readNote: async (vault, path) => {
+      const clean = path.replace(/\.md$/, "");
+      const title = clean.split("/").pop() ?? clean;
+      return `---\ntitle: "${title}"\ntype: note\ntags: [${vault}, apercu]\n---\n# ${title}\n\nNote de démonstration dans **${vault}** (\`${clean}.md\`).\n\n> [!info] Aperçu en lecture seule\n> Utilise le bouton **Ouvrir dans Obsidian** pour éditer directement dans ton coffre.\n`;
+    },
     reindexNotes: async () => MOCK_NOTE_COUNT,
     questionnaire: async () => questions,
     finishOnboarding: async () => null,

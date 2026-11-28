@@ -1,33 +1,72 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ScreenProps } from "../../nav";
-import type { OpPreview, WritePlan } from "../../ipc/api";
+import type { OpPreview, ProfileJson, WritePlan } from "../../ipc/api";
 import { useVk } from "../../store";
 import { Empty, Panel, Pre } from "../../components/ui";
+import { MarkdownView } from "../../components/MarkdownView";
 import { diffLines } from "./diff";
 
-/** Revue des WritePlan : diff avant/après, confiance, justification, prompt envoyé. */
+type WriteOp = WritePlan["ops"][number];
+
+interface OpEdit {
+  title?: string;
+  folder?: string;
+  tags?: string;
+  body?: string;
+}
+
+type ViewTab = "diff" | "preview" | "edit";
+
+function sanitizeSlug(title: string): string {
+  return title.replace(/[\\/:*?"<>|#^[\]]/g, " ").replace(/\s+/g, " ").trim() || "note";
+}
+
+function fmValue(fm: [string, string][], key: string): string {
+  return fm.find(([k]) => k === key)?.[1] ?? "";
+}
+
+/** Revue des WritePlan : aperçu Markdown, diff, édition complète, triage clavier et lot confiance haute. */
 export function Review({ go, focusJobId, clearFocusJob }: ScreenProps) {
   const { b, jobs, toast, refresh } = useVk();
-  const pending = jobs.filter((j) => j.state === "needs_review");
+  const [profile, setProfile] = useState<ProfileJson | null>(null);
+  const pending = useMemo(() => jobs.filter((j) => j.state === "needs_review"), [jobs]);
   const [sel, setSel] = useState<string | null>(focusJobId ?? null);
   const [pv, setPv] = useState<OpPreview[]>([]);
   const [plan, setPlan] = useState<WritePlan | null>(null);
   const [prompt, setPrompt] = useState<string | null>(null);
   const [showPrompt, setShowPrompt] = useState(false);
-  const [editTitle, setEditTitle] = useState<string | null>(null);
+  const [tab, setTab] = useState<ViewTab>("diff");
+  const [edits, setEdits] = useState<Record<number, OpEdit>>({});
+  const [batchBusy, setBatchBusy] = useState(false);
+
+  useEffect(() => {
+    if (!b) return;
+    b.profileJson().then(setProfile).catch(() => {});
+  }, [b]);
+
   useEffect(() => {
     if (focusJobId && pending.some((j) => j.id === focusJobId)) {
       setSel(focusJobId);
       clearFocusJob?.();
     }
   }, [focusJobId, pending, clearFocusJob]);
+
   const current = (sel && pending.some((j) => j.id === sel) ? sel : null) ?? pending[0]?.id ?? null;
   const currentJob = pending.find((j) => j.id === current) ?? null;
+
+  const allowedFolders = useMemo(() => {
+    if (!plan || !profile) return [];
+    const v = profile.vaults.find((x) => x.id === plan.vault);
+    if (!v) return [];
+    const set = new Set<string>([v.inbox_dir, ...Object.keys(v.folders ?? {})]);
+    return Array.from(set).filter(Boolean).sort();
+  }, [plan, profile]);
 
   useEffect(() => {
     if (!b || !current) return;
     setShowPrompt(false);
-    setEditTitle(null);
+    setEdits({});
+    setTab("diff");
     Promise.all([b.preview(current), b.planOf(current), b.promptOf(current)])
       .then(([p, pl, pr]) => {
         setPv(p);
@@ -37,52 +76,174 @@ export function Review({ go, focusJobId, clearFocusJob }: ScreenProps) {
       .catch((e) => toast(String(e), "error"));
   }, [b, current, toast]);
 
-  const act = async (f: () => Promise<unknown>, msg: string, undoJobId?: string) => {
+  const editedPlan = useCallback((): WritePlan | undefined => {
+    if (!plan || Object.keys(edits).length === 0) return undefined;
+    const ops: WriteOp[] = plan.ops.map((o, idx) => {
+      const ed = edits[idx];
+      if (!ed) return o;
+      if (o.op === "create_note") {
+        const curDir = o.path.includes("/") ? o.path.split("/").slice(0, -1).join("/") : "";
+        const curFile = o.path.split("/").pop() ?? "note.md";
+        const dir = (ed.folder ?? curDir).replace(/\/+$/, "");
+        const title = ed.title !== undefined ? ed.title.trim() : fmValue(o.frontmatter, "title");
+        const nextFile = ed.title !== undefined ? `${sanitizeSlug(title)}.md` : curFile;
+        const path = dir ? `${dir}/${nextFile}` : nextFile;
+        let fm = o.frontmatter.map(([k, v]) => {
+          if (k === "title" && ed.title !== undefined) return [k, title] as [string, string];
+          if (k === "tags" && ed.tags !== undefined) {
+            const list = ed.tags
+              .split(",")
+              .map((t) => t.trim().replace(/^#/, ""))
+              .filter(Boolean);
+            return [k, `[${list.join(", ")}]`] as [string, string];
+          }
+          return [k, v] as [string, string];
+        });
+        if (ed.tags !== undefined && !fm.some(([k]) => k === "tags")) {
+          const list = ed.tags
+            .split(",")
+            .map((t) => t.trim().replace(/^#/, ""))
+            .filter(Boolean);
+          if (list.length) fm = [...fm, ["tags", `[${list.join(", ")}]`]];
+        }
+        return { ...o, path, frontmatter: fm, body: ed.body !== undefined ? ed.body : o.body };
+      }
+      if (o.op === "append_section" && ed.body !== undefined) {
+        return { ...o, body: ed.body };
+      }
+      if (o.op === "append_bullet" && ed.body !== undefined) {
+        return { ...o, bullet: ed.body };
+      }
+      return o;
+    });
+    return { ...plan, ops };
+  }, [plan, edits]);
+
+  const act = useCallback(
+    async (f: () => Promise<unknown>, msg: string, undoJobId?: string) => {
+      try {
+        await f();
+        toast(
+          msg,
+          "ok",
+          undoJobId && b
+            ? {
+                label: "Annuler",
+                run: () => {
+                  b.undoJob(undoJobId)
+                    .then(([n]) => {
+                      toast(`${n} écriture(s) annulée(s)`, "info");
+                      refresh();
+                    })
+                    .catch((err) => toast(String(err), "error"));
+                },
+              }
+            : undefined,
+        );
+        setSel(null);
+        refresh();
+      } catch (e) {
+        toast(String(e), "error");
+      }
+    },
+    [b, refresh, toast],
+  );
+
+  const approveHighConfidence = async () => {
+    if (!b || batchBusy) return;
+    setBatchBusy(true);
+    let ok = 0;
+    let skipped = 0;
     try {
-      await f();
+      for (const j of pending) {
+        const pl = await b.planOf(j.id).catch(() => null);
+        if (pl && pl.confidence >= 0.85) {
+          await b.approve(j.id);
+          ok++;
+        } else {
+          skipped++;
+        }
+      }
       toast(
-        msg,
-        "ok",
-        undoJobId && b
-          ? {
-              label: "Annuler",
-              run: () => {
-                b.undoJob(undoJobId)
-                  .then(([n]) => {
-                    toast(`${n} écriture(s) annulée(s)`, "info");
-                    refresh();
-                  })
-                  .catch((err) => toast(String(err), "error"));
-              },
-            }
-          : undefined,
+        ok > 0
+          ? `${ok} plan(s) haute confiance appliqué(s)${skipped ? ` · ${skipped} restant(s) en revue` : ""}`
+          : "Aucun plan avec confiance ≥ 85 %",
+        ok > 0 ? "ok" : "info",
       );
       setSel(null);
       refresh();
     } catch (e) {
       toast(String(e), "error");
+    } finally {
+      setBatchBusy(false);
     }
   };
 
-  /** Modification simple : renommer la note créée (le chemin est recalculé côté cœur). */
-  const editedPlan = (): WritePlan | undefined => {
-    if (!plan || !editTitle) return undefined;
-    const ops = plan.ops.map((o) => {
-      if (o.op !== "create_note") return o;
-      const dir = o.path.split("/").slice(0, -1).join("/");
-      const safe = editTitle.replace(/[\\/:*?"<>|#^[\]]/g, " ").trim();
-      return { ...o, path: `${dir}/${safe}.md`, frontmatter: o.frontmatter.map(([k, v]) => [k, k === "title" ? editTitle : v] as [string, string]) };
-    });
-    return { ...plan, ops };
-  };
+  // Raccourcis clavier de triage : J/K navigation, A accepter, I inbox, R rejeter, E éditer.
+  useEffect(() => {
+    if (!current || !b) return;
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable)) {
+        return;
+      }
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const key = e.key.toLowerCase();
+      const idx = pending.findIndex((j) => j.id === current);
+      if (key === "j" && idx >= 0 && idx < pending.length - 1) {
+        e.preventDefault();
+        setSel(pending[idx + 1].id);
+      } else if (key === "k" && idx > 0) {
+        e.preventDefault();
+        setSel(pending[idx - 1].id);
+      } else if (key === "a") {
+        e.preventDefault();
+        void act(() => b.approve(current, editedPlan()), "Plan appliqué", current);
+      } else if (key === "i") {
+        e.preventDefault();
+        void act(() => b.sendToInbox(current), "Envoyé en Inbox", current);
+      } else if (key === "r") {
+        e.preventDefault();
+        void act(() => b.reject(current), "Rejeté");
+      } else if (key === "e") {
+        e.preventDefault();
+        setTab((t) => (t === "edit" ? "preview" : "edit"));
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [current, b, pending, act, editedPlan]);
 
-  if (pending.length === 0) return <Panel title="En attente" help="revue">
+  const setEdit = (idx: number, patch: Partial<OpEdit>) =>
+    setEdits((prev) => ({ ...prev, [idx]: { ...prev[idx], ...patch } }));
+
+  if (pending.length === 0)
+    return (
+      <Panel title="En attente" help="revue">
         <Empty kind="review" go={go} />
-      </Panel>;
+      </Panel>
+    );
+
+  const hasEdits = Object.keys(edits).length > 0;
 
   return (
     <div className="review">
-      <Panel title={`En attente (${pending.length})`} help="revue">
+      <Panel
+        title={`En attente (${pending.length})`}
+        help="revue"
+        actions={
+          pending.length > 1 && (
+            <button
+              className="btn btn-sm"
+              disabled={batchBusy}
+              onClick={approveHighConfidence}
+              title="Applique automatiquement les plans dont la confiance est ≥ 85 %"
+            >
+              {batchBusy ? "Application…" : "Accepter ≥ 85 %"}
+            </button>
+          )
+        }
+      >
         <ul className="list">
           {pending.map((j) => (
             <li key={j.id} className={j.id === current ? "sel" : ""} onClick={() => setSel(j.id)}>
@@ -90,6 +251,9 @@ export function Review({ go, focusJobId, clearFocusJob }: ScreenProps) {
             </li>
           ))}
         </ul>
+        <p className="hint" style={{ marginTop: 10 }}>
+          Clavier : <kbd className="kbd">J</kbd>/<kbd className="kbd">K</kbd> naviguer · <kbd className="kbd">A</kbd> accepter · <kbd className="kbd">E</kbd> éditer · <kbd className="kbd">I</kbd> inbox · <kbd className="kbd">R</kbd> rejeter
+        </p>
       </Panel>
       <Panel
         title="Plan d'écriture"
@@ -97,8 +261,27 @@ export function Review({ go, focusJobId, clearFocusJob }: ScreenProps) {
         actions={
           current && (
             <>
+              <div className="chips" role="tablist" aria-label="Mode d'affichage du plan">
+                {(
+                  [
+                    ["preview", "Aperçu"],
+                    ["diff", "Diff"],
+                    ["edit", hasEdits ? "Éditer •" : "Éditer"],
+                  ] as const
+                ).map(([id, label]) => (
+                  <button
+                    key={id}
+                    role="tab"
+                    aria-selected={tab === id}
+                    className={`chip ${tab === id ? "on" : ""}`}
+                    onClick={() => setTab(id)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
               <button className="btn btn-primary" onClick={() => act(() => b!.approve(current, editedPlan()), "Plan appliqué", current)}>
-                Accepter
+                {hasEdits ? "Accepter (modifié)" : "Accepter"}
               </button>
               <button className="btn" onClick={() => act(() => b!.sendToInbox(current), "Envoyé en Inbox", current)}>
                 Envoyer en Inbox
@@ -128,29 +311,120 @@ export function Review({ go, focusJobId, clearFocusJob }: ScreenProps) {
             add_link: "Ajouter un lien",
             move_to_inbox: "Envoyer en Inbox",
           };
+          const op = plan?.ops[i];
+          const ed = edits[i] ?? {};
+          const previewContent =
+            op?.op === "create_note" && (ed.body !== undefined || ed.title !== undefined || ed.tags !== undefined)
+              ? `---\ntitle: ${ed.title ?? fmValue(op.frontmatter, "title")}\ntags: [${(ed.tags ?? fmValue(op.frontmatter, "tags").replace(/^\[|\]$/g, ""))}]\n---\n${ed.body ?? op.body}`
+              : p.after;
+
           return (
             <div key={i} className="op">
               <div className="op-head">
-                <span className="tag">{opLabel[p.op] ?? p.op}</span> <span>{p.path}</span>
-                {p.op === "create_note" && (
-                  <input className="inline-edit" placeholder="Renommer la note…" value={editTitle ?? ""} onChange={(e) => setEditTitle(e.target.value || null)} aria-label="Nouveau titre" />
-                )}
+                <span className="tag">{opLabel[p.op] ?? p.op}</span>{" "}
+                <span>
+                  {op?.op === "create_note" && (ed.folder !== undefined || ed.title !== undefined)
+                    ? `${(ed.folder ?? (op.path.includes("/") ? op.path.split("/").slice(0, -1).join("/") : "")).replace(/\/+$/, "")}/${ed.title !== undefined ? `${sanitizeSlug(ed.title)}.md` : op.path.split("/").pop()}`
+                    : p.path}
+                </span>
               </div>
-              <div className="diff" role="region" aria-label={`Différences pour ${p.path}`}>
-                {diffLines(p.before ?? "", p.after).map((l, k) => (
-                  <div key={k} className={`dl dl-${l.kind}`}>
-                    <span className="dl-sign">{l.kind === "add" ? "+" : l.kind === "del" ? "−" : " "}</span>
-                    {l.text}
-                  </div>
-                ))}
-              </div>
+
+              {tab === "preview" && (
+                <div style={{ padding: "12px 14px", border: "1px solid var(--border)", borderRadius: "var(--r)", background: "var(--bg-1)" }}>
+                  <MarkdownView content={previewContent} />
+                </div>
+              )}
+
+              {tab === "diff" && (
+                <div className="diff" role="region" aria-label={`Différences pour ${p.path}`}>
+                  {diffLines(p.before ?? "", previewContent).map((l, k) => (
+                    <div key={k} className={`dl dl-${l.kind}`}>
+                      <span className="dl-sign">{l.kind === "add" ? "+" : l.kind === "del" ? "−" : " "}</span>
+                      {l.text}
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {tab === "edit" && op && (
+                <div className="op-editor" style={{ display: "flex", flexDirection: "column", gap: 8, padding: 12, border: "1px solid var(--border)", borderRadius: "var(--r)", background: "var(--bg-1)" }}>
+                  {op.op === "create_note" && (
+                    <>
+                      <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+                        <label style={{ flex: "2 1 200px", display: "flex", flexDirection: "column", gap: 4, fontSize: 12 }}>
+                          <span className="muted">Titre</span>
+                          <input
+                            value={ed.title ?? fmValue(op.frontmatter, "title")}
+                            onChange={(e) => setEdit(i, { title: e.target.value })}
+                          />
+                        </label>
+                        {allowedFolders.length > 0 && (
+                          <label style={{ flex: "1 1 160px", display: "flex", flexDirection: "column", gap: 4, fontSize: 12 }}>
+                            <span className="muted">Dossier cible</span>
+                            <select
+                              value={ed.folder ?? (op.path.includes("/") ? op.path.split("/").slice(0, -1).join("/") : "")}
+                              onChange={(e) => setEdit(i, { folder: e.target.value })}
+                            >
+                              {allowedFolders.map((f) => (
+                                <option key={f} value={f}>
+                                  {f}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                        )}
+                      </div>
+                      <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12 }}>
+                        <span className="muted">Tags (séparés par des virgules)</span>
+                        <input
+                          value={ed.tags ?? fmValue(op.frontmatter, "tags").replace(/^\[|\]$/g, "")}
+                          onChange={(e) => setEdit(i, { tags: e.target.value })}
+                          placeholder="ex: cours, algo, synthèse"
+                        />
+                      </label>
+                      <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12 }}>
+                        <span className="muted">Contenu Markdown</span>
+                        <textarea
+                          rows={12}
+                          style={{ fontFamily: "var(--mono)", fontSize: 12.5, lineHeight: 1.5 }}
+                          value={ed.body ?? op.body}
+                          onChange={(e) => setEdit(i, { body: e.target.value })}
+                        />
+                      </label>
+                    </>
+                  )}
+                  {op.op === "append_section" && (
+                    <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12 }}>
+                      <span className="muted">Contenu de la section « {op.heading} »</span>
+                      <textarea
+                        rows={8}
+                        style={{ fontFamily: "var(--mono)", fontSize: 12.5, lineHeight: 1.5 }}
+                        value={ed.body ?? op.body}
+                        onChange={(e) => setEdit(i, { body: e.target.value })}
+                      />
+                    </label>
+                  )}
+                  {op.op === "append_bullet" && (
+                    <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12 }}>
+                      <span className="muted">Puce à ajouter sous « {op.section} »</span>
+                      <input
+                        value={ed.body ?? op.bullet}
+                        onChange={(e) => setEdit(i, { body: e.target.value })}
+                      />
+                    </label>
+                  )}
+                  {op.op !== "create_note" && op.op !== "append_section" && op.op !== "append_bullet" && (
+                    <p className="hint">Cette opération ({opLabel[p.op] ?? p.op}) s'applique directement sans édition libre.</p>
+                  )}
+                </div>
+              )}
             </div>
           );
         })}
         {prompt && (
-          <div className="prompt">
-            <button className="btn btn-ghost" onClick={() => setShowPrompt((s) => !s)}>
-              {showPrompt ? "Masquer" : "Voir ce qui est parti"} ({prompt.length.toLocaleString()} caractères, secrets masqués)
+          <div className="prompt-box">
+            <button className="btn btn-sm" onClick={() => setShowPrompt((s) => !s)}>
+              {showPrompt ? "Masquer" : "Voir"} le prompt envoyé au modèle
             </button>
             {showPrompt && <Pre text={prompt} />}
           </div>

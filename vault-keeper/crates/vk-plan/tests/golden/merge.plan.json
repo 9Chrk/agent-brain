@@ -36,7 +36,7 @@
         ],
         [
           "merged_from",
-          "[[01-Cours/Groupes A]], [[01-Cours/Groupes B]]"
+          "[\"[[01-Cours/Groupes A]]\", \"[[01-Cours/Groupes B]]\"]"
         ]
       ],
       "body": "# Groupes\n\nDéfinitions A et B réunies."

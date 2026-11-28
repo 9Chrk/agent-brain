@@ -364,6 +364,12 @@ fn open_note(app: AppHandle, s: State<'_, AppState>, vault: String, path: String
     app.opener().open_url(url, None::<&str>).map_err(e)
 }
 
+/// Lit le contenu Markdown brut d'une note du coffre (lecture seule, bornée par la jail).
+#[tauri::command]
+fn read_note(s: State<'_, AppState>, vault: String, path: String) -> R<String> {
+    s.engine.read_note(&vault, &path).map_err(e)
+}
+
 #[tauri::command]
 fn reindex_notes(s: State<'_, AppState>, vault: Option<String>) -> R<usize> {
     s.engine.reindex(vault.as_deref()).map_err(e)
@@ -592,6 +598,7 @@ pub fn run() {
             garden,
             search_notes,
             open_note,
+            read_note,
             reindex_notes,
             route_test,
             questionnaire,

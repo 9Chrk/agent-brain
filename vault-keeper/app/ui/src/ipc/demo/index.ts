@@ -751,6 +751,12 @@ export function demoBackend(search: string = typeof location !== "undefined" ? l
       return searchWorld(w, query, vault, limit);
     },
     openNote: async () => {},
+    readNote: async (vault, path) => {
+      const rel = path.replace(/\.md$/, "");
+      const note = w.notes.find((n) => n.vault === vault && n.path.replace(/\.md$/, "") === rel);
+      if (!note) throw new Error(`note introuvable : ${rel}`);
+      return `---\ntitle: "${note.title}"\ntags: [${note.tags.join(", ")}]\n---\n# ${note.title}\n\n${note.body}\n`;
+    },
     reindexNotes: async (vault) => w.notes.filter((n) => !vault || n.vault === vault).length,
     questionnaire: async () => questions,
     finishOnboarding: async (answers) => {
