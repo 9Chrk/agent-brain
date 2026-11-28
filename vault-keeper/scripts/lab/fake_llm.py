@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Faux serveur Ollama (POST /api/chat) imitant un petit modèle (type Haiku/qwen) pour tester Vault Keeper.
 Réponses déterministes (hash du prompt) conformes au schéma, avec injection de défauts réalistes.
-Env : FAULTS=1 active les défauts ; LOG=/chemin.jsonl journalise chaque requête."""
-import hashlib, json, os, re, sys, time
+Env : FAULTS=1 active les défauts ; LOG=/chemin.jsonl journalise chaque requête.
+PORT=0 demande un port libre et le serveur annonce le port sur stdout."""
+import hashlib, json, os, re, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 LOG = os.environ.get("LOG", "/tmp/fake_llm.jsonl")
@@ -60,7 +61,7 @@ def respond(schema, system, prompt):
         # fait correspondre au dossier autorisé le plus proche
         if folders:
             cand = [f for f in folders if folder.lower() in f.lower()]
-            folder = cand[0] if cand else (folders[0] if seed % 3 else folder)
+            folder = cand[0] if cand else folders[0]
         first = next((l.strip("# ").strip() for l in prompt.splitlines() if l.strip().startswith("#")), None)
         title = (first or "Note " + str(seed % 10000))[:80]
         out.update({
@@ -129,4 +130,6 @@ class H(BaseHTTPRequestHandler):
         self.send_response(200); self.send_header("content-type", "application/json"); self.send_header("content-length", str(len(data))); self.end_headers(); self.wfile.write(data)
 
 if __name__ == "__main__":
-    ThreadingHTTPServer(("127.0.0.1", 11434), H).serve_forever()
+    with ThreadingHTTPServer(("127.0.0.1", int(os.environ.get("PORT", "11434"))), H) as server:
+        print(server.server_port, flush=True)
+        server.serve_forever()

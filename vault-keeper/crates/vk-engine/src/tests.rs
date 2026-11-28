@@ -1144,7 +1144,8 @@ fn ack_jobs_status_counts_and_refail_renotifies() {
 /// Avec tesseract : texte OCR page par page ; sans : job `Skipped` avec le message actionnable.
 #[test]
 fn scanned_pdf_is_rasterized_not_passed_raw_to_tesseract() {
-    let env = env("auto", "");
+    // En revue, l'artefact doc reste disponible pour vérifier le résultat de l'OCR.
+    let env = env("review", "");
     env.e.set_provider_override("cloud", Mock::new("cloud", ProviderKind::Api, distill_reply("01-Cours")));
     let src = concat!(env!("CARGO_MANIFEST_DIR"), "/../vk-ingest/tests/fixtures/pdf/scanne.pdf");
     let p = env.inbox.join("scanne.pdf");
@@ -1157,6 +1158,7 @@ fn scanned_pdf_is_rasterized_not_passed_raw_to_tesseract() {
     let err = after.last_error.clone().unwrap_or_default();
     assert!(!err.contains("Leptonica") && !err.contains("Pdf reading"), "{err}");
     if vk_agents::which("tesseract").is_some() {
+        assert_eq!(after.state, JobState::NeedsReview, "{err}");
         let d: vk_ingest::Doc = env.e.queue.get_json(&j.id, "doc").unwrap().expect("doc OCR");
         let t = d.text.to_lowercase();
         assert!(t.contains("[page 1]") && t.contains("pythagore") && t.contains("riemann"), "{}", d.text);

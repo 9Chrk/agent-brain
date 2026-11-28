@@ -1,12 +1,20 @@
 #!/usr/bin/env python3
 """Génère un corpus de ~500 faux documents (FR/EN) pour tester Vault Keeper.
 Stdlib + PIL uniquement. Déterministe (seed fixe). Inclut des cas pièges."""
-import json, os, random, struct, sys, zipfile, zlib, io, textwrap
+import argparse, io, json, os, random, textwrap, zipfile
+from pathlib import Path
 from PIL import Image, ImageDraw
 
-OUT = sys.argv[1]
-random.seed(42)
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("output", type=Path)
+parser.add_argument("--count", type=int, default=522, choices=(522, 1500))
+args = parser.parse_args()
+OUT = args.output
+OUT.mkdir(parents=True, exist_ok=True)
+if any(OUT.iterdir()):
+    parser.error("le dossier de sortie doit être vide")
 R = random.Random(42)
+binary = random.Random(43)
 
 COURSES = {
     "Algorithmique": ["tri fusion", "arbres binaires de recherche", "programmation dynamique", "complexité asymptotique", "graphes et parcours BFS", "tables de hachage", "algorithme de Dijkstra"],
@@ -36,8 +44,10 @@ EN = [
     "The main risk is vendor lock-in; we agreed to evaluate two alternatives before the end of the month.",
     "Customer feedback was mostly positive, but onboarding still takes too long for small teams.",
 ]
+FAKE_KEY_PREFIX = "sk-ant-api03"
+FAKE_KEY_BODY = "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_abcdefghijklmnop"
 SECRETS = [
-    "clé API : sk-ant-api03-AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_abcdefghijklmnop",
+    f"clé API : {FAKE_KEY_PREFIX}-{FAKE_KEY_BODY}",
     "IBAN : BE68 5390 0754 7034",
     "n° de registre national : 85.07.30-033.28",
     "carte : 4539 1488 0343 6467 exp 09/28",
@@ -113,7 +123,7 @@ def make_pdf(pages_text, corrupt=None):
     buf.write(f"trailer\n<< /Size {len(objs)+1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode())
     data = buf.getvalue()
     if corrupt == "truncate": data = data[: len(data) // 2]
-    if corrupt == "garbage": data = data[:400] + os.urandom(2000)
+    if corrupt == "garbage": data = data[:400] + binary.randbytes(2000)
     if corrupt == "badxref": data = data.replace(b"startxref\n", b"startxref\n99999")
     return data
 
@@ -142,16 +152,27 @@ def make_docx(title, body):
            + p(title) + "".join(p(x) for x in body.split("\n\n")) + "</w:body></w:document>")
     b = io.BytesIO()
     with zipfile.ZipFile(b, "w", zipfile.ZIP_DEFLATED) as z:
-        z.writestr("[Content_Types].xml", '<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>')
-        z.writestr("_rels/.rels", '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>')
-        z.writestr("word/document.xml", doc)
+        entries = {
+            "[Content_Types].xml": '<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>',
+            "_rels/.rels": '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>',
+            "word/document.xml": doc,
+        }
+        for name, contents in entries.items():
+            z.writestr(zipfile.ZipInfo(name), contents, compress_type=zipfile.ZIP_DEFLATED)
     return b.getvalue()
 
 def make_docx_bomb():
     b = io.BytesIO()
     with zipfile.ZipFile(b, "w", zipfile.ZIP_DEFLATED) as z:
-        z.writestr("[Content_Types].xml", "<Types/>")
-        z.writestr("word/document.xml", "<w:document><w:body><w:p><w:r><w:t>" + "A" * (300 * 1024 * 1024) + "</w:t></w:r></w:p></w:body></w:document>")
+        z.writestr(zipfile.ZipInfo("[Content_Types].xml"), "<Types/>", compress_type=zipfile.ZIP_DEFLATED)
+        document = zipfile.ZipInfo("word/document.xml")
+        document.compress_type = zipfile.ZIP_DEFLATED
+        with z.open(document, "w") as entry:
+            entry.write(b"<w:document><w:body><w:p><w:r><w:t>")
+            block = b"A" * (1024 * 1024)
+            for _ in range(300):
+                entry.write(block)
+            entry.write(b"</w:t></w:r></w:p></w:body></w:document>")
     return b.getvalue()
 
 def make_png(text):
@@ -206,7 +227,7 @@ for i in range(50):
 for i in range(10):
     w(f"Recettes/recette-{i+1}.md", f"# Recette {R.choice(['carbonade flamande','gratin dauphinois','dahl de lentilles','tarte au citron'])}\n\n## Ingrédients\n- 500 g de x\n- 2 oignons\n\n## Étapes\n1. Préparer\n2. Cuire 45 min"); count()
 for i in range(10):
-    w(f"Voice/memo-vocal-{i+1}.m4a", os.urandom(20000 + i * 1000), "wb"); count()
+    w(f"Voice/memo-vocal-{i+1}.m4a", binary.randbytes(20000 + i * 1000), "wb"); count()
 
 # ===== 4. Pro / réunions / mails (EN) : ~50 =====
 for i in range(60):
@@ -263,18 +284,18 @@ for k, v in edge.items():
     w(k, v); count()
 w("Pieges/latin1.txt", "Déjà vu : l'été à Liège, café crème. Coût 12 €".encode("latin-1", "replace"), "wb"); count()
 w("Pieges/utf16.txt", ("Texte en UTF-16 avec accents é à ü").encode("utf-16"), "wb"); count()
-w("Pieges/binaire-deguise.md", os.urandom(50000), "wb"); count()
+w("Pieges/binaire-deguise.md", binary.randbytes(50000), "wb"); count()
 w("Pieges/faux-pdf.pdf", b"ceci n'est pas un pdf du tout", "wb"); count()
 w("Pieges/pdf-tronque.pdf", make_pdf([paras(3)], corrupt="truncate"), "wb"); count()
 w("Pieges/pdf-garbage.pdf", make_pdf([paras(3)], corrupt="garbage"), "wb"); count()
 w("Pieges/pdf-xref-casse.pdf", make_pdf([paras(3)], corrupt="badxref"), "wb"); count()
 w("Pieges/pdf-100-pages.pdf", make_pdf([f"Page {i+1}\n" + paras(3) for i in range(100)]), "wb"); count()
-w("Pieges/docx-corrompu.docx", b"PK\x03\x04" + os.urandom(800), "wb"); count()
+w("Pieges/docx-corrompu.docx", b"PK\x03\x04" + binary.randbytes(800), "wb"); count()
 w("Pieges/docx-bombe.docx", make_docx_bomb(), "wb"); count()
 w("Pieges/extension-mensongere.pdf", "# C'est du markdown déguisé en PDF\n\ntexte", "w"); count()
 w("Pieges/sans-extension", "Un fichier sans extension avec du texte lisible.\n"); count()
 w("Pieges/image-grande.png", make_png("grosse" ) * 1, "wb"); count()
-w("Pieges/audio-faux.mp3", os.urandom(4096), "wb"); count()
+w("Pieges/audio-faux.mp3", binary.randbytes(4096), "wb"); count()
 w("Pieges/archive.zip", zipfile.ZipFile(io.BytesIO(), "w") and b"PK\x05\x06" + b"\x00" * 18, "wb"); count()
 # Doublons exacts et quasi-doublons
 dup = "# Doublon\n\n" + paras(3)
@@ -282,10 +303,22 @@ for i in range(5):
     w(f"Doublons/copie-exacte-{i+1}.md", dup); count()
 for i in range(5):
     w(f"Doublons/quasi-{i+1}.md", dup.replace("Doublon", f"Doublon v{i}") + f"\nMise à jour {i}."); count()
-# Symlink
-try:
-    os.symlink("/etc/hostname", os.path.join(OUT, "Pieges/symlink-hostname.txt")); count()
-except Exception:
-    pass
+# Cible synthétique hors du dossier parcouru par le lanceur.
+target = OUT.parent / (OUT.name + "-cible.txt")
+with target.open("x", encoding="utf-8") as fixture:
+    fixture.write("Cible synthétique du lien symbolique.\n")
+(OUT / "Pieges/symlink.txt").symlink_to(Path("../..") / target.name)
+count()
+
+for i in range(n + 1, args.count + 1):
+    title = f"Document de charge {i:04d}"
+    body = paras(R.randint(2, 5))
+    if i % 3 == 0:
+        w(f"Charge/{i:04d}.md", f"# {title}\n\n{body}")
+    elif i % 3 == 1:
+        w(f"Charge/{i:04d}.html", f"<h1>{title}</h1><p>{body}</p>")
+    else:
+        w(f"Charge/{i:04d}.json", json.dumps({"title": title, "body": body}, ensure_ascii=False))
+    count()
 
 print(f"{n} documents générés dans {OUT}")
