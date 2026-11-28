@@ -50,7 +50,7 @@ function Marked({ segs }: { segs: Segment[] }) {
   );
 }
 
-export function Search(_: ScreenProps) {
+export function Search({ ascii }: ScreenProps) {
   const { b, status, toast } = useVk();
   const [q, setQ] = useState("");
   const [turns, setTurns] = useState<Turn[]>([]);
@@ -236,7 +236,7 @@ export function Search(_: ScreenProps) {
 
   return (
     <div className={`search-screen${empty ? " is-empty" : ""}`} ref={setRoot}>
-      <EngravingBackground anchor={root} tint={tint} focus={empty ? "center" : "column"} />
+      {ascii && <EngravingBackground anchor={root} tint={tint} focus={empty ? "center" : "column"} />}
 
       <div className="search-tools">
         <button type="button" className="btn btn-sm btn-ghost" onClick={reindex} title="Relire les coffres et mettre l'index à jour">

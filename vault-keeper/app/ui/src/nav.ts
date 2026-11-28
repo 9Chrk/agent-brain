@@ -19,9 +19,11 @@ import { Howto } from "./features/howto/Howto";
 import { Onboarding } from "./features/onboarding/Onboarding";
 
 export interface ScreenProps {
-  go: (s: ScreenId) => void;
+  go: (s: ScreenId, opts?: { jobId?: string }) => void;
   ascii: boolean;
   setAscii: (v: boolean) => void;
+  focusJobId?: string | null;
+  clearFocusJob?: () => void;
 }
 
 export interface Page {

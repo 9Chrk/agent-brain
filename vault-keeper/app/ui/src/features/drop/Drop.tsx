@@ -75,6 +75,10 @@ export function Drop({ go }: ScreenProps) {
     setBusy(true);
     try {
       const js = await b.submitPaths(list, vaultRef.current || undefined);
+      if (js.length === 0) {
+        toast("Aucun fichier ajouté (déjà traité ou ignoré)", "warn");
+        return false;
+      }
       const where = vaultRef.current ? ` vers « ${vaultRef.current} »` : "";
       toast(`${js.length} fichier(s) ajouté(s) à la file${where}${demo ? " (démo)" : ""}`, "ok");
       return true;
@@ -276,7 +280,7 @@ export function Drop({ go }: ScreenProps) {
                 {!over && (
                   <span className="dp-safe">
                     <Icon name="check" size={13} />
-                    Tes notes ne sont modifiées qu'après revue (copie brute archivée)
+                    Copie brute archivée · écritures annulables selon la politique du coffre
                   </span>
                 )}
               </div>
@@ -373,22 +377,32 @@ export function Drop({ go }: ScreenProps) {
             <Empty>Rien de déposé pour l'instant. Glisse un fichier pour le voir avancer ici, étape par étape.</Empty>
           ) : (
             <ul className="dp-feed">
-              {recent.map((j) => (
-                <li key={j.id} className="dp-item">
-                  <div className="dp-item-top">
-                    <span className="dp-name" title={j.source.path ?? j.source.name}>
-                      {j.source.name}
-                    </span>
-                    <StateTag job={j} />
-                  </div>
-                  <div className="dp-item-meta">
-                    <span className="dp-vault">{j.vault ?? "auto"}</span>
-                    <span aria-hidden="true">·</span>
-                    <time dateTime={j.created_at}>{timeAgo(j.created_at, now)}</time>
-                  </div>
-                  <StageBar job={j} />
-                </li>
-              ))}
+              {recent.map((j) => {
+                const targetScreen = j.state === "needs_review" ? "review" : j.state === "applied" || j.state === "failed" ? "history" : "queue";
+                return (
+                  <li key={j.id} className="dp-item">
+                    <button
+                      type="button"
+                      className="dp-item-btn"
+                      onClick={() => go(targetScreen, { jobId: j.id })}
+                      style={{ all: "unset", display: "block", width: "100%", cursor: "pointer" }}
+                    >
+                      <div className="dp-item-top">
+                        <span className="dp-name" title={j.source.path ?? j.source.name}>
+                          {j.source.name}
+                        </span>
+                        <StateTag job={j} />
+                      </div>
+                      <div className="dp-item-meta">
+                        <span className="dp-vault">{j.vault ?? "auto"}</span>
+                        <span aria-hidden="true">·</span>
+                        <time dateTime={j.created_at}>{timeAgo(j.created_at, now)}</time>
+                      </div>
+                      <StageBar job={j} />
+                    </button>
+                  </li>
+                );
+              })}
             </ul>
           )}
         </Panel>

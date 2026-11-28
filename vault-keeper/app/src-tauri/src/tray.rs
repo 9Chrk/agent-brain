@@ -8,8 +8,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tauri::image::Image;
 use tauri::menu::{CheckMenuItem, IsMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
-use tauri::tray::{TrayIcon, TrayIconBuilder};
-use tauri::{AppHandle, Manager, Wry};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Emitter, Manager, Wry};
 use vk_engine::tray::{format_tokens, mode_label, regime_label, tray_title, TraySummary};
 use vk_engine::Engine;
 use vk_types::system::ThermalMode;
@@ -45,6 +45,17 @@ fn disabled(app: &AppHandle, text: impl AsRef<str>) -> tauri::Result<MenuItem<Wr
     MenuItem::new(app, text, false, None::<&str>)
 }
 
+pub(crate) fn show_window(app: &AppHandle, screen: Option<&str>) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+    }
+    if let Some(s) = screen {
+        let _ = app.emit("vk-navigate", s);
+    }
+}
+
 /// Construit le menu complet depuis le résumé.
 fn build_menu(app: &AppHandle, s: &TraySummary) -> tauri::Result<Menu<Wry>> {
     let mut items: Vec<Box<dyn IsMenuItem<Wry>>> = vec![];
@@ -52,6 +63,13 @@ fn build_menu(app: &AppHandle, s: &TraySummary) -> tauri::Result<Menu<Wry>> {
         items.push(Box::new(PredefinedMenuItem::separator(app)?));
         Ok(())
     };
+    if s.needs_review > 0 {
+        items.push(Box::new(MenuItem::with_id(app, "nav:review", format!("À réviser ({})", s.needs_review), true, None::<&str>)?));
+    }
+    items.push(Box::new(MenuItem::with_id(app, "nav:drop", "Déposer / Coller", true, None::<&str>)?));
+    items.push(Box::new(MenuItem::with_id(app, "nav:search", "Rechercher dans les coffres", true, None::<&str>)?));
+    sep(&mut items)?;
+
     if s.active.is_empty() {
         items.push(Box::new(disabled(app, "Aucun job en cours")?));
     }
@@ -119,10 +137,11 @@ fn refresh(app: &AppHandle, engine: &Engine, frame: usize) -> usize {
 
 fn on_menu(app: &AppHandle, id: &str) {
     if id == "open" {
-        if let Some(w) = app.get_webview_window("main") {
-            let _ = w.show();
-            let _ = w.set_focus();
-        }
+        show_window(app, None);
+        return;
+    }
+    if let Some(screen) = id.strip_prefix("nav:") {
+        show_window(app, Some(screen));
         return;
     }
     if id == "quit" {
@@ -158,6 +177,14 @@ pub fn install(app: &AppHandle, engine: Arc<Engine>) -> tauri::Result<TrayRefres
         .menu(&menu)
         .tooltip("Vault Keeper")
         .on_menu_event(|app, ev| on_menu(app, ev.id().as_ref()))
+        .on_tray_icon_event(|tray, ev| {
+            if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = ev {
+                #[cfg(not(target_os = "macos"))]
+                show_window(tray.app_handle(), None);
+                #[cfg(target_os = "macos")]
+                let _ = tray;
+            }
+        })
         .build(app)?;
 
     let (tx, rx) = mpsc::channel::<()>();

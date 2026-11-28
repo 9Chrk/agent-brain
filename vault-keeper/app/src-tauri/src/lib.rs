@@ -34,15 +34,13 @@ fn e<E: std::fmt::Display>(x: E) -> String {
 
 fn restart_daemon(s: &AppState) -> R<()> {
     let mut d = s.daemon.lock().map_err(e)?;
-    let prev = d.take().map(|old| {
-        let known = old.active_watchers().clone();
-        drop(old); // joint les fils et libère daemon.lock avant de relancer
-        known
-    });
-    *d = Some(match prev {
-        Some(known) => s.engine.respawn_daemon(&known).map_err(e)?,
-        None => s.engine.spawn_daemon().map_err(e)?,
-    });
+    if let Some(handle) = d.as_mut() {
+        // Rechargement à chaud des watchers uniquement : ne bloque pas l'IPC sur un job en cours.
+        return handle.reload_watchers().map_err(e);
+    }
+    if !s.engine.profile().vaults.is_empty() {
+        *d = Some(s.engine.spawn_daemon().map_err(e)?);
+    }
     Ok(())
 }
 
@@ -61,14 +59,23 @@ fn list_jobs(s: State<'_, AppState>, state: Option<JobState>, limit: Option<usiz
 #[tauri::command]
 fn submit_paths(s: State<'_, AppState>, paths: Vec<String>, vault: Option<String>) -> R<Vec<Job>> {
     let mut out = vec![];
+    let mut dirs = vec![];
     for p in paths.into_iter().take(1000) {
         let pb = PathBuf::from(&p);
         if pb.is_dir() {
-            continue; // un dossier se surveille (écran Dossiers suivis), il ne se dépose pas
+            dirs.push(p);
+            continue;
         }
         match s.engine.submit_file(&pb, SourceKind::Drop, vault.as_deref()) {
             Ok((j, _)) => out.push(j),
             Err(err) => s.engine.hub.log("warn", format!("{p} : {err}")),
+        }
+    }
+    if !dirs.is_empty() {
+        let msg = format!("{} dossier(s) ignoré(s) : ajoute un dossier dans l'écran Sources pour le surveiller", dirs.len());
+        s.engine.hub.log("warn", msg.clone());
+        if out.is_empty() {
+            return Err(msg);
         }
     }
     Ok(out)
@@ -307,12 +314,12 @@ fn set_secret(s: State<'_, AppState>, provider: String, key: String) -> R<()> {
     if s.engine.profile().provider(&provider).is_none() {
         return Err(format!("fournisseur inconnu : {provider}"));
     }
-    s.engine.secrets().set(&provider, &key).map_err(e)
+    s.engine.set_secret(&provider, &key).map_err(e)
 }
 
 #[tauri::command]
 fn delete_secret(s: State<'_, AppState>, provider: String) -> R<()> {
-    s.engine.secrets().delete(&provider).map_err(e)
+    s.engine.delete_secret(&provider).map_err(e)
 }
 
 #[tauri::command]
@@ -485,16 +492,26 @@ fn bridge_events(app: AppHandle, engine: Arc<Engine>, tray: tray::TrayRefresh) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let shortcut: Shortcut = "CmdOrCtrl+Shift+P".parse().expect("raccourci");
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(move |app, sc, ev| {
-                    if sc == &shortcut && ev.state() == ShortcutState::Pressed {
-                        if let Some(s) = app.try_state::<AppState>() {
+                    if ev.state() != ShortcutState::Pressed {
+                        return;
+                    }
+                    let Some(s) = app.try_state::<AppState>() else { return };
+                    let cfg = s.engine.profile().app;
+                    if let Some(raw) = cfg.global_pause_shortcut.as_deref() {
+                        if raw.parse::<Shortcut>().ok().as_ref() == Some(sc) {
                             toggle_pause(&s.engine);
+                            return;
+                        }
+                    }
+                    if let Some(raw) = cfg.quick_capture_shortcut.as_deref() {
+                        if raw.parse::<Shortcut>().ok().as_ref() == Some(sc) {
+                            tray::show_window(app, Some("drop"));
                         }
                     }
                 })
@@ -508,8 +525,14 @@ pub fn run() {
             bridge_events(app.handle().clone(), engine.clone(), refresh);
             let daemon = if engine.profile().vaults.is_empty() { None } else { engine.spawn_daemon().ok() };
             let thermal = engine.spawn_thermal(Box::new(vk_system::OsProbe::new()));
+            let app_cfg = engine.profile().app;
             app.manage(AppState { engine: engine.clone(), daemon: Mutex::new(daemon), _thermal: thermal });
-            let _ = app.global_shortcut().register(shortcut);
+            // Raccourcis globaux OS : opt-in uniquement (ne détourne pas ⌘⇧P de VS Code / Obsidian).
+            for raw in [app_cfg.global_pause_shortcut, app_cfg.quick_capture_shortcut].into_iter().flatten() {
+                if let Ok(sc) = raw.parse::<Shortcut>() {
+                    let _ = app.global_shortcut().register(sc);
+                }
+            }
 
             Ok(())
         })
@@ -577,6 +600,15 @@ pub fn run() {
             preview_preset,
             apply_preset
         ])
-        .run(tauri::generate_context!())
+        .build(tauri::generate_context!())
         .expect("erreur au lancement de Vault Keeper");
+
+    app.run(|app_handle, event| {
+        #[cfg(target_os = "macos")]
+        if let tauri::RunEvent::Reopen { has_visible_windows: false, .. } = event {
+            tray::show_window(app_handle, None);
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = (app_handle, event);
+    });
 }

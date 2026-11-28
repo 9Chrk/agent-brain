@@ -486,6 +486,17 @@ impl Queue {
         self.c().execute("DELETE FROM artifacts WHERE job_id=?1", [job]).map_err(e)
     }
 
+    /// Supprime uniquement les gros artefacts transitoires (`raw`, `doc`, `redacted`) d'un job
+    /// terminal tout en conservant les métadonnées utiles (`plan`, `applied`, `archive`, `usage`, `prompt`).
+    pub fn delete_transient_artifacts(&self, job: &str) -> VkResult<usize> {
+        self.c().execute("DELETE FROM artifacts WHERE job_id=?1 AND key IN ('raw','doc','redacted')", [job]).map_err(e)
+    }
+
+    /// Libère quelques pages libres de la base interne sans bloquer longuement.
+    pub fn incremental_vacuum(&self, pages: usize) -> VkResult<()> {
+        self.c().execute_batch(&format!("PRAGMA incremental_vacuum({pages});")).map_err(e)
+    }
+
     /// Trace d'une purge — jamais de contenu du document, seulement des compteurs.
     pub fn record_purge(&self, job: &str, vault: Option<&str>, reverted: usize, kept: usize, archive_removed: bool) -> VkResult<()> {
         self.c()
@@ -627,6 +638,26 @@ impl Queue {
                 |r| Ok(UsageTotals { tokens: r.get::<_, i64>(0)? as u64, cost: r.get(1)?, calls: r.get::<_, i64>(2)? as u64 }),
             )
             .map_err(e)
+    }
+
+    /// Agrège les totaux de tous les fournisseurs en une seule requête SQL (`GROUP BY provider`).
+    pub fn usage_by_provider_since(&self, prefix: &str) -> VkResult<BTreeMap<String, UsageTotals>> {
+        let c = self.c();
+        let mut st = c
+            .prepare(
+                "SELECT provider, COALESCE(SUM(input_tokens+output_tokens),0), COALESCE(SUM(cost),0), COUNT(*) \
+                 FROM usage WHERE substr(at,1,?2)=?1 GROUP BY provider",
+            )
+            .map_err(e)?;
+        let rows = st
+            .query_map(params![prefix, prefix.len() as i64], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    UsageTotals { tokens: r.get::<_, i64>(1)? as u64, cost: r.get(2)?, calls: r.get::<_, i64>(3)? as u64 },
+                ))
+            })
+            .map_err(e)?;
+        rows.collect::<Result<BTreeMap<_, _>, _>>().map_err(e)
     }
 
     pub fn recent_usage(&self, limit: usize) -> VkResult<Vec<Usage>> {

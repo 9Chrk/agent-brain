@@ -3,10 +3,16 @@ import { api, type Backend, type Event, type Job, type Status } from "./ipc/api"
 import type { SceneState } from "./ascii/engine";
 import { fxRipple } from "./ascii/bus";
 
+export interface ToastAction {
+  label: string;
+  run: () => void;
+}
+
 export interface FeedItem {
   at: number;
   text: string;
   level: "info" | "warn" | "error" | "ok";
+  action?: ToastAction;
 }
 
 interface Ctx {
@@ -16,7 +22,7 @@ interface Ctx {
   feed: FeedItem[];
   scene: Partial<SceneState>;
   refresh: () => Promise<void>;
-  toast: (text: string, level?: FeedItem["level"]) => void;
+  toast: (text: string, level?: FeedItem["level"], action?: ToastAction) => void;
   setHover: (h: boolean) => void;
   globalPaused: boolean;
   /** Premier chargement (statut + file) terminé : pilote le splash. */
@@ -41,9 +47,10 @@ export function VkProvider({ children }: { children: ReactNode }) {
   const [tourRequest, setTourRequest] = useState(0);
   const startTour = useCallback(() => setTourRequest((n) => n + 1), []);
   const t0 = useRef(performance.now());
+  const tpsTimer = useRef<number | undefined>(undefined);
 
-  const toast = useCallback((text: string, level: FeedItem["level"] = "info") => {
-    setFeed((f) => [{ at: Date.now(), text, level }, ...f].slice(0, 200));
+  const toast = useCallback((text: string, level: FeedItem["level"] = "info", action?: ToastAction) => {
+    setFeed((f) => [{ at: Date.now(), text, level, action }, ...f].slice(0, 200));
   }, []);
 
   const refresh = useCallback(async () => {
@@ -65,7 +72,7 @@ export function VkProvider({ children }: { children: ReactNode }) {
     b.onEvent((e: Event) => {
       switch (e.type) {
         case "job_updated":
-          setJobs((js) => [e.job, ...js.filter((x) => x.id !== e.job.id)]);
+          setJobs((js) => [e.job, ...js.filter((x) => x.id !== e.job.id)].slice(0, 300));
           if (e.job.state === "queued" && e.job.stage === "detect") setPulseAt(performance.now() - t0.current);
           if (e.job.state === "failed") {
             setErrorAt(Date.now());
@@ -79,7 +86,8 @@ export function VkProvider({ children }: { children: ReactNode }) {
           break;
         case "usage_recorded":
           setTps(Math.round((e.usage.output_tokens * 1000) / Math.max(e.usage.latency_ms, 1)));
-          setTimeout(() => setTps(0), 4000);
+          window.clearTimeout(tpsTimer.current);
+          tpsTimer.current = window.setTimeout(() => setTps(0), 4000);
           break;
         case "pause_changed":
           toast(e.paused ? "Pause activée" : "Reprise", "info");
@@ -97,6 +105,7 @@ export function VkProvider({ children }: { children: ReactNode }) {
     return () => {
       un?.();
       clearInterval(id);
+      window.clearTimeout(tpsTimer.current);
     };
   }, [b, refresh, toast]);
 

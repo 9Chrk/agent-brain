@@ -1,15 +1,14 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AsciiBackground } from "./ascii/AsciiBackground";
-import { fxSweep } from "./ascii/bus";
+import { fxRipple, fxSweep } from "./ascii/bus";
 import { useVk } from "./store";
-import { fmtCost, fmtTokens } from "./ipc/api";
+import { fmtCost, fmtTokens, isTauri } from "./ipc/api";
 import { PAGES, SECTIONS, findPage, tabsOf, type ScreenId, type Section } from "./nav";
 import { Palette } from "./components/Palette";
 import { Splash } from "./components/Splash";
 import { Ticker, Toasts } from "./components/Live";
 import { Logo } from "./brand/Logo";
 import { Icon } from "./components/Icon";
-import { Decode } from "./components/Decode";
 import { installSpotlight } from "./components/spotlight";
 import { Onboarding } from "./features/onboarding/Onboarding";
 import { Tour } from "./features/tour/Tour";
@@ -32,11 +31,13 @@ export function App() {
 
 function Shell() {
   const notif = useNotifications();
-  const { status, scene, b, globalPaused, jobs, tourRequest } = useVk();
+  const { status, scene, b, globalPaused, jobs, tourRequest, toast, setHover } = useVk();
   const [screen, setScreen] = useState<ScreenId>(() => {
     const s = readPref("vk.screen", "home");
     return PAGES.some((p) => p.id === s) ? s : "home";
   });
+  const [focusJobId, setFocusJobId] = useState<string | null>(null);
+  const [globalDrag, setGlobalDrag] = useState(false);
   const [palette, setPalette] = useState(false);
   const [ascii, setAscii] = useState<boolean>(() => readPref("vk.ascii", true));
   const [tour, setTour] = useState<tourEngine.TourState>(tourEngine.idle);
@@ -58,12 +59,12 @@ function Shell() {
   const [opening, setOpening] = useState<string | null>(null);
   const [sideAnim, setSideAnim] = useState(false);
   const animTimer = useRef<number | undefined>(undefined);
-  const toggleSide = () => {
+  const toggleSide = useCallback(() => {
     setCollapsed((c) => !c);
     setSideAnim(true);
     window.clearTimeout(animTimer.current);
     animTimer.current = window.setTimeout(() => setSideAnim(false), 260);
-  };
+  }, [setCollapsed]);
   const toggleSection = (id: string) => {
     setOpening(folded.includes(id) ? id : null);
     setFolded((f) => toggleIn(f, id));
@@ -71,10 +72,71 @@ function Shell() {
 
   useEffect(() => installSpotlight(), []);
 
-  const go = (s: ScreenId) => {
-    if (s !== screen) fxSweep();
-    setScreen(s);
-  };
+  const clearFocusJob = useCallback(() => setFocusJobId(null), []);
+  const go = useCallback(
+    (s: ScreenId, opts?: { jobId?: string }) => {
+      setScreen((prev) => {
+        if (s !== prev) fxSweep();
+        return s;
+      });
+      setFocusJobId(opts?.jobId ?? null);
+    },
+    [],
+  );
+
+  // Navigation déclenchée par le Tray ou le raccourci global de capture rapide.
+  useEffect(() => {
+    if (!isTauri()) return;
+    let un: (() => void) | undefined;
+    let gone = false;
+    import("@tauri-apps/api/event").then(({ listen }) =>
+      listen<string>("vk-navigate", (ev) => {
+        if (PAGES.some((p) => p.id === ev.payload)) go(ev.payload);
+      }).then((u) => (gone ? u() : (un = u))),
+    );
+    return () => {
+      gone = true;
+      un?.();
+    };
+  }, [go]);
+
+  // Glisser-déposer global Tauri : actif sur tous les écrans (hors `Drop` qui gère son ciblage coffre).
+  const screenRef = useRef(screen);
+  screenRef.current = screen;
+  useEffect(() => {
+    if (!isTauri() || !b) return;
+    let un: (() => void) | undefined;
+    let gone = false;
+    import("@tauri-apps/api/webview").then(({ getCurrentWebview }) =>
+      getCurrentWebview()
+        .onDragDropEvent((e) => {
+          if (screenRef.current === "drop") return;
+          const p = e.payload;
+          if (p.type === "enter" || p.type === "over") {
+            setGlobalDrag(true);
+            setHover(true);
+          } else if (p.type === "drop") {
+            setGlobalDrag(false);
+            setHover(false);
+            fxRipple("drop", p.position.x / devicePixelRatio, p.position.y / devicePixelRatio);
+            b.submitPaths(p.paths)
+              .then((js) => {
+                if (js.length > 0) toast(`${js.length} fichier(s) ajouté(s) à la file`, "ok");
+              })
+              .catch((err) => toast(String(err), "warn"));
+          } else {
+            setGlobalDrag(false);
+            setHover(false);
+          }
+        })
+        .then((u) => (gone ? u() : (un = u))),
+    );
+    return () => {
+      gone = true;
+      un?.();
+      setGlobalDrag(false);
+    };
+  }, [b, setHover, toast]);
 
   useEffect(() => {
     try {
@@ -88,6 +150,7 @@ function Shell() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const mod = e.metaKey || e.ctrlKey;
+      const inField = e.target instanceof HTMLElement && ["INPUT", "TEXTAREA", "SELECT"].includes(e.target.tagName);
       if (isSidebarToggle(e)) {
         e.preventDefault();
         toggleSide();
@@ -102,7 +165,10 @@ function Shell() {
         e.preventDefault();
         b?.setPause({ scope: "global" }, !globalPaused);
       } else if (mod && !e.shiftKey && !e.altKey) {
-        const p = PAGES.find((x) => x.key === e.key);
+        const key = e.key.toLowerCase();
+        // Laisse ⌘F natif libre dans les champs de saisie (sauf hors champ).
+        if (key === "f" && inField) return;
+        const p = PAGES.find((x) => x.key === key);
         if (p) {
           e.preventDefault();
           go(p.id);
@@ -111,7 +177,7 @@ function Shell() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  });
+  }, [b, globalPaused, go, notif, toggleSide]);
 
   const tokensToday = status?.providers.reduce((a, p) => a + p.tokens_today, 0) ?? 0;
   const costToday = status?.providers.reduce((a, p) => a + p.cost_today, 0) ?? 0;
@@ -216,7 +282,7 @@ function Shell() {
               <Icon name="search" size={15} />
               Commandes <span className="kbd">⌘K</span>
             </button>
-            <button className={`btn ${globalPaused ? "btn-warn" : ""}`} onClick={() => b?.setPause({ scope: "global" }, !globalPaused)} title="⌘/Ctrl+Shift+P">
+            <button className={`btn ${globalPaused ? "btn-warn" : ""}`} onClick={() => b?.setPause({ scope: "global" }, !globalPaused)} title="Pause dans la fenêtre (⌘/Ctrl+Shift+P)">
               <Icon name={globalPaused ? "play" : "pause"} size={15} />
               {globalPaused ? "Reprendre" : "Pause"}
             </button>
@@ -255,9 +321,7 @@ function Shell() {
                 <header className={`page-head${tabs.length ? " has-tabs" : ""}`} data-tour="page-head">
                   <div>
                     {(section.label || section.foot) && <span className="page-eyebrow">{section.label || "Système"}</span>}
-                    <h1>
-                      <Decode text={head.label} />
-                    </h1>
+                    <h1>{head.label}</h1>
                     <p>{page.blurb}</p>
                   </div>
                   {tabs.length > 0 && (
@@ -271,13 +335,20 @@ function Shell() {
                   )}
                 </header>
               )}
-              <Current go={go} ascii={ascii} setAscii={setAscii} />
+              <Current go={go} ascii={ascii} setAscii={setAscii} focusJobId={focusJobId} clearFocusJob={clearFocusJob} />
             </div>
           )}
         </main>
         <div className="frame-marks" aria-hidden="true" />
         <Ticker />
       </div>
+      {globalDrag && (
+        <div className="global-drop" aria-hidden="true">
+          <Logo size={48} />
+          <b>Lâche tes fichiers ici</b>
+          <span>Ils seront ingérés et aiguillés automatiquement vers le bon coffre.</span>
+        </div>
+      )}
       <Toasts />
       <NotificationCenter go={go} />
       {palette && <Palette onClose={() => setPalette(false)} go={go} />}
