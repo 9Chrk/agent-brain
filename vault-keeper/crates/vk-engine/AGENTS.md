@@ -27,3 +27,12 @@
 **OCR / outils locaux** (`ocr.rs`, ADR 0008) : branche `NeedsTool` de `Convert`. Un PDF est rasterisé depuis l'artefact `raw` (`PdfRaster`) puis OCRisé page par page (`[page N]`, meta `pages_ocr`, `ocr_tronque`) ; bornes `vk_ingest::pdf::limits` (pages, échéance, délai par page), annulation entre les pages, page en échec notée sans faire échouer le document, aucune page lisible ⇒ erreur claire. Tesseract absent ⇒ job `Skipped` + commande d'installation. `ocr_pdf_pages` prend l'OCR en closure (tests sans tesseract).
 
 **Fiabilité de la file** : `retry_failed()` relance les jobs `Failed` + les `Skipped` faute d'outil (`vk_agents::tools::is_tool_missing`), hors purgés, `attempts = 0`, étape conservée ; `retry` accepte ces `Skipped`. En pause globale, `run_free_stages_once` utilise `Queue::next_free_runnable` (pas de famine) ; `requeue_paused_jobs` ne remet pas en file un job dont la pause globale / de source tient encore. L'OCR utilise `cancel_token_for_tools` (annulé par cancel/purge du job, pas par la pause). Une erreur à `Convert` n'est jamais réessayée. `est_tokens` = `estimate_pipeline_tokens` (borné par `max_input_chars`/4 + sortie/2 + classify, 0 sans étape LLM, 0 après `Distill`).
+
+Une tentative consommée compte comme un progrès pour `run_until_idle`. Les erreurs
+LLM persistantes d’un job épuisent leurs trois essais et le moteur passe au
+suivant. Un échec d’établissement de connexion met le fournisseur en pause
+persistante. Les jobs qui en dépendent attendent la reprise. Le classifieur
+conserve son repli heuristique et la sélection peut encore utiliser un fournisseur
+de repli autorisé. Les jobs ignorés faute d’outil conservent leur brut avant
+l’archivage. Les jobs antérieurs peuvent le récupérer depuis l’original si son
+empreinte SHA-256 correspond. La récupération et la remise en file sont atomiques.

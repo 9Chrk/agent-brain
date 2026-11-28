@@ -100,7 +100,7 @@ pub fn detect(name: &str, bytes: &[u8]) -> FileKind {
         "html" | "htm" | "xhtml" => FileKind::Html,
         "csv" | "tsv" => FileKind::Csv,
         "json" if lname.ends_with("conversations.json") => FileKind::ChatExport,
-        "json" => FileKind::Json,
+        "json" | "jsonl" | "ndjson" => FileKind::Json,
         "png" | "jpg" | "jpeg" | "gif" | "webp" | "heic" | "tif" | "tiff" => FileKind::Image,
         "mp3" | "m4a" | "wav" | "ogg" | "flac" | "mp4" | "mov" | "webm" => FileKind::Audio,
         "url" | "webloc" => FileKind::Url,

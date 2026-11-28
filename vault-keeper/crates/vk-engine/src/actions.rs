@@ -394,7 +394,7 @@ impl Engine {
             }
             let est = self.cost_of(provider, &r);
             self.set_inflight(job, Some((provider.id().to_string(), est.input_tokens + est.output_tokens, est.cost_usd)));
-            let call_res = provider.call_json(&r, schema, &self.cancel_token_for_job(job, provider.id()));
+            let call_res = self.call_job_provider(job, provider, &r, schema);
             self.set_inflight(job, None);
             let (v, u) = call_res?;
             self.record_usage_of(job, std::slice::from_ref(&u))?;

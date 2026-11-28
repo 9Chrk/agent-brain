@@ -557,6 +557,8 @@ pub enum VkError {
     Conflict(String),
     #[error("réseau refusé : {0}")]
     Egress(String),
+    #[error("fournisseur {provider} injoignable : {detail}")]
+    ProviderUnreachable { provider: ProviderId, detail: String },
     #[error("sensibilité : {0}")]
     Sensitivity(String),
     #[error("en pause : {0}")]
@@ -590,6 +592,7 @@ impl VkError {
             VkError::Locked(_) => "locked",
             VkError::Conflict(_) => "conflict",
             VkError::Egress(_) => "egress",
+            VkError::ProviderUnreachable { .. } => "provider_unreachable",
             VkError::Sensitivity(_) => "sensitivity",
             VkError::Budget(_) => "budget",
             VkError::Paused(_) => "paused",
@@ -601,7 +604,10 @@ impl VkError {
     }
 
     pub fn retryable(&self) -> bool {
-        matches!(self, VkError::Paused(_) | VkError::Budget(_) | VkError::Conflict(_) | VkError::Other(_))
+        matches!(
+            self,
+            VkError::Paused(_) | VkError::Budget(_) | VkError::Conflict(_) | VkError::ProviderUnreachable { .. } | VkError::Other(_)
+        )
     }
 
     pub fn to_ipc(&self) -> IpcError {

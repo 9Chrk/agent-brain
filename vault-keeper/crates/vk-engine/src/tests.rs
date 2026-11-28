@@ -1109,8 +1109,10 @@ fn surcharge_llm_du_coffre_appliquee_au_job() {
 
 mod capture;
 mod cours;
+mod retry_tools;
 mod thermal;
 mod tray;
+mod usage_lab;
 
 #[test]
 fn ack_jobs_status_counts_and_refail_renotifies() {

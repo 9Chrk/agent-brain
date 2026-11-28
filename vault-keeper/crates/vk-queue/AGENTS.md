@@ -15,3 +15,7 @@
 **Tests** : `cargo test -p vk-queue`
 
 - Déduplication : un job `failed`/`skipped` de même sha + coffre est renvoyé (pas de recréation à chaque scan) ; seul `cancelled` (dont purgé) libère le contenu. `next_free_runnable()` (étapes avant `Classify`, sans fenêtre) et `list_all_in_state(état)` alimentent le moteur.
+
+La relance compare l’état et l’étape courants au job lu par le moteur.
+`update_retry` enregistre la transition et le contenu brut restauré dans la
+même transaction SQLite.

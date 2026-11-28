@@ -140,7 +140,7 @@ impl Engine {
         let provider = self.provider(pid)?;
         let est = self.cost_of(provider.as_ref(), &req);
         crate::budget::check(self, &pcfg, est.input_tokens + est.output_tokens, est.cost_usd)?;
-        let (v, u) = provider.call_json(&req, &ClassifyOutput::json_schema(), &self.cancel_token_for_job(&job.id, pid))?;
+        let (v, u) = self.call_job_provider(&job.id, provider.as_ref(), &req, &ClassifyOutput::json_schema())?;
         self.record_usage_of(&job.id, std::slice::from_ref(&u))?;
         let out: ClassifyOutput = serde_json::from_value(v).map_err(|e| VkError::InvalidOutput(e.to_string()))?;
         out.validate()?;

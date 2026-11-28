@@ -57,12 +57,13 @@ pub fn select(profile: &Profile, task: LlmTask, sensitivity: Sensitivity, paused
         return Err(VkError::Config("IA désactivée (llm.policy = off)".into()));
     }
     let usable = |id: &str| usable_kind(profile, id, sensitivity, paused);
+    let no_pauses = BTreeSet::new();
     let routed = profile.llm.routing.get(task.as_str());
     if let Some(id) = routed {
         if usable(id).is_some() {
             return Ok(id.clone());
         }
-        let routed_paused = paused.contains(id);
+        let routed_paused = paused.contains(id) && usable_kind(profile, id, sensitivity, &no_pauses).is_some();
         if routed_paused && !profile.llm.local_fallback {
             return Err(VkError::Paused(format!("fournisseur {id} en pause")));
         }
@@ -82,19 +83,23 @@ pub fn select(profile: &Profile, task: LlmTask, sensitivity: Sensitivity, paused
     };
     // Si un fournisseur était routé mais indisponible, on ne bascule que vers du local
     // (repli « économie de tokens ») : jamais d'un local vers le cloud en douce.
-    let order: Vec<ProviderKind> = if routed.is_some() { vec![ProviderKind::Local] } else { order.to_vec() };
-    for kind in order {
+    let order = if routed.is_some() { &[ProviderKind::Local] } else { order };
+    for &kind in order {
         // À type égal : `priority` croissante, puis ordre de déclaration (min_by_key garde le premier).
         let best = profile.providers.iter().filter(|p| p.kind == kind && usable(&p.id).is_some()).min_by_key(|p| p.priority);
         if let Some(p) = best {
             return Ok(p.id.clone());
         }
     }
+    let eligible_paused = profile
+        .providers
+        .iter()
+        .any(|p| order.contains(&p.kind) && paused.contains(&p.id) && usable_kind(profile, &p.id, sensitivity, &no_pauses).is_some());
+    if eligible_paused {
+        return Err(VkError::Paused("tous les fournisseurs utilisables sont en pause".into()));
+    }
     if sensitivity == Sensitivity::Secret {
         return Err(VkError::Sensitivity("contenu « secret » : aucun fournisseur local disponible".into()));
-    }
-    if !paused.is_empty() {
-        return Err(VkError::Paused("tous les fournisseurs utilisables sont en pause".into()));
     }
     Err(VkError::Config("aucun fournisseur LLM configuré".into()))
 }

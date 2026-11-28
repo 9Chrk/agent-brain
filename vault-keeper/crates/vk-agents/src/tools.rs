@@ -9,6 +9,8 @@ use std::time::Duration;
 use vk_types::provider::CancelToken;
 use vk_types::{VkError, VkResult};
 
+const TRANSCRIBE_MISSING: &str = "transcription indisponible : installez whisper.cpp (optionnel)";
+
 pub fn available() -> Vec<(&'static str, bool)> {
     vec![
         ("ocr (tesseract)", which("tesseract").is_some()),
@@ -32,8 +34,7 @@ pub fn run_with_model(tool: &str, input: &Path, lang: &str, whisper_model: Optio
             ocr_image(&bytes, lang, Duration::from_secs(300), cancel)
         }
         "transcribe" => {
-            let bin = which("whisper-cli")
-                .ok_or_else(|| VkError::Other("transcription indisponible : installez whisper.cpp (optionnel)".into()))?;
+            let bin = which("whisper-cli").ok_or_else(|| VkError::Other(TRANSCRIBE_MISSING.into()))?;
             let model = whisper_model
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
@@ -104,6 +105,18 @@ pub fn run_with_model(tool: &str, input: &Path, lang: &str, whisper_model: Optio
         }
         other => Err(VkError::Other(format!("outil inconnu : {other}"))),
     }
+}
+
+/// Transcrit la copie d'ingestion, même si le fichier d'origine a été déplacé.
+pub fn transcribe_bytes(name: &str, bytes: &[u8], lang: &str, model: Option<&str>, cancel: &CancelToken) -> VkResult<String> {
+    if which("whisper-cli").is_none() {
+        return Err(VkError::Other(TRANSCRIBE_MISSING.into()));
+    }
+    let dir = tempfile::tempdir().map_err(|e| VkError::Other(format!("dossier temporaire : {e}")))?;
+    let ext = Path::new(name).extension().and_then(|e| e.to_str()).unwrap_or_default();
+    let path = dir.path().join("audio").with_extension(ext);
+    std::fs::write(&path, bytes).map_err(|e| VkError::Other(format!("copie audio temporaire : {e}")))?;
+    run_with_model("transcribe", &path, lang, model, cancel)
 }
 
 /// Message affiché (et enregistré sur le job `Skipped`) quand tesseract est absent.

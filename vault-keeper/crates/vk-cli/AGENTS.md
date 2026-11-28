@@ -11,3 +11,6 @@
 `vk sync <watcher> [--run]` : scan one-shot d'un dossier suivi (met en file les fichiers éligibles ; `--run` les traite). Test : `tests/sync.rs`.
 
 `vk retry <job>` ou `vk retry --failed` (échecs + jobs ignorés faute d'OCR/transcription ; affiche « N jobs relancés », `--json` : `{"relances": N}`) ; l'un des deux est obligatoire.
+
+Après `vk run`, la CLI affiche les fournisseurs en pause et la commande
+`vk resume provider:<id>`. Le compteur inclut les réessais.

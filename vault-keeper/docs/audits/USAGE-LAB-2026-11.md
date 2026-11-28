@@ -1,6 +1,6 @@
 # Test d’usage de Vault Keeper sur corpus synthétique
 
-Exécuté le 28 novembre 2026 sous Debian 13 avec le binaire debug de Vault Keeper
+Campagne initiale exécutée le 28 novembre 2026 sous Debian 13 avec le binaire debug de Vault Keeper
 révision `c07f3ce`, Python 3.12 et Pillow 13.0.0. Le seul fournisseur est un
 simulateur Ollama déterministe sur la boucle locale. Le banc mesure le comportement
 du pipeline. La qualité du classement par un modèle réel reste à évaluer.
@@ -71,7 +71,7 @@ le délai configuré. En fin de run, les 66 échecs supplémentaires se trouvent
 | Titre vide | 9 |
 | Dossier inconnu | 5 |
 
-## Vérifications ciblées
+## Vérifications ciblées avant correction
 
 - **La file peut s’arrêter alors que le fournisseur répond.** Le premier run
   avec défauts s’arrête sur une réponse JSON dont le titre est vide. Après deux
@@ -117,3 +117,44 @@ le délai configuré. En fin de run, les 66 échecs supplémentaires se trouvent
 - Clippy passe sur toutes les cibles du cœur avec `-D warnings`.
 - Les vérifications Rust du shell Tauri demandent les bibliothèques de
   développement GTK et WebKitGTK, absentes sur l’environnement d’essai.
+
+## Corrections et rejeu ciblé
+
+Le rejeu du 28 novembre 2026 couvre 15 jobs, répartis dans quatre profils isolés.
+Le simulateur Ollama et les fichiers synthétiques du labo ont été réutilisés.
+La politique de revue a permis d’inspecter les documents convertis avant
+application.
+
+| Cas contrôlé | Résultat après correction |
+|---|---|
+| HTTP 429 et 500, JSON tronqué, titre vide, confiance hors plage et dossier inconnu | Les six jobs passent à `failed` à l’étape `distill` après trois essais. Le JSON entouré de prose arrive en revue dans le même `vk run`. La file est vide après 19 traitements, réessais compris. |
+| Connexion refusée avec trois notes en file | Un seul refus de connexion est enregistré. Le fournisseur `local` et les trois jobs passent en pause sans tentative consommée. La CLI affiche la commande de reprise. Après redémarrage du simulateur et `vk resume provider:local`, les trois notes arrivent en revue en une passe. |
+| PNG et audio ignorés faute d’outil | Après retrait des fichiers source, une première relance laisse les deux jobs `skipped` avec leur diagnostic d’origine. Tesseract a ensuite traité le PNG à partir du brut conservé. Un Whisper simulé a vérifié les 20 000 octets audio conservés. Le job est arrivé en revue et les mêmes octets figurent dans l’archive. |
+| Markdown binaire et fichiers JSON | Le Markdown binaire échoue à `convert` avec un message explicite. Les deux enregistrements NDJSON sont conservés dans le document mis en revue. Le JSON mal formé reste en échec à la conversion. |
+
+Le moteur tient compte du compteur de tentatives pour distinguer un job qui
+progresse d’un job qui revient en file à l’identique. Le client HTTP signale
+séparément les échecs d’établissement de connexion, et le moteur persiste alors
+la pause du fournisseur. Les échecs de réponse restent bornés à trois essais
+par job.
+
+Le brut des jobs ignorés faute d’outil reste disponible pour l’OCR et la
+transcription. Pour les anciens jobs dont le brut a déjà été perdu, la relance
+tente de relire la source en vérifiant sa taille et son empreinte SHA-256.
+Si elle manque ou a changé, le job garde son état avec un motif consultable
+dans `vk --json queue`. Le test de relance concurrente vérifie qu’une relance
+périmée ne recrée pas le brut après une purge.
+
+Le convertisseur de texte accepte l’UTF-8, l’UTF-16 avec BOM et le Latin-1.
+Le convertisseur JSON lit les fichiers `.jsonl` et `.ndjson` ligne par ligne.
+Pour `.json`, il tente d’abord le JSON standard et la reconnaissance des exports
+avant de recourir au NDJSON.
+
+Les 34 tests Rust ciblés passent avec les filtres suivants, depuis
+`vault-keeper/`.
+
+```sh
+cargo test --locked -p vk-engine --lib -- usage_lab retry pause
+cargo test --locked -p vk-ingest --lib -- texte_ markdown_refuse ndjson json_multiligne chatgpt_export claude_export
+cargo test --locked -p vk-llm --lib -- paused_local_provider select_respects_ local_only_ disabled_
+```
