@@ -992,20 +992,21 @@ impl Engine {
         vk_garden::lint_with(&self.open_vault(vault)?, &self.profile().for_vault(vault))
     }
 
-    /// Jardinage manuel : liens automatiques + couleurs du graphe.
+    /// Jardinage manuel : liens automatiques durcis (bidirectionnels + garde sensibilité) + couleurs du graphe.
     pub fn garden(&self, vault: &str) -> VkResult<usize> {
         let v = self.open_vault(vault)?;
         let mut n = 0;
         let profile = self.profile();
+        let vcfg = profile.vault(vault).cloned();
         // `gardened = false` (ex. coffre de cours synchronisé) : pas de liens automatiques.
-        if profile.vault(vault).map(|c| c.gardened).unwrap_or(true) {
-            if let Some(plan) = vk_garden::autolink_plan(&v, None, 5)? {
+        if vcfg.as_ref().map(|c| c.gardened).unwrap_or(true) {
+            if let Some(plan) = vk_garden::autolink_plan_with(&v, vcfg.as_ref(), None, 5, true)? {
                 let r = v.apply(&plan, &today())?;
                 self.queue.record_undo(&plan.job_id, vault, &r.undo)?;
                 n += r.written.len();
             }
         }
-        if let Some(cfg) = profile.vault(vault) {
+        if let Some(cfg) = vcfg.as_ref() {
             let existing = v.read(".obsidian/graph.json").ok().flatten();
             let merged = vk_garden::graph_json_with(existing.as_deref(), cfg, &profile.graph, Some(v.root()));
             if let Some(u) = v.write_graph_config(&merged)? {
@@ -1014,6 +1015,37 @@ impl Engine {
             }
         }
         Ok(n)
+    }
+
+    pub(crate) fn egress_sink(&self) -> Arc<dyn EgressSink> {
+        Arc::new(AuditSink { queue: self.queue.clone(), hub: self.hub.clone() })
+    }
+
+    /// Capture Web opt-in (`app.allow_url_fetch = true`) : télécharge la page HTTPS via
+    /// [`vk_llm::GuardedHttp::fetch_public_url`] (anti-SSRF, auditée), retire le bruit HTML
+    /// (`nav`/`footer`/`aside`) et soumet le document dans le pipeline standard.
+    pub fn clip_url(&self, url: &str, vault: Option<&str>) -> VkResult<(Job, bool)> {
+        if !self.profile().app.allow_url_fetch {
+            return Err(VkError::Config(
+                "capture d'URL désactivée par défaut (activez `app.allow_url_fetch = true` dans les réglages)".into(),
+            ));
+        }
+        let html = vk_llm::GuardedHttp::fetch_public_url(self.egress_sink(), url)?;
+        let stripped = regex::Regex::new(r"(?is)<(nav|footer|aside|header)[^>]*>.*?</(nav|footer|aside|header)>")
+            .map(|r| r.replace_all(&html, "").into_owned())
+            .unwrap_or(html);
+        let slug = url
+            .trim()
+            .trim_start_matches("https://")
+            .trim_end_matches('/')
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '-' })
+            .take(64)
+            .collect::<String>();
+        let clean_slug = slug.trim_matches('-');
+        let name = format!("{}.html", if clean_slug.is_empty() { "page-web" } else { clean_slug });
+        let tagged = format!("<!-- source_url: {} -->\n{}", url.trim(), stripped);
+        self.submit_bytes(&name, None, tagged.into_bytes(), SourceKind::Drop, vault)
     }
 
     /// « Où irait ce fichier ? » (écran Règles) : décision sans rien écrire.

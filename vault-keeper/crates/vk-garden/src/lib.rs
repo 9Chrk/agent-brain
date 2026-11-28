@@ -207,12 +207,137 @@ fn mentions(hay: &str, needle: &str) -> bool {
     false
 }
 
+/// Mots génériques trop fréquents pour devenir des cibles d'auto-lien fiables.
+const AUTOLINK_STOPWORDS: &[&str] = &[
+    "note",
+    "notes",
+    "index",
+    "plan",
+    "test",
+    "tests",
+    "cours",
+    "todo",
+    "readme",
+    "inbox",
+    "journal",
+    "archives",
+    "archive",
+    "draft",
+    "brouillon",
+    "memo",
+    "summary",
+    "resume",
+    "résumé",
+    "liens",
+    "links",
+    "home",
+    "accueil",
+    "main",
+    "general",
+    "général",
+    "info",
+    "data",
+    "file",
+    "files",
+    "document",
+    "documents",
+    "page",
+    "pages",
+    "list",
+    "liste",
+    "project",
+    "projet",
+    "projets",
+    "tasks",
+    "taches",
+    "tâches",
+];
+
+/// Retire les blocs de code clôturés, le code inline et les URLs avant détection de mentions.
+fn strip_code_and_urls(body: &str) -> String {
+    static URL_RE: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    let url_re = URL_RE.get_or_init(|| Regex::new(r"https?://\S+").expect("regex"));
+    let mut out = String::with_capacity(body.len());
+    let mut fenced = false;
+    for line in body.lines() {
+        let t = line.trim_start();
+        if t.starts_with("```") || t.starts_with("~~~") {
+            fenced = !fenced;
+            continue;
+        }
+        if fenced {
+            continue;
+        }
+        let mut clean = String::with_capacity(line.len());
+        let mut in_code = false;
+        for ch in line.chars() {
+            if ch == '`' {
+                in_code = !in_code;
+            } else if !in_code {
+                clean.push(ch);
+            }
+        }
+        out.push_str(&url_re.replace_all(&clean, " "));
+        out.push('\n');
+    }
+    out
+}
+
+fn is_valid_term(term: &str) -> bool {
+    let n = norm(term);
+    n.chars().count() >= 4 && !AUTOLINK_STOPWORDS.contains(&n.as_str())
+}
+
 pub fn autolink_plan(vault: &Vault, only: Option<&[String]>, max_links: usize) -> VkResult<Option<WritePlan>> {
+    autolink_plan_with(vault, None, only, max_links, false)
+}
+
+/// Plan d'auto-liens durci :
+/// - respecte la barrière de sensibilité (`vcfg`) : jamais de lien vers une note plus sensible (`Secret`) ;
+/// - ignore les blocs de code, le code inline et les URLs ;
+/// - ignore les titres trop génériques (stopwords FR/EN) ;
+/// - reconnaît le nom de fichier, le `title` YAML et les `aliases` ;
+/// - si `bidirectional` est actif, propose aussi le lien retour sous `## Liens` sur la note cible.
+pub fn autolink_plan_with(
+    vault: &Vault,
+    vcfg: Option<&VaultCfg>,
+    only: Option<&[String]>,
+    max_links: usize,
+    bidirectional: bool,
+) -> VkResult<Option<WritePlan>> {
     let notes = vault.iter_notes();
-    let titles: Vec<(String, String)> =
-        notes.iter().map(|n| (n.clone(), n.rsplit('/').next().unwrap_or(n).to_string())).filter(|(_, t)| t.chars().count() >= 4).collect();
+    // Pré-calcule pour chaque note : (chemin, label, termes normalisés, verrouillée, texte).
+    let mut index: Vec<(String, String, Vec<String>)> = Vec::with_capacity(notes.len());
+    let mut meta_by_note: BTreeMap<String, (String, bool, BTreeSet<String>)> = BTreeMap::new();
+    for n in &notes {
+        let rel = format!("{n}.md");
+        let text = vault.read(&rel)?.unwrap_or_default();
+        let locked = render::is_locked(&text);
+        let existing: BTreeSet<String> = wikilinks(&text).into_iter().map(|l| norm(&l)).collect();
+        let meta = render::extract_meta(n, &text);
+        let stem = n.rsplit('/').next().unwrap_or(n).to_string();
+        let mut terms: Vec<String> = vec![];
+        for cand in std::iter::once(stem.clone()).chain(std::iter::once(meta.title.clone())).chain(meta.aliases) {
+            let trimmed = cand.trim();
+            if is_valid_term(trimmed) {
+                let nc = norm(trimmed);
+                if !terms.contains(&nc) {
+                    terms.push(nc);
+                }
+            }
+        }
+        let label = stem;
+        meta_by_note.insert(n.clone(), (label.clone(), locked, existing));
+        if !terms.is_empty() {
+            index.push((n.clone(), label, terms));
+        }
+    }
+
     let mut ops = vec![];
+    let mut base_seen = BTreeSet::new();
     let mut base = vec![];
+    let mut backlinks_added: BTreeMap<String, usize> = BTreeMap::new();
+
     for n in &notes {
         if let Some(o) = only {
             if !o.contains(n) {
@@ -222,28 +347,62 @@ pub fn autolink_plan(vault: &Vault, only: Option<&[String]>, max_links: usize) -
         if !vault.folder_allowed(n) {
             continue;
         }
-        let rel = format!("{n}.md");
-        let text = vault.read(&rel)?.unwrap_or_default();
-        if render::is_locked(&text) {
+        let Some((src_label, src_locked, existing)) = meta_by_note.get(n) else {
+            continue;
+        };
+        if *src_locked {
             continue;
         }
-        let existing: BTreeSet<String> = wikilinks(&text).into_iter().map(|l| norm(&l)).collect();
+        let rel = format!("{n}.md");
+        let text = vault.read(&rel)?.unwrap_or_default();
         let (_, _, body) = render::split_frontmatter(&text);
-        let body_n = norm(body);
+        let body_n = norm(&strip_code_and_urls(body));
+        let src_sens = vcfg.map(|c| c.sensitivity_of(n));
         let mut added = 0;
-        for (target, title) in &titles {
+
+        for (target, label, terms) in &index {
             if target == n || added >= max_links {
                 continue;
             }
-            if existing.contains(&norm(target)) || existing.contains(&norm(title)) {
+            // Barrière de confidentialité : une note publique/privée ne reçoit jamais de lien vers un dossier `Secret`.
+            if let (Some(c), Some(ss)) = (vcfg, src_sens) {
+                let ts = c.sensitivity_of(target);
+                if ts > ss {
+                    continue;
+                }
+            }
+            if existing.contains(&norm(target))
+                || existing.contains(&norm(target.rsplit('/').next().unwrap_or(target)))
+                || existing.contains(&norm(label))
+            {
                 continue;
             }
-            if mentions(&body_n, &norm(title)) {
-                ops.push(WriteOp::AddLink { from: n.clone(), to: target.clone(), label: title.clone() });
+            if terms.iter().any(|t| mentions(&body_n, t)) {
+                ops.push(WriteOp::AddLink { from: n.clone(), to: target.clone(), label: label.clone() });
                 added += 1;
+
+                if bidirectional && vault.folder_allowed(target) {
+                    let ok_sens = match (vcfg, src_sens) {
+                        (Some(c), Some(ss)) => ss <= c.sensitivity_of(target),
+                        _ => true,
+                    };
+                    if ok_sens {
+                        if let Some((_, t_locked, t_existing)) = meta_by_note.get(target) {
+                            let count = backlinks_added.get(target).copied().unwrap_or(0);
+                            if !*t_locked && count < max_links && !t_existing.contains(&norm(n)) && !t_existing.contains(&norm(src_label)) {
+                                ops.push(WriteOp::AddLink { from: target.clone(), to: n.clone(), label: src_label.clone() });
+                                *backlinks_added.entry(target.clone()).or_insert(0) += 1;
+                                let trel = format!("{target}.md");
+                                if base_seen.insert(trel.clone()) {
+                                    base.push((trel.clone(), vault.fingerprint(&trel)?));
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
-        if added > 0 {
+        if added > 0 && base_seen.insert(rel.clone()) {
             base.push((rel.clone(), vault.fingerprint(&rel)?));
         }
     }
@@ -255,7 +414,7 @@ pub fn autolink_plan(vault: &Vault, only: Option<&[String]>, max_links: usize) -
         vault: vault.id.clone(),
         ops,
         confidence: 1.0,
-        rationale: "liens automatiques (mention de titre)".into(),
+        rationale: "liens automatiques (mention de titre ou alias)".into(),
         provider_usage: vec![],
         base,
     }))

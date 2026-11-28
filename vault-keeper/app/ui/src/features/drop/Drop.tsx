@@ -275,7 +275,7 @@ export function Drop({ go }: ScreenProps) {
               >
                 <Logo size={44} />
                 <span className="dp-title">{over ? "Lâche, je m'en occupe" : "Glisse tes fichiers ici"}</span>
-                <span className="dp-sub">{over ? `Destination : ${target}` : "PDF, Word, Markdown, HTML, images, exports ChatGPT / Claude…"}</span>
+                <span className="dp-sub">{over ? `Destination : ${target}` : "PDF, Word, PPTX, XLSX, EPUB, Jupyter, BibTeX, EML, Markdown, images, audio…"}</span>
                 {!over && <span className="dp-sub">Ils partent dès que tu les lâches.</span>}
                 {!over && (
                   <span className="dp-safe">
@@ -322,17 +322,42 @@ export function Drop({ go }: ScreenProps) {
                   onKeyDown={(e) => onSubmitKey(e, () => void sendText())}
                 />
                 <label className="dp-label" htmlFor="dp-text">
-                  Contenu
+                  Contenu ou URL HTTPS
                 </label>
                 <textarea
                   id="dp-text"
                   ref={textField}
                   className="dp-input dp-grow"
-                  placeholder="Colle ici une conversation, des notes, un article…"
+                  placeholder="Colle ici une conversation, des notes, un article, ou une URL https://… (si la capture Web est activée)"
                   value={text}
                   onChange={(e) => setText(e.target.value)}
                   onKeyDown={(e) => onSubmitKey(e, () => void sendText())}
                 />
+                {/^https:\/\/\S+$/i.test(text.trim()) && (
+                  <div className="row" style={{ justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                    <span className="dp-help">URL HTTPS détectée (nécessite `app.allow_url_fetch = true`, audité).</span>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-primary"
+                      disabled={busy}
+                      onClick={async () => {
+                        if (!b) return;
+                        setBusy(true);
+                        try {
+                          await b.clipUrl(text.trim(), vault || undefined);
+                          setText("");
+                          toast("Page Web ajoutée à la file", "ok");
+                        } catch (e) {
+                          toast(String(e), "error");
+                        } finally {
+                          setBusy(false);
+                        }
+                      }}
+                    >
+                      Capturer la page Web
+                    </button>
+                  </div>
+                )}
                 <span className="dp-help">
                   {text ? `${text.length.toLocaleString("fr-FR")} caractères` : "Les secrets sont masqués, puis le texte est traité comme un fichier."}
                   <Shortcut />

@@ -79,18 +79,53 @@ fn read_zip_entry(bytes: &[u8], entry: &str) -> VkResult<String> {
     Ok(s)
 }
 
-/// Extrait le texte d'un XML Office : paragraphes → lignes, tabulations, sauts.
+/// Extrait le texte d'un XML Office : paragraphes → lignes, titres (`Heading1`..`6` / `outline-level`) → `#`.
 fn office_xml_to_text(xml: &str, para_tags: &[&str], text_tags: &[&str]) -> VkResult<String> {
     use quick_xml::events::Event;
     let mut r = quick_xml::Reader::from_str(xml);
     r.config_mut().trim_text(false);
     let mut out = String::new();
     let mut in_text = 0usize;
+    let mut cur_para = String::new();
+    let mut cur_heading: Option<usize> = None;
+    let mut is_list_item = false;
+
+    let flush_para = |out: &mut String, cur_para: &mut String, cur_heading: &mut Option<usize>, is_list_item: &mut bool| {
+        let trimmed = cur_para.trim();
+        if !trimmed.is_empty() {
+            if let Some(lvl) = cur_heading.take() {
+                let hashes = "#".repeat(lvl.clamp(1, 6));
+                if !out.is_empty() {
+                    out.push('\n');
+                }
+                out.push_str(&format!("{hashes} {trimmed}\n"));
+            } else if *is_list_item {
+                out.push_str(&format!("- {trimmed}\n"));
+            } else {
+                out.push_str(trimmed);
+                out.push('\n');
+            }
+        } else {
+            *cur_heading = None;
+        }
+        cur_para.clear();
+        *is_list_item = false;
+    };
+
     loop {
         match r.read_event() {
             Ok(Event::Start(e)) => {
                 let n = e.local_name();
                 let n: &str = n.as_ref();
+                if n == "h" {
+                    for a in e.attributes().flatten() {
+                        if a.key.local_name().as_ref() == "outline-level" {
+                            if let Ok(parsed) = a.value.parse::<usize>() {
+                                cur_heading = Some(parsed.clamp(1, 6));
+                            }
+                        }
+                    }
+                }
                 if text_tags.contains(&n) {
                     in_text += 1;
                 }
@@ -102,30 +137,43 @@ fn office_xml_to_text(xml: &str, para_tags: &[&str], text_tags: &[&str]) -> VkRe
                     in_text = in_text.saturating_sub(1);
                 }
                 if para_tags.contains(&n) {
-                    out.push('\n');
+                    flush_para(&mut out, &mut cur_para, &mut cur_heading, &mut is_list_item);
                 }
             }
             Ok(Event::Empty(e)) => match e.local_name().as_ref() {
-                "tab" => out.push('\t'),
-                "br" | "line-break" => out.push('\n'),
+                "tab" => cur_para.push('\t'),
+                "br" | "line-break" => cur_para.push('\n'),
+                "pStyle" => {
+                    for a in e.attributes().flatten() {
+                        if a.key.local_name().as_ref() == "val" {
+                            let low = a.value.to_ascii_lowercase();
+                            if let Some(rest) = low.strip_prefix("heading").or_else(|| low.strip_prefix("titre")) {
+                                if let Ok(lvl) = rest.trim().parse::<usize>() {
+                                    cur_heading = Some(lvl.clamp(1, 6));
+                                }
+                            } else if low.contains("listparagraph") || low.contains("listbullet") {
+                                is_list_item = true;
+                            }
+                        }
+                    }
+                }
+                "numPr" => is_list_item = true,
                 _ => {}
             },
             Ok(Event::Text(t)) if in_text > 0 => {
-                out.push_str(&t.into_inner());
+                cur_para.push_str(&t.into_inner());
             }
-            // Entités : seules les 5 prédéfinies et les références numériques sont
-            // résolues ; une entité déclarée (DTD, potentiellement externe) est ignorée.
             Ok(Event::GeneralRef(r)) if in_text > 0 => {
                 if let Ok(Some(c)) = r.resolve_char_ref() {
-                    out.push(c);
+                    cur_para.push(c);
                 } else {
                     let name = r.into_inner();
                     match name.as_ref() {
-                        "amp" => out.push('&'),
-                        "lt" => out.push('<'),
-                        "gt" => out.push('>'),
-                        "quot" => out.push('"'),
-                        "apos" => out.push('\''),
+                        "amp" => cur_para.push('&'),
+                        "lt" => cur_para.push('<'),
+                        "gt" => cur_para.push('>'),
+                        "quot" => cur_para.push('"'),
+                        "apos" => cur_para.push('\''),
                         _ => {}
                     }
                 }
@@ -135,6 +183,7 @@ fn office_xml_to_text(xml: &str, para_tags: &[&str], text_tags: &[&str]) -> VkRe
             _ => {}
         }
     }
+    flush_para(&mut out, &mut cur_para, &mut cur_heading, &mut is_list_item);
     Ok(out)
 }
 
@@ -154,6 +203,455 @@ impl Converter for OfficeConverter {
             office_xml_to_text(&xml, &["p"], &["t"])?
         };
         Ok(Converted::Docs(vec![Doc { title: title_from_name(name), text, meta: vec![("format".into(), ext(name))] }]))
+    }
+}
+
+// ------------------------------------------------------------------ pptx / odp
+
+fn list_zip_entries(bytes: &[u8], prefix: &str, suffix: &str) -> VkResult<Vec<String>> {
+    let z = zip::ZipArchive::new(std::io::Cursor::new(bytes)).map_err(|e| VkError::Other(format!("zip: {e}")))?;
+    let mut names: Vec<String> =
+        z.file_names().flatten().filter(|n| n.starts_with(prefix) && n.ends_with(suffix)).map(|n| n.into_owned()).collect();
+    names.sort_by_key(|n| {
+        let digits: String = n.chars().filter(|c| c.is_ascii_digit()).collect();
+        (digits.parse::<u64>().unwrap_or(u64::MAX), n.clone())
+    });
+    Ok(names)
+}
+
+pub struct PresentationConverter;
+impl Converter for PresentationConverter {
+    fn id(&self) -> &'static str {
+        "presentation"
+    }
+    fn accepts(&self, k: FileKind) -> bool {
+        matches!(k, FileKind::Pptx | FileKind::Odp)
+    }
+    fn convert(&self, name: &str, bytes: &[u8]) -> VkResult<Converted> {
+        let text = if ext(name) == "odp" {
+            let xml = read_zip_entry(bytes, "content.xml")?;
+            office_xml_to_text(&xml, &["p", "h"], &["p", "h", "span"])?
+        } else {
+            let slides = list_zip_entries(bytes, "ppt/slides/slide", ".xml")?;
+            let mut out = String::new();
+            for (idx, slide_entry) in slides.iter().take(400).enumerate() {
+                let xml = read_zip_entry(bytes, slide_entry)?;
+                let slide_text = office_xml_to_text(&xml, &["p"], &["t"])?;
+                if slide_text.trim().is_empty() {
+                    continue;
+                }
+                let num = idx + 1;
+                out.push_str(&format!("## Diapositive {num}\n\n{}\n", slide_text.trim()));
+                let notes_entry = format!("ppt/notesSlides/notesSlide{num}.xml");
+                if let Ok(notes_xml) = read_zip_entry(bytes, &notes_entry) {
+                    if let Ok(notes_text) = office_xml_to_text(&notes_xml, &["p"], &["t"]) {
+                        let cleaned = notes_text.trim();
+                        if !cleaned.is_empty() {
+                            out.push_str(&format!("\n> **Notes présentateur :** {cleaned}\n"));
+                        }
+                    }
+                }
+                out.push('\n');
+            }
+            out
+        };
+        Ok(Converted::Docs(vec![Doc {
+            title: title_from_name(name),
+            text: text.trim().to_string(),
+            meta: vec![("format".into(), ext(name))],
+        }]))
+    }
+}
+
+// ------------------------------------------------------------------ xlsx / ods
+
+fn parse_xlsx_shared_strings(xml: &str) -> Vec<String> {
+    use quick_xml::events::Event;
+    let mut r = quick_xml::Reader::from_str(xml);
+    let mut out = vec![];
+    let mut cur = String::new();
+    let mut in_si = false;
+    let mut in_t = false;
+    loop {
+        match r.read_event() {
+            Ok(Event::Start(e)) => match e.local_name().as_ref() {
+                "si" => {
+                    in_si = true;
+                    cur.clear();
+                }
+                "t" if in_si => in_t = true,
+                _ => {}
+            },
+            Ok(Event::End(e)) => match e.local_name().as_ref() {
+                "si" => {
+                    in_si = false;
+                    out.push(std::mem::take(&mut cur));
+                }
+                "t" => in_t = false,
+                _ => {}
+            },
+            Ok(Event::Text(t)) if in_t => cur.push_str(&t.into_inner()),
+            Ok(Event::Eof) | Err(_) => break,
+            _ => {}
+        }
+    }
+    out
+}
+
+fn xlsx_sheet_to_md(xml: &str, shared: &[String]) -> String {
+    use quick_xml::events::Event;
+    let mut r = quick_xml::Reader::from_str(xml);
+    let mut rows: Vec<Vec<String>> = vec![];
+    let mut cur_row: Vec<String> = vec![];
+    let mut cell_type = String::new();
+    let mut cur_val = String::new();
+    let mut in_val = false;
+    loop {
+        match r.read_event() {
+            Ok(Event::Start(e)) => match e.local_name().as_ref() {
+                "row" => cur_row.clear(),
+                "c" => {
+                    cell_type.clear();
+                    cur_val.clear();
+                    for a in e.attributes().flatten() {
+                        if a.key.local_name().as_ref() == "t" {
+                            cell_type = a.value.to_string();
+                        }
+                    }
+                }
+                "v" | "t" => in_val = true,
+                _ => {}
+            },
+            Ok(Event::End(e)) => match e.local_name().as_ref() {
+                "v" | "t" => in_val = false,
+                "c" => {
+                    let resolved = if cell_type == "s" {
+                        cur_val.trim().parse::<usize>().ok().and_then(|i| shared.get(i)).cloned().unwrap_or_default()
+                    } else {
+                        cur_val.trim().to_string()
+                    };
+                    cur_row.push(resolved.replace('|', "\\|").replace(['\n', '\r'], " "));
+                    cur_val.clear();
+                }
+                "row" => {
+                    if cur_row.iter().any(|c| !c.is_empty()) {
+                        rows.push(std::mem::take(&mut cur_row));
+                    }
+                    if rows.len() >= 500 {
+                        break;
+                    }
+                }
+                _ => {}
+            },
+            Ok(Event::Text(t)) if in_val => cur_val.push_str(&t.into_inner()),
+            Ok(Event::Eof) | Err(_) => break,
+            _ => {}
+        }
+    }
+    rows_to_md_table(&rows)
+}
+
+fn ods_to_md(xml: &str) -> String {
+    use quick_xml::events::Event;
+    let mut r = quick_xml::Reader::from_str(xml);
+    let mut out = String::new();
+    let mut rows: Vec<Vec<String>> = vec![];
+    let mut cur_row: Vec<String> = vec![];
+    let mut cur_cell = String::new();
+    let mut in_p = false;
+    let mut sheet_name = String::new();
+    loop {
+        match r.read_event() {
+            Ok(Event::Start(e)) => match e.local_name().as_ref() {
+                "table" => {
+                    rows.clear();
+                    sheet_name.clear();
+                    for a in e.attributes().flatten() {
+                        if a.key.local_name().as_ref() == "name" {
+                            sheet_name = a.value.to_string();
+                        }
+                    }
+                }
+                "table-row" => cur_row.clear(),
+                "table-cell" => cur_cell.clear(),
+                "p" => in_p = true,
+                _ => {}
+            },
+            Ok(Event::End(e)) => match e.local_name().as_ref() {
+                "p" => in_p = false,
+                "table-cell" => cur_row.push(cur_cell.trim().replace('|', "\\|").replace(['\n', '\r'], " ")),
+                "table-row" => {
+                    while cur_row.last().is_some_and(|c| c.is_empty()) {
+                        cur_row.pop();
+                    }
+                    if !cur_row.is_empty() && rows.len() < 500 {
+                        rows.push(std::mem::take(&mut cur_row));
+                    }
+                }
+                "table" if !rows.is_empty() => {
+                    if !sheet_name.is_empty() {
+                        out.push_str(&format!("## {sheet_name}\n\n"));
+                    }
+                    out.push_str(&rows_to_md_table(&rows));
+                    out.push_str("\n\n");
+                }
+                _ => {}
+            },
+            Ok(Event::Text(t)) if in_p => cur_cell.push_str(&t.into_inner()),
+            Ok(Event::Eof) | Err(_) => break,
+            _ => {}
+        }
+    }
+    out
+}
+
+fn rows_to_md_table(rows: &[Vec<String>]) -> String {
+    if rows.is_empty() {
+        return String::new();
+    }
+    let cols = rows.iter().map(|r| r.len()).max().unwrap_or(1).max(1);
+    let mut lines = Vec::with_capacity(rows.len() + 1);
+    for (i, r) in rows.iter().enumerate() {
+        let mut padded = r.clone();
+        padded.resize(cols, String::new());
+        lines.push(format!("| {} |", padded.join(" | ")));
+        if i == 0 {
+            lines.push(format!("|{}|", vec!["---"; cols].join("|")));
+        }
+    }
+    lines.join("\n")
+}
+
+pub struct SpreadsheetConverter;
+impl Converter for SpreadsheetConverter {
+    fn id(&self) -> &'static str {
+        "spreadsheet"
+    }
+    fn accepts(&self, k: FileKind) -> bool {
+        matches!(k, FileKind::Xlsx | FileKind::Ods)
+    }
+    fn convert(&self, name: &str, bytes: &[u8]) -> VkResult<Converted> {
+        let text = if ext(name) == "ods" {
+            let xml = read_zip_entry(bytes, "content.xml")?;
+            ods_to_md(&xml)
+        } else {
+            let shared = read_zip_entry(bytes, "xl/sharedStrings.xml").map(|x| parse_xlsx_shared_strings(&x)).unwrap_or_default();
+            let sheets = list_zip_entries(bytes, "xl/worksheets/sheet", ".xml")?;
+            let mut out = String::new();
+            for (idx, s) in sheets.iter().take(40).enumerate() {
+                let xml = read_zip_entry(bytes, s)?;
+                let md = xlsx_sheet_to_md(&xml, &shared);
+                if !md.is_empty() {
+                    out.push_str(&format!("## Feuille {}\n\n{md}\n\n", idx + 1));
+                }
+            }
+            out
+        };
+        Ok(Converted::Docs(vec![Doc {
+            title: title_from_name(name),
+            text: text.trim().to_string(),
+            meta: vec![("format".into(), ext(name))],
+        }]))
+    }
+}
+
+// ------------------------------------------------------------------ epub
+
+pub struct EpubConverter;
+impl Converter for EpubConverter {
+    fn id(&self) -> &'static str {
+        "epub"
+    }
+    fn accepts(&self, k: FileKind) -> bool {
+        k == FileKind::Epub
+    }
+    fn convert(&self, name: &str, bytes: &[u8]) -> VkResult<Converted> {
+        let mut chapters = vec![];
+        if let Ok(container) = read_zip_entry(bytes, "META-INF/container.xml") {
+            if let Some(opf_path) =
+                regex::Regex::new(r#"full-path="([^"]+)""#).ok().and_then(|re| re.captures(&container).map(|c| c[1].to_string()))
+            {
+                let base_dir = opf_path.rsplit_once('/').map(|(d, _)| format!("{d}/")).unwrap_or_default();
+                if let Ok(opf) = read_zip_entry(bytes, &opf_path) {
+                    let href_re = regex::Regex::new(r#"<item\b[^>]*href="([^"]+\.(?:x?html?|htm))""#).expect("regex");
+                    for cap in href_re.captures_iter(&opf).take(120) {
+                        chapters.push(format!("{base_dir}{}", &cap[1]));
+                    }
+                }
+            }
+        }
+        if chapters.is_empty() {
+            let mut z = zip::ZipArchive::new(std::io::Cursor::new(bytes)).map_err(|e| VkError::Other(format!("epub: {e}")))?;
+            for i in 0..z.len() {
+                if let Ok(f) = z.by_index(i) {
+                    if let Ok(n) = f.name() {
+                        if n.ends_with(".xhtml") || n.ends_with(".html") || n.ends_with(".htm") {
+                            chapters.push(n.into_owned());
+                        }
+                    }
+                }
+            }
+            chapters.sort();
+        }
+        let mut out = String::new();
+        for ch in chapters.into_iter().take(120) {
+            if out.len() >= MAX_TEXT / 2 {
+                break;
+            }
+            if let Ok(html) = read_zip_entry(bytes, &ch) {
+                let txt = html2text::from_read(html.as_bytes(), 100);
+                let trimmed = txt.trim();
+                if !trimmed.is_empty() {
+                    out.push_str(trimmed);
+                    out.push_str("\n\n---\n\n");
+                }
+            }
+        }
+        Ok(Converted::Docs(vec![Doc {
+            title: title_from_name(name),
+            text: out.trim().to_string(),
+            meta: vec![("format".into(), "epub".into())],
+        }]))
+    }
+}
+
+// ------------------------------------------------------------------ ipynb / bib / eml
+
+pub struct NotebookConverter;
+impl Converter for NotebookConverter {
+    fn id(&self) -> &'static str {
+        "ipynb"
+    }
+    fn accepts(&self, k: FileKind) -> bool {
+        k == FileKind::Ipynb
+    }
+    fn convert(&self, name: &str, bytes: &[u8]) -> VkResult<Converted> {
+        let v: serde_json::Value = serde_json::from_slice(bytes).map_err(|e| VkError::Other(format!("ipynb: {e}")))?;
+        let lang = v
+            .pointer("/metadata/kernelspec/language")
+            .or_else(|| v.pointer("/metadata/language_info/name"))
+            .and_then(|s| s.as_str())
+            .unwrap_or("python");
+        let cells = v.get("cells").and_then(|c| c.as_array()).ok_or_else(|| VkError::Other("ipynb : cellules manquantes".into()))?;
+        let mut out = String::new();
+        for cell in cells.iter().take(1000) {
+            let kind = cell.get("cell_type").and_then(|s| s.as_str()).unwrap_or("");
+            let src = match cell.get("source") {
+                Some(serde_json::Value::Array(arr)) => arr.iter().filter_map(|x| x.as_str()).collect::<String>(),
+                Some(serde_json::Value::String(s)) => s.clone(),
+                _ => continue,
+            };
+            if src.trim().is_empty() {
+                continue;
+            }
+            match kind {
+                "markdown" => {
+                    out.push_str(src.trim());
+                    out.push_str("\n\n");
+                }
+                "code" => {
+                    out.push_str(&format!("```{lang}\n{}\n```\n\n", src.trim_end()));
+                }
+                _ => {
+                    out.push_str(src.trim());
+                    out.push_str("\n\n");
+                }
+            }
+        }
+        let title = first_heading(&out).unwrap_or_else(|| title_from_name(name));
+        Ok(Converted::Docs(vec![Doc { title, text: out.trim().to_string(), meta: vec![("format".into(), "ipynb".into())] }]))
+    }
+}
+
+pub struct BibtexConverter;
+impl Converter for BibtexConverter {
+    fn id(&self) -> &'static str {
+        "bibtex"
+    }
+    fn accepts(&self, k: FileKind) -> bool {
+        k == FileKind::Bib
+    }
+    fn convert(&self, name: &str, bytes: &[u8]) -> VkResult<Converted> {
+        let raw = utf8(bytes);
+        let entry_re = regex::Regex::new(r"(?s)@(\w+)\s*\{\s*([^,\s]+)\s*,(.*?)\n\}").expect("regex");
+        let field_re = regex::Regex::new(r#"(?i)(\w+)\s*=\s*(?:\{([^{}]*)\}|"([^"]*)")"#).expect("regex");
+        let mut out = String::new();
+        for cap in entry_re.captures_iter(&raw).take(500) {
+            let kind = &cap[1];
+            let key = &cap[2];
+            let body = &cap[3];
+            let mut fields = std::collections::BTreeMap::new();
+            for fc in field_re.captures_iter(body) {
+                let k = fc[1].to_ascii_lowercase();
+                let v = fc
+                    .get(2)
+                    .or_else(|| fc.get(3))
+                    .map(|m| m.as_str().split_whitespace().collect::<Vec<_>>().join(" "))
+                    .unwrap_or_default();
+                fields.insert(k, v);
+            }
+            let title = fields.get("title").map(String::as_str).unwrap_or(key);
+            out.push_str(&format!("## {title} (`@{key}`)\n\n"));
+            out.push_str(&format!("- **Type :** {kind}\n"));
+            for (label, fk) in
+                [("Auteurs", "author"), ("Année", "year"), ("Revue / Conférence", "journal"), ("Actes", "booktitle"), ("DOI", "doi")]
+            {
+                if let Some(val) = fields.get(fk) {
+                    if !val.is_empty() {
+                        out.push_str(&format!("- **{label} :** {val}\n"));
+                    }
+                }
+            }
+            out.push('\n');
+        }
+        let text = if out.trim().is_empty() { raw } else { out.trim().to_string() };
+        Ok(Converted::Docs(vec![Doc { title: title_from_name(name), text, meta: vec![("format".into(), "bibtex".into())] }]))
+    }
+}
+
+pub struct EmailConverter;
+impl Converter for EmailConverter {
+    fn id(&self) -> &'static str {
+        "eml"
+    }
+    fn accepts(&self, k: FileKind) -> bool {
+        k == FileKind::Eml
+    }
+    fn convert(&self, name: &str, bytes: &[u8]) -> VkResult<Converted> {
+        let raw = utf8(bytes);
+        let (head, body) = raw.split_once("\r\n\r\n").or_else(|| raw.split_once("\n\n")).unwrap_or(("", raw.as_str()));
+        let mut subject = None;
+        let mut from = None;
+        let mut date = None;
+        for line in head.lines() {
+            if let Some((k, v)) = line.split_once(':') {
+                let val = v.trim().to_string();
+                match k.trim().to_ascii_lowercase().as_str() {
+                    "subject" => subject = Some(val),
+                    "from" => from = Some(val),
+                    "date" => date = Some(val),
+                    _ => {}
+                }
+            }
+        }
+        let title = subject.clone().filter(|s| !s.is_empty()).unwrap_or_else(|| title_from_name(name));
+        let clean_body = if body.to_ascii_lowercase().contains("<html") || body.to_ascii_lowercase().contains("<body") {
+            html2text::from_read(body.as_bytes(), 100)
+        } else {
+            body.trim().to_string()
+        };
+        let mut out = String::new();
+        if let Some(f) = from {
+            out.push_str(&format!("- **De :** {f}\n"));
+        }
+        if let Some(d) = date {
+            out.push_str(&format!("- **Date :** {d}\n"));
+        }
+        if !out.is_empty() {
+            out.push('\n');
+        }
+        out.push_str(clean_body.trim());
+        Ok(Converted::Docs(vec![Doc { title, text: out, meta: vec![("format".into(), "eml".into())] }]))
     }
 }
 
@@ -196,7 +694,19 @@ impl Converter for CsvConverter {
         k == FileKind::Csv
     }
     fn convert(&self, name: &str, bytes: &[u8]) -> VkResult<Converted> {
-        let delim = if ext(name) == "tsv" { b'\t' } else { b',' };
+        let delim = if ext(name) == "tsv" {
+            b'\t'
+        } else {
+            // Détection automatique `,` vs `;` (fréquent dans les exports Excel FR/EU).
+            let first_line = bytes.split(|&b| b == b'\n').next().unwrap_or(bytes);
+            let commas = first_line.iter().filter(|&&b| b == b',').count();
+            let semis = first_line.iter().filter(|&&b| b == b';').count();
+            if semis > commas {
+                b';'
+            } else {
+                b','
+            }
+        };
         let mut rdr = csv::ReaderBuilder::new().delimiter(delim).flexible(true).has_headers(false).from_reader(bytes);
         let mut lines = vec![];
         for (i, rec) in rdr.records().take(2000).enumerate() {
@@ -309,5 +819,40 @@ impl Converter for MediaConverter {
     }
     fn convert(&self, name: &str, bytes: &[u8]) -> VkResult<Converted> {
         Ok(Converted::NeedsTool(if detect(name, bytes) == FileKind::Image { "ocr".into() } else { "transcribe".into() }))
+    }
+}
+
+#[cfg(test)]
+mod wave3_tests {
+    use super::*;
+
+    #[test]
+    fn converts_ipynb_bib_eml_and_semicolon_csv() {
+        let reg = Registry::default();
+
+        // Jupyter Notebook
+        let nb = br##"{"metadata":{"kernelspec":{"language":"python"}},"cells":[{"cell_type":"markdown","source":["# Analyse\n","Texte"]},{"cell_type":"code","source":["print(42)"]}]}"##;
+        let (_, Converted::Docs(docs)) = reg.convert("tp.ipynb", nb).unwrap() else { panic!("docs") };
+        assert_eq!(docs[0].title, "Analyse");
+        assert!(docs[0].text.contains("```python\nprint(42)\n```"));
+
+        // BibTeX
+        let bib = b"@article{knuth1984,\n  title = {Literate Programming},\n  author = {Donald Knuth},\n  year = {1984},\n}\n";
+        let (_, Converted::Docs(docs)) = reg.convert("refs.bib", bib).unwrap() else { panic!("docs") };
+        assert!(docs[0].text.contains("Literate Programming"));
+        assert!(docs[0].text.contains("Donald Knuth"));
+
+        // EML
+        let eml = b"From: alice@example.com\r\nSubject: Compte rendu\r\nDate: Mon, 1 Jan 2026\r\n\r\nBonjour,\nVoici les notes.";
+        let (_, Converted::Docs(docs)) = reg.convert("mail.eml", eml).unwrap() else { panic!("docs") };
+        assert_eq!(docs[0].title, "Compte rendu");
+        assert!(docs[0].text.contains("alice@example.com"));
+        assert!(docs[0].text.contains("Voici les notes."));
+
+        // CSV européen à point-virgule
+        let csv_fr = b"Nom;Score;Note\nAlice;18;Bien\nBob;15;OK\n";
+        let (_, Converted::Docs(docs)) = reg.convert("notes.csv", csv_fr).unwrap() else { panic!("docs") };
+        assert!(docs[0].text.contains("| Nom | Score | Note |"));
+        assert!(docs[0].text.contains("| Alice | 18 | Bien |"));
     }
 }

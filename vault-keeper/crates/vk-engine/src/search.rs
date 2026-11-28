@@ -46,6 +46,21 @@ fn extract(rel: &str, text: &str) -> (String, Vec<String>, String) {
 }
 
 impl Engine {
+    /// Retourne `(provider_id, base_url, model)` si des embeddings locaux Ollama sont activés (opt-in).
+    fn local_embed_cfg(&self) -> Option<(String, String, String)> {
+        let p = self.profile();
+        let model = p.app.embed_model.as_deref()?.trim();
+        if model.is_empty() {
+            return None;
+        }
+        let prov = p
+            .providers
+            .iter()
+            .find(|pc| pc.enabled && pc.kind == vk_types::ProviderKind::Local && pc.flavor.as_deref().unwrap_or("ollama") == "ollama")?;
+        let base = vk_llm::egress::base_url_of(prov).ok()?;
+        Some((prov.id.clone(), base, model.to_string()))
+    }
+
     /// Réindexe un coffre (ou tous si `None`) : ajoute/met à jour les notes
     /// modifiées, retire les notes supprimées. Renvoie le nombre de notes
     /// (ré)indexées. N'écrit jamais dans un coffre.
@@ -54,6 +69,11 @@ impl Engine {
             Some(v) => vec![v.to_string()],
             None => self.profile().vaults.iter().map(|v| v.id.clone()).collect(),
         };
+        let embed_cfg = self.local_embed_cfg();
+        let embed_http = embed_cfg
+            .as_ref()
+            .and_then(|_| vk_llm::EgressGuard::from_profile(&self.profile()).ok().map(|g| vk_llm::GuardedHttp::new(g, self.egress_sink())));
+        let mut embed_ok = embed_http.is_some();
         let mut changed = 0;
         for id in ids {
             // Coffre introuvable sur disque : on ne le crée pas, on ignore (index conservé).
@@ -75,6 +95,20 @@ impl Engine {
                 if self.queue.index_note(&NoteDoc { vault: &id, path: &rel, title: &title, tags: &tags, body: &body, fingerprint: &fp })? {
                     changed += 1;
                 }
+                // Embeddings locaux opt-in (best-effort : si Ollama est éteint, on bascule sur FTS5 seul).
+                if embed_ok {
+                    if let (Some((prov_id, base, model)), Some(http)) = (&embed_cfg, &embed_http) {
+                        if !self.queue.has_embedding(&id, &rel, model, &fp).unwrap_or(false) {
+                            let sample = format!("{title}\n{}\n{body}", tags.join(" "));
+                            match http.embed_local_ollama(prov_id, base, model, &sample) {
+                                Ok(vec) => {
+                                    let _ = self.queue.upsert_embedding(&id, &rel, model, &vec, &fp);
+                                }
+                                Err(_) => embed_ok = false,
+                            }
+                        }
+                    }
+                }
                 keep.push(rel);
             }
             changed += self.queue.remove_missing(&id, &keep)?;
@@ -82,13 +116,28 @@ impl Engine {
         Ok(changed)
     }
 
-    /// Recherche plein texte. Si l'index est vide pour la portée demandée,
-    /// il est construit paresseusement avant la requête.
+    /// Recherche plein texte (et hybride FTS5 + sémantique RRF si `app.embed_model` local est actif).
+    /// Si l'index est vide pour la portée demandée, il est construit paresseusement avant la requête.
     pub fn search(&self, query: &str, vault: Option<&str>, limit: usize) -> VkResult<Vec<SearchHit>> {
         if self.queue.indexed_count(vault)? == 0 {
             self.reindex(vault)?;
         }
-        self.queue.search(query, vault, limit)
+        let fts_hits = self.queue.search(query, vault, limit)?;
+        if let Some((prov_id, base, model)) = self.local_embed_cfg() {
+            if self.queue.embedding_count(vault, &model).unwrap_or(0) > 0 {
+                if let Ok(guard) = vk_llm::EgressGuard::from_profile(&self.profile()) {
+                    let http = vk_llm::GuardedHttp::new(guard, self.egress_sink());
+                    if let Ok(qvec) = http.embed_local_ollama(&prov_id, &base, &model, query) {
+                        if let Ok(sem_hits) = self.queue.semantic_search(&qvec, &model, vault, limit) {
+                            if !sem_hits.is_empty() {
+                                return Ok(vk_queue::search::hybrid_fuse_rrf(fts_hits, sem_hits, limit));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Ok(fts_hits)
     }
 
     /// Lit le contenu Markdown brut d'une note du coffre (lecture seule, bornée par la jail).

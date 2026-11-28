@@ -158,6 +158,126 @@ impl Engine {
         out
     }
 
+    /// Découpe un long document le long des titres Markdown / paragraphes (max 6 tranches bornées)
+    /// puis synthétise chaque tranche avant la distillation finale (Map-Reduce, budgets vérifiés).
+    #[allow(clippy::too_many_arguments)]
+    fn map_reduce_long_text(
+        &self,
+        job_id: &str,
+        provider: &dyn Provider,
+        pcfg: Option<&vk_config::ProviderCfg>,
+        model: &Option<String>,
+        provider_id: &str,
+        sens: Sensitivity,
+        text: &str,
+        max_chunk: usize,
+    ) -> VkResult<String> {
+        let chunks = split_markdown_chunks(text, max_chunk.max(2_000), 6);
+        if chunks.len() <= 1 {
+            return Ok(text.chars().take(max_chunk).collect());
+        }
+        let schema = serde_json::json!({
+            "type": "object",
+            "required": ["summary"],
+            "properties": {
+                "summary": { "type": "string", "minLength": 1 }
+            }
+        });
+        let parse = |v: &serde_json::Value| -> VkResult<String> {
+            v.get("summary")
+                .and_then(|s| s.as_str())
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| VkError::InvalidOutput("champ summary manquant".into()))
+        };
+        let mut summaries = Vec::with_capacity(chunks.len());
+        let total = chunks.len();
+        for (idx, chunk) in chunks.into_iter().enumerate() {
+            self.llm_preflight()?;
+            let req = LlmRequest {
+                task: LlmTask::Distill,
+                system: format!(
+                    "Tu résumes fidèlement la partie {}/{total} d'un long document en français. \
+                     Conserve tous les faits clés, noms propres, concepts, chiffres et tâches en puces concises. \
+                     Réponds uniquement en JSON {{\"summary\": \"...\"}}.",
+                    idx + 1
+                ),
+                prompt: chunk,
+                max_output_tokens: 700,
+                sensitivity: sens,
+                job_id: Some(job_id.to_string()),
+                model: model.clone(),
+                local: self.local_hints_for(provider_id),
+            };
+            if let Some(pc) = pcfg {
+                let est = self.cost_of(provider, &req);
+                crate::budget::check(self, pc, est.input_tokens + est.output_tokens, est.cost_usd)?;
+            }
+            match self.call_validated(job_id, provider, &req, &schema, &parse) {
+                Ok(s) => summaries.push(format!("### Partie {}/{total}\n{s}", idx + 1)),
+                Err(e @ (VkError::Paused(_) | VkError::Cancelled | VkError::Budget(_))) => return Err(e),
+                Err(_) => break,
+            }
+        }
+        if summaries.is_empty() {
+            Ok(text.chars().take(max_chunk).collect())
+        } else {
+            Ok(format!("[synthèse par sections d'un document long ({total} parties)]\n\n{}", summaries.join("\n\n")))
+        }
+    }
+}
+
+/// Découpe un texte long en au plus `max_chunks` tranches d'au plus `chunk_chars` caractères,
+/// en privilégiant les coupures sur titres Markdown (`# `) ou sauts de paragraphe.
+pub(crate) fn split_markdown_chunks(text: &str, chunk_chars: usize, max_chunks: usize) -> Vec<String> {
+    if text.chars().count() <= chunk_chars || max_chunks <= 1 {
+        return vec![text.chars().take(chunk_chars).collect()];
+    }
+    let mut chunks = vec![];
+    let mut cur = String::new();
+    let mut cur_len = 0usize;
+    for para in text.split("\n\n") {
+        let p = para.trim();
+        if p.is_empty() {
+            continue;
+        }
+        let plen = p.chars().count();
+        let is_heading = p.starts_with("# ") || p.starts_with("## ");
+        if cur_len > 0 && (cur_len + plen + 2 > chunk_chars || (is_heading && cur_len > chunk_chars / 2)) {
+            chunks.push(std::mem::take(&mut cur));
+            cur_len = 0;
+            if chunks.len() >= max_chunks {
+                return chunks;
+            }
+        }
+        if plen > chunk_chars {
+            // Paragraphe géant : découpe par tranche de caractères.
+            let slice: String = p.chars().take(chunk_chars.saturating_sub(cur_len)).collect();
+            if !cur.is_empty() {
+                cur.push_str("\n\n");
+            }
+            cur.push_str(&slice);
+            chunks.push(std::mem::take(&mut cur));
+            cur_len = 0;
+            if chunks.len() >= max_chunks {
+                return chunks;
+            }
+        } else {
+            if !cur.is_empty() {
+                cur.push_str("\n\n");
+                cur_len += 2;
+            }
+            cur.push_str(p);
+            cur_len += plen;
+        }
+    }
+    if !cur.trim().is_empty() && chunks.len() < max_chunks {
+        chunks.push(cur);
+    }
+    chunks
+}
+
+impl Engine {
     /// Action écrite : watcher > règle > route > `create`. Une action qui cible des
     /// notes existantes retombe sur `create` si le catalogue est vide.
     pub(crate) fn choose_action(&self, job: &Job, d: &RouteDecision, rp: Option<&RoutePlan>, _llm_allowed: bool) -> VkResult<ActionKind> {
@@ -371,7 +491,12 @@ impl Engine {
         let prompt_name = if action == ActionKind::Create { pipe.prompt.clone() } else { format!("actions/{}", action.as_str()) };
         let system = crate::prompts::render(self, &prompt_name, &folders, &vcfg.inbox_dir, &profile.app.language, &catalog)?;
         let redactor = self.redactor();
-        let mut body: String = text.chars().take(pipe.max_input_chars).collect();
+        let provider = self.provider(&provider_id)?;
+        let mut body: String = if matches!(action, ActionKind::Create | ActionKind::Split) && text.chars().count() > pipe.max_input_chars {
+            self.map_reduce_long_text(&id, provider.as_ref(), pcfg.as_ref(), &model, &provider_id, sens, &text, pipe.max_input_chars)?
+        } else {
+            text.chars().take(pipe.max_input_chars).collect()
+        };
         if matches!(action, ActionKind::Enrich | ActionKind::Merge) && !catalog.is_empty() {
             let ctx_notes = self.existing_notes_context(&vault_id, &catalog, &redactor);
             if !ctx_notes.is_empty() {
@@ -388,7 +513,6 @@ impl Engine {
             model: model.clone(),
             local: self.local_hints_for(&provider_id),
         };
-        let provider = self.provider(&provider_id)?;
         let est = self.cost_of(provider.as_ref(), &req);
         if let Some(pc) = &pcfg {
             crate::budget::check(self, pc, est.input_tokens + est.output_tokens, est.cost_usd)?;

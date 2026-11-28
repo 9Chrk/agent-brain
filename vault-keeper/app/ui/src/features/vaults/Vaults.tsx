@@ -175,6 +175,12 @@ export function Vaults({ go }: ScreenProps) {
               onRemove={() => structural(b.removeVault(v.id), `« ${v.id} » retiré de l'app (fichiers intacts)`)}
               onLint={() => b.lint(v.id)}
               onGarden={() => b.garden(v.id).then((n) => toast(`${n} fichier(s) mis à jour (annulable)`, "ok"))}
+              onBackup={() =>
+                b
+                  .backupVaults(v.id)
+                  .then((r) => toast(r[0] ?? "Instantané Git enregistré", "ok"))
+                  .catch((e) => toast(String(e), "error"))
+              }
             />
           )}
         </section>
@@ -354,9 +360,10 @@ interface DetailProps {
   onRemove: () => void;
   onLint: () => Promise<LintReport>;
   onGarden: () => void;
+  onBackup: () => void;
 }
 
-function VaultDetail({ p, v, health, edit, blocked, go, onRename, onRemove, onLint, onGarden }: DetailProps) {
+function VaultDetail({ p, v, health, edit, blocked, go, onRename, onRemove, onLint, onGarden, onBackup }: DetailProps) {
   const [renaming, setRenaming] = useState<string | null>(null);
   const [lint, setLint] = useState<LintReport | null>(null);
   const refs = refsOf(p, v.id);
@@ -428,6 +435,9 @@ function VaultDetail({ p, v, health, edit, blocked, go, onRename, onRemove, onLi
           </button>
           <button className="btn btn-sm btn-ghost" onClick={onGarden} title="Relie les notes entre elles et colore le graphe (annulable)">
             <Icon name="leaf" size={14} /> Jardiner
+          </button>
+          <button className="btn btn-sm btn-ghost" onClick={onBackup} title="Crée un instantané Git local de ce coffre">
+            <Icon name="history" size={14} /> Sauvegarder
           </button>
         </div>
       </header>
