@@ -1,0 +1,34 @@
+name: agent-config & legacy CI
+on:
+  push:
+    paths: ["agent-config/**", "legacy/**", ".github/workflows/agent-config-ci.yml"]
+  pull_request:
+    paths: ["agent-config/**", "legacy/**", ".github/workflows/agent-config-ci.yml"]
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Syntaxe des scripts shell (POSIX sh & bash)
+        run: |
+          sh -n agent-config/migrate-layout.sh \
+                agent-config/hooks/install-vk-hooks.sh \
+                agent-config/hooks/vk-capture.sh \
+                agent-config/hooks/vk-guard.sh \
+                agent-config/hooks/vk-session-start.sh \
+                agent-config/hooks/post-tool-format.sh
+          bash -n legacy/hooks/lifecycle.sh legacy/hooks/git_backup_vaults.sh legacy/bin/kb
+      - name: Compilation Python (agent-config & legacy)
+        run: |
+          python3 -m py_compile agent-config/bootstrap.py legacy/hooks/watch_courses.py legacy/hooks/guard.py
+      - name: Intégrité des liens symboliques de compatibilité
+        run: |
+          for p in AGENTS.md rules templates hooks kb bin; do
+            test -e "$p" || { echo "lien cassé : $p" >&2; exit 1; }
+          done
+      - name: Suite de tests unitaires legacy/kb
+        run: PYTHONPATH=. python3 -m unittest discover -s legacy/kb/tests -v
+

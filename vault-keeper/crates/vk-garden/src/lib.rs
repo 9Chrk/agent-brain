@@ -154,7 +154,11 @@ pub fn lint_with(vault: &Vault, profile: &Profile) -> VkResult<LintReport> {
         }
         if !raw.is_empty() {
             let ty = fields.iter().find(|(k, _)| k == "type").map(|(_, v)| v.as_str()).unwrap_or("note");
-            let missing: Vec<String> = profile.required_fields(ty).into_iter().filter(|f| !fields.iter().any(|(k, _)| k == f)).collect();
+            let missing: Vec<String> = profile
+                .required_fields(ty)
+                .into_iter()
+                .filter(|f| !fields.iter().any(|(k, _)| k == f || (f == "created" && k == "synced_at")))
+                .collect();
             if !missing.is_empty() {
                 r.missing_fields.push((n.clone(), missing));
             }
@@ -424,6 +428,18 @@ mod tests {
         .unwrap();
         let r = lint(&v).unwrap();
         assert_eq!(r.duplicate_sections, vec![("01-Cours/Dup".to_string(), vec!["## S".to_string()])]);
+    }
+
+    #[test]
+    fn lint_accepts_legacy_synced_at_for_created() {
+        let (d, v) = vault();
+        std::fs::write(
+            d.path().join("v/01-Cours/LegacyCours.md"),
+            "---\ntitle: Cours ULB\ntype: fiche\ntags: [ulb]\nsynced_at: 2026-03-01\n---\n# Cours ULB\n",
+        )
+        .unwrap();
+        let r = lint(&v).unwrap();
+        assert!(!r.missing_fields.iter().any(|(n, _)| n == "01-Cours/LegacyCours"), "{:?}", r.missing_fields);
     }
 
     #[test]

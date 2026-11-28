@@ -408,10 +408,10 @@ def sync_courses():
             f"{body}\n"
         )
 
-        # Fiche retravaillée à la main / par un agent (kb_lock: true) : ne jamais l'écraser
+        # Fiche retravaillée à la main / par un agent (kb_lock ou vk_lock: true) : ne jamais l'écraser
         try:
             with open(dest_md, "r", encoding="utf-8") as f:
-                locked = re.search(r"^kb_lock:\s*true\s*$", f.read(2000), re.M) is not None
+                locked = re.search(r"^(?:kb_lock|vk_lock):\s*true\s*$", f.read(2000), re.M) is not None
         except OSError:
             locked = False
         if not locked:

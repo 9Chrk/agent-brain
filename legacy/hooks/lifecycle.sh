@@ -11,8 +11,8 @@ VAULT_INDEX="$HOME/Obsidian/AgentMemory/00-Index/MEMORY.md"
 PY=/usr/bin/python3
 mkdir -p "$AGENTS/logs"
 
-# Le claude headless lancé par la capture ne doit jamais redéclencher la capture
-if [ -n "${KB_CAPTURE_CHILD:-}" ]; then
+# Le claude headless lancé par la capture (kb ou vk) ne doit jamais redéclencher la capture
+if [ -n "${KB_CAPTURE_CHILD:-}${VK_CHILD:-}" ]; then
   [ "$EVENT" = "PreToolUse" ] && exec "$PY" "$AGENTS/hooks/guard.py"
   exit 0
 fi

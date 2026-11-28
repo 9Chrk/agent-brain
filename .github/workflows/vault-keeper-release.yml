@@ -36,6 +36,8 @@ jobs:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
         with:
           projectPath: vault-keeper/app/src-tauri
           tauriScript: ../ui/node_modules/.bin/tauri
@@ -52,9 +54,13 @@ jobs:
         run: |
           cargo install cargo-cyclonedx --locked
           cd vault-keeper && cargo cyclonedx --format json
-      - name: Checksums des assets
+      - name: Checksums des assets & SBOM
         env: { GH_TOKEN: "${{ secrets.GITHUB_TOKEN }}" }
         run: |
-          mkdir dl && gh release download "${{ github.ref_name }}" -D dl
+          mkdir -p dl sbom
+          gh release download "${{ github.ref_name }}" -D dl
+          find vault-keeper -name '*.cdx.json' -exec cp {} sbom/ \;
+          cp sbom/*.cdx.json dl/ 2>/dev/null || true
           (cd dl && sha256sum * > SHA256SUMS)
-          gh release upload "${{ github.ref_name }}" dl/SHA256SUMS vault-keeper/**/*.cdx.json --clobber
+          gh release upload "${{ github.ref_name }}" dl/SHA256SUMS sbom/*.cdx.json --clobber
+

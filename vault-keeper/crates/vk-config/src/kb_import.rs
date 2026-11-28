@@ -224,22 +224,30 @@ pub fn from_kb_json_report(text: &str) -> VkResult<KbImport> {
         }
     }
     if let Some(inbox) = v.pointer("/routing/inbox_dir").and_then(|x| x.as_str()) {
-        if let Some(first) = p.vaults.first() {
+        let target_id = p
+            .vault("PersonalVault")
+            .or_else(|| p.vaults.iter().find(|v| v.id != "AgentMemory"))
+            .or_else(|| p.vaults.first())
+            .map(|v| v.id.clone());
+        if let Some(vid) = target_id {
+            if p.default_vault.is_none() && p.vault("PersonalVault").is_some() {
+                p.default_vault = Some("PersonalVault".into());
+            }
             p.watchers.push(WatcherCfg {
                 id: "kb-inbox".into(),
                 path: inbox.into(),
-                vault: first.id.clone(),
+                vault: vid.clone(),
                 pipeline: d_pipeline(),
                 policy: None,
                 sensitivity: None,
                 folder: None,
                 write_action: None,
                 include: d_include(),
-                exclude: vec![".*".into(), "*.tmp".into()],
+                exclude: vec![".*".into(), "*.tmp".into(), "_traite/**".into(), "_ignore/**".into(), "LISEZ-MOI.txt".into()],
                 paused: false,
                 mirror: false,
             });
-            warns.push(format!("inbox kb ({inbox}) → watcher `kb-inbox` vers le coffre {} (à vérifier)", first.id));
+            warns.push(format!("inbox kb ({inbox}) → watcher `kb-inbox` vers le coffre {vid} (à vérifier)"));
         }
     }
     if let Some(cap) = v.get("capture") {
@@ -467,6 +475,10 @@ mod tests {
             }
         }
         assert_eq!(p.watchers[0].path, "~/Inbox-Obsidian");
+        assert_eq!(p.watchers[0].vault, "PersonalVault");
+        assert_eq!(p.default_vault.as_deref(), Some("PersonalVault"));
+        assert!(p.watchers[0].exclude.iter().any(|g| g == "_traite/**"));
+        assert!(p.watchers[0].exclude.iter().any(|g| g == "_ignore/**"));
 
         // Ollama.
         assert_eq!(p.provider("ollama").unwrap().model_fast.as_deref(), Some("qwen2.5:7b"));

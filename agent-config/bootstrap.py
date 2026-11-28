@@ -73,4 +73,5 @@ with open(codex_toml_path, "w", encoding="utf-8") as f:
     f.write(toml_txt)
 
 print(f"Installation terminée sur {platform.system()} ({HOME}).")
-print("Pense à vérifier le chemin de ton dossier ULB dans ~/.agents/legacy/hooks/watch_courses.py si tu es sur Windows/Linux.")
+print("Suite recommandée : configurer Vault Keeper (`vk init` ou l'application) puis brancher les hooks via ~/.agents/agent-config/hooks/install-vk-hooks.sh.")
+

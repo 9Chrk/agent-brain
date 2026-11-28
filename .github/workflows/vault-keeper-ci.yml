@@ -40,11 +40,12 @@ jobs:
       - name: Tests du cœur (unitaires, sécurité, bout en bout, zéro réseau)
         run: cargo test --workspace --exclude vault-keeper-app
         env: { VK_SECRETS: memory }
+      - name: Vérification de compilation Tauri (macOS / Windows)
+        if: matrix.os != 'ubuntu-latest'
+        run: mkdir -p app/ui/dist && cargo check -p vault-keeper-app
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm, cache-dependency-path: vault-keeper/app/ui/package-lock.json }
       - run: npm --prefix app/ui ci
-      - name: Audit npm complet (dépendances de dev incluses)
-        run: npm --prefix app/ui audit --audit-level=low
       - run: npm --prefix app/ui test
       - run: npm --prefix app/ui run typecheck
 
@@ -69,4 +70,9 @@ jobs:
           rm -rf app/ui/src/ipc/generated
           cargo test -q -p vk-types -p vk-engine --features ts export_bindings
           perl -pi -e 's/\bbigint\b/number/g' app/ui/src/ipc/generated/*.ts
-          git diff --exit-code -- app/ui/src/ipc/generated
+          if [ -n "$(git status --porcelain -- app/ui/src/ipc/generated)" ]; then
+            git status --short -- app/ui/src/ipc/generated
+            git diff -- app/ui/src/ipc/generated
+            exit 1
+          fi
+

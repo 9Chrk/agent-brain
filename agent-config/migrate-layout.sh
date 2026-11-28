@@ -52,21 +52,47 @@ else
   # Fichiers suivis modifiés localement dans les chemins déplacés : git pull les refuserait.
   mods=$(ga diff --name-only --diff-filter=M HEAD -- AGENTS.md bootstrap.py rules templates hooks kb bin)
   # Fichiers non suivis (non ignorés) dans les dossiers remplacés par un lien : idem.
-  strays=$(ga ls-files --others --exclude-standard -- rules templates bin kb/importers)
-  for f in $mods; do todo "modification locale $f : sauvegardée, puis réappliquée sur $(new_path "$f")"; done
-  for f in $strays; do todo "fichier non suivi $f : sauvegardé dans $SAVE/untracked/, puis replacé sur $(new_path "$f")"; done
+  strays=$(ga ls-files --others --exclude-standard -- rules templates bin kb/importers kb/tests)
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    todo "modification locale $f : sauvegardée, puis réappliquée sur $(new_path "$f")"
+  done <<EOF
+$mods
+EOF
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    todo "fichier non suivi $f : sauvegardé dans $SAVE/untracked/, puis replacé sur $(new_path "$f")"
+  done <<EOF
+$strays
+EOF
   todo "git pull --ff-only dans $AGENTS_HOME"
   if [ "$MODE" = apply ]; then
     mkdir -p "$SAVE"
-    for f in $mods; do
+    while IFS= read -r f; do
+      [ -n "$f" ] || continue
       mkdir -p "$SAVE/mods/$(dirname "$f")"; cp -p "$AGENTS_HOME/$f" "$SAVE/mods/$f"; ga checkout HEAD -- "$f"
-    done
-    for f in $strays; do
+    done <<EOF
+$mods
+EOF
+    while IFS= read -r f; do
+      [ -n "$f" ] || continue
       mkdir -p "$SAVE/untracked/$(dirname "$f")"; mv "$AGENTS_HOME/$f" "$SAVE/untracked/$f"
-    done
+    done <<EOF
+$strays
+EOF
     restore() {
-      for f in $mods; do cp -p "$SAVE/mods/$f" "$AGENTS_HOME/$f"; done
-      for f in $strays; do mkdir -p "$AGENTS_HOME/$(dirname "$f")"; mv "$SAVE/untracked/$f" "$AGENTS_HOME/$f"; done
+      while IFS= read -r f; do
+        [ -n "$f" ] || continue
+        cp -p "$SAVE/mods/$f" "$AGENTS_HOME/$f"
+      done <<EOF
+$mods
+EOF
+      while IFS= read -r f; do
+        [ -n "$f" ] || continue
+        mkdir -p "$AGENTS_HOME/$(dirname "$f")"; mv "$SAVE/untracked/$f" "$AGENTS_HOME/$f"
+      done <<EOF
+$strays
+EOF
     }
     if ! ga pull --ff-only --no-stat; then
       say "git pull a échoué : remise en l'état initial"; restore; exit 1
@@ -75,12 +101,20 @@ else
       say "pull fait mais agent-config/ absent : la branche suivie n'a pas la réorganisation ; fichiers locaux remis en place"
       restore; exit 1
     fi
-    for f in $mods; do n=$(new_path "$f"); cp -p "$SAVE/mods/$f" "$AGENTS_HOME/$n"; ok "modification réappliquée : $n"; done
-    for f in $strays; do
+    while IFS= read -r f; do
+      [ -n "$f" ] || continue
+      n=$(new_path "$f"); cp -p "$SAVE/mods/$f" "$AGENTS_HOME/$n"; ok "modification réappliquée : $n"
+    done <<EOF
+$mods
+EOF
+    while IFS= read -r f; do
+      [ -n "$f" ] || continue
       n=$(new_path "$f")
       if [ -e "$AGENTS_HOME/$n" ]; then warn "$n existe déjà : $f reste dans $SAVE/untracked/"
       else mkdir -p "$AGENTS_HOME/$(dirname "$n")"; cp -p "$SAVE/untracked/$f" "$AGENTS_HOME/$n"; ok "fichier non suivi replacé : $n"; fi
-    done
+    done <<EOF
+$strays
+EOF
   fi
 fi
 
@@ -103,15 +137,17 @@ for l in "$CLAUDE_DIR/CLAUDE.md" "$CODEX_DIR/AGENTS.md"; do
     if [ "$MODE" = apply ]; then mkdir -p "$(dirname "$l")"; ln -s "$NEW_CHARTER" "$l"; fi
   fi
 done
-if [ "$(readlink "$CLAUDE_DIR/skills" 2>/dev/null || true)" = "$AGENTS_HOME/skills" ]; then
-  ok "$CLAUDE_DIR/skills -> $AGENTS_HOME/skills (inchangé)"
-else
-  warn "$CLAUDE_DIR/skills ne pointe pas vers $AGENTS_HOME/skills"
-fi
+for sk in "$CLAUDE_DIR/skills" "$CODEX_DIR/skills"; do
+  if [ "$(readlink "$sk" 2>/dev/null || true)" = "$AGENTS_HOME/skills" ]; then
+    ok "$sk -> $AGENTS_HOME/skills (inchangé)"
+  elif [ -e "$sk" ] || [ -L "$sk" ]; then
+    warn "$sk ne pointe pas vers $AGENTS_HOME/skills"
+  fi
+done
 
 say "== 3. Ancrages et liens de compatibilité à la racine"
 for p in AGENTS.md skills .skill-lock.json rules/subagent-model-routing.md templates/AGENTS.md.template \
-         hooks/lifecycle.sh hooks/guard.py hooks/post_tool_format.py hooks/watch_courses.py \
+         hooks/lifecycle.sh hooks/guard.py hooks/post_tool_format.py hooks/watch_courses.py hooks/import_chatgpt.py \
          hooks/auto_obsidian.py hooks/git_backup_vaults.sh kb/__main__.py kb/hook.py kb/config.json bin/kb; do
   if [ -e "$AGENTS_HOME/$p" ]; then ok "$p"; else warn "$p introuvable"; fi
 done
