@@ -40,14 +40,23 @@ impl Engine {
         for cfg in profile.vaults.iter().filter(|c| c.git_backup && vault.is_none_or(|v| v == c.id)) {
             let mut r =
                 VaultBackup { vault: cfg.id.clone(), files: 0, committed: false, skipped_no_repo: false, pushed: None, error: None };
-            let root = match self.open_vault(&cfg.id) {
-                Ok(v) => v.root().to_path_buf(),
+            let vault_handle = match self.open_vault(&cfg.id) {
+                Ok(v) => v,
                 Err(e) => {
                     r.error = Some(e.to_string());
                     out.push(r);
                     continue;
                 }
             };
+            let _vlock = match vault_handle.lock_guard() {
+                Ok(g) => g,
+                Err(e) => {
+                    r.error = Some(e.to_string());
+                    out.push(r);
+                    continue;
+                }
+            };
+            let root = vault_handle.root().to_path_buf();
             let stamp = now_iso().chars().take(16).collect::<String>().replace('T', " ");
             match vk_agents::git::backup(&root, &format!("Auto-backup {host} {stamp}")) {
                 Ok(b) => {

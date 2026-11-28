@@ -328,7 +328,9 @@ fn cmd_init(e: &Engine, answers: Option<PathBuf>, force: bool) -> Result<()> {
             cur = Some(question.id);
         }
     }
-    let mut p = q.build_profile(&a, &presets, None)?;
+    let cur_prof = e.profile();
+    let base = (!cur_prof.vaults.is_empty()).then_some(&cur_prof);
+    let mut p = q.build_profile(&a, &presets, base)?;
     vk_onboarding::detect_folders(&mut p);
     e.set_profile(p.clone())?;
     println!("✓ profil écrit : {}", e.paths.profile().display());

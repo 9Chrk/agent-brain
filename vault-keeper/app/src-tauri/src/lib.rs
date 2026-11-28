@@ -34,8 +34,15 @@ fn e<E: std::fmt::Display>(x: E) -> String {
 
 fn restart_daemon(s: &AppState) -> R<()> {
     let mut d = s.daemon.lock().map_err(e)?;
-    *d = None; // arrêt des watchers / du worker
-    *d = Some(s.engine.spawn_daemon().map_err(e)?);
+    let prev = d.take().map(|old| {
+        let known = old.active_watchers().clone();
+        drop(old); // joint les fils et libère daemon.lock avant de relancer
+        known
+    });
+    *d = Some(match prev {
+        Some(known) => s.engine.respawn_daemon(&known).map_err(e)?,
+        None => s.engine.spawn_daemon().map_err(e)?,
+    });
     Ok(())
 }
 
@@ -374,7 +381,9 @@ fn questionnaire(s: State<'_, AppState>) -> R<Vec<vk_onboarding::Question>> {
 #[tauri::command]
 fn finish_onboarding(s: State<'_, AppState>, answers: BTreeMap<String, Answer>) -> R<Option<String>> {
     let q = questionnaire_of(&s)?;
-    let mut p = q.build_profile(&answers, &s.engine.presets_dir, None).map_err(e)?;
+    let cur = s.engine.profile();
+    let base = (!cur.vaults.is_empty()).then_some(&cur);
+    let mut p = q.build_profile(&answers, &s.engine.presets_dir, base).map_err(e)?;
     vk_onboarding::detect_folders(&mut p);
     s.engine.set_profile(p.clone()).map_err(e)?;
     restart_daemon(&s)?;

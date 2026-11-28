@@ -153,8 +153,24 @@ impl Questionnaire {
         matches!(answers.get(qid.trim()), Some(Answer::Choices(c)) if c.iter().any(|x| x == opt.trim()))
     }
 
-    /// Construit le profil à partir des réponses.
+    /// Construit le profil à partir des réponses (en préservant les coffres/règles de `base` s'il est fourni).
     pub fn build_profile(&self, answers: &Answers, presets_dir: &Path, base: Option<&Profile>) -> VkResult<Profile> {
+        let remap_main: Option<String> = base.and_then(|b| {
+            if b.vault("main").is_some() {
+                return None;
+            }
+            if let Some(Answer::Free(raw)) = answers.get("vault_path") {
+                if !raw.trim().is_empty() {
+                    let want = vk_config::normalize_root(&vk_config::expand_home(raw.trim()));
+                    return b
+                        .vaults
+                        .iter()
+                        .find(|v| !v.path.trim().is_empty() && vk_config::normalize_root(&v.root()) == want)
+                        .map(|v| v.id.clone());
+                }
+            }
+            b.default_vault_id().map(String::from)
+        });
         let mut v = toml::Value::try_from(base.cloned().unwrap_or_default()).map_err(|e| VkError::Config(e.to_string()))?;
         for q in &self.questions {
             let Some(a) = answers.get(&q.id) else { continue };
@@ -177,18 +193,30 @@ impl Questionnaire {
                         }
                         let text =
                             std::fs::read_to_string(presets_dir.join(preset)).map_err(|e| VkError::Config(format!("{preset} : {e}")))?;
-                        let frag: toml::Value = toml::from_str(&text).map_err(|e| VkError::Config(format!("{preset} : {e}")))?;
-                        let mut frag = frag;
+                        let mut frag: toml::Value = toml::from_str(&text).map_err(|e| VkError::Config(format!("{preset} : {e}")))?;
                         // La table `[preset]` (nom, résumé) décrit le preset pour l'UI : pas du profil.
                         if let Some(t) = frag.as_table_mut() {
                             t.remove("preset");
+                        }
+                        if let Some(tid) = remap_main.as_deref() {
+                            remap_frag_vault(&mut frag, tid);
                         }
                         merge(&mut v, frag);
                     }
                     Effect::Set { set } => {
                         for (path, val) in set {
-                            let tv = yaml_to_toml(val, value.as_deref())?;
-                            set_path(&mut v, path, tv)?;
+                            let mut tv = yaml_to_toml(val, value.as_deref())?;
+                            let mapped_path = match remap_main.as_deref() {
+                                Some(tid) if path.starts_with("vaults.main.") => {
+                                    format!("vaults.{tid}.{}", &path["vaults.main.".len()..])
+                                }
+                                Some(tid) if path.ends_with(".vault") && tv.as_str() == Some("main") => {
+                                    tv = toml::Value::String(tid.to_string());
+                                    path.clone()
+                                }
+                                _ => path.clone(),
+                            };
+                            set_path(&mut v, &mapped_path, tv)?;
                         }
                     }
                 }
@@ -200,6 +228,27 @@ impl Questionnaire {
         }
         let text = toml::to_string(&v).map_err(|e| VkError::Config(e.to_string()))?;
         Profile::parse(&text)
+    }
+}
+
+fn remap_frag_vault(frag: &mut toml::Value, tid: &str) {
+    if let Some(vs) = frag.get_mut("vaults").and_then(|x| x.as_array_mut()) {
+        for item in vs {
+            if item.get("id").and_then(|i| i.as_str()) == Some("main") {
+                if let Some(t) = item.as_table_mut() {
+                    t.insert("id".into(), toml::Value::String(tid.to_string()));
+                }
+            }
+        }
+    }
+    if let Some(rs) = frag.get_mut("routing").and_then(|r| r.get_mut("rules")).and_then(|x| x.as_array_mut()) {
+        for r in rs {
+            if r.get("vault").and_then(|v| v.as_str()) == Some("main") {
+                if let Some(t) = r.as_table_mut() {
+                    t.insert("vault".into(), toml::Value::String(tid.to_string()));
+                }
+            }
+        }
     }
 }
 

@@ -69,8 +69,8 @@ fn load(presets_dir: &Path, id: &str) -> VkResult<Fragment> {
 /// Ajoute `frag` au profil sans rien écraser ; renvoie le profil et ce qui a changé.
 fn plan(profile: &Profile, id: &str, frag: &Fragment) -> VkResult<(Profile, PresetDiff)> {
     let mut p = profile.clone();
-    let vault = p.vaults.first_mut().ok_or_else(|| VkError::Config("aucun coffre configuré".into()))?;
-    let vault_id = vault.id.clone();
+    let vault_id = p.default_vault_id().ok_or_else(|| VkError::Config("aucun coffre configuré".into()))?.to_string();
+    let vault = p.vaults.iter_mut().find(|v| v.id == vault_id).ok_or_else(|| VkError::Config("aucun coffre configuré".into()))?;
     let mut diff = PresetDiff {
         id: id.into(),
         name: frag.preset.name.clone(),

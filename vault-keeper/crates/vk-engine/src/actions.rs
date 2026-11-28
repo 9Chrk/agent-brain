@@ -204,8 +204,16 @@ impl Engine {
                 r.system.push_str(
                     "\n\nATTENTION : ta réponse précédente était invalide. Respecte strictement le schéma et la liste de dossiers.",
                 );
+                if let Some(pc) = self.profile().provider(provider.id()) {
+                    let est = self.cost_of(provider, &r);
+                    crate::budget::check(self, pc, est.input_tokens + est.output_tokens, est.cost_usd)?;
+                }
             }
-            let (v, u) = provider.call_json(&r, schema, &self.cancel_token_for_job(job, provider.id()))?;
+            let est = self.cost_of(provider, &r);
+            self.set_inflight(job, Some((provider.id().to_string(), est.input_tokens + est.output_tokens, est.cost_usd)));
+            let call_res = provider.call_json(&r, schema, &self.cancel_token_for_job(job, provider.id()));
+            self.set_inflight(job, None);
+            let (v, u) = call_res?;
             self.record_usage_of(job, std::slice::from_ref(&u))?;
             match parse(&v) {
                 Ok(o) => return Ok(o),
@@ -312,7 +320,7 @@ impl Engine {
         let provider = self.provider(&provider_id)?;
         let est = self.cost_of(provider.as_ref(), &req);
         if let Some(pc) = &pcfg {
-            crate::budget::check(self, pc, est.input_tokens + est.output_tokens)?;
+            crate::budget::check(self, pc, est.input_tokens + est.output_tokens, est.cost_usd)?;
         }
         self.queue.put_artifact(&id, "prompt", format!("[système]\n{}\n\n[document]\n{}", req.system, req.prompt).as_bytes())?;
         self.queue.put_json(&id, "estimate", &est)?;
@@ -403,7 +411,7 @@ impl Engine {
         let attempt = (|| -> VkResult<ActionOutput> {
             let provider = self.provider(&rv.provider)?;
             let est = self.cost_of(provider.as_ref(), &rreq);
-            crate::budget::check(self, &rcfg, est.input_tokens + est.output_tokens)?;
+            crate::budget::check(self, &rcfg, est.input_tokens + est.output_tokens, est.cost_usd)?;
             self.hub.emit(Event::CostEstimated {
                 job_id: id.clone(),
                 provider: est.provider,

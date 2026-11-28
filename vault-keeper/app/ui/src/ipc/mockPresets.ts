@@ -64,8 +64,12 @@ export function presetOf(id: string): MockPreset {
   return p;
 }
 
+function targetVaultOf(profile: ProfileJson) {
+  return (profile.default_vault ? profile.vaults.find((v) => v.id === profile.default_vault) : undefined) ?? profile.vaults[0];
+}
+
 export function presetDiff(p: MockPreset, profile: ProfileJson): PresetDiff {
-  const have = profile.vaults[0]?.folders ?? {};
+  const have = targetVaultOf(profile)?.folders ?? {};
   const names = Object.keys(p.folders);
   const fresh = p.rules.filter((r) => !profile.routing.rules.some((x) => x.pattern === r.pattern));
   return {
@@ -86,7 +90,7 @@ export function presetInfo(p: MockPreset, profile: ProfileJson): PresetInfo {
 /** Ajout idempotent : ne touche ni aux dossiers ni aux règles existants. */
 export function applyMockPreset(p: MockPreset, profile: ProfileJson): [ProfileJson, PresetDiff] {
   const diff = presetDiff(p, profile);
-  const vault = profile.vaults[0];
+  const vault = targetVaultOf(profile);
   const vaults = profile.vaults.map((v) => (v === vault ? { ...v, folders: { ...v.folders, ...Object.fromEntries(diff.added_folders.map((n) => [n, { color: p.folders[n], default_type: "note" }])) } } : v));
   const rules = [...profile.routing.rules, ...diff.added_rules.map((r) => ({ pattern: r.pattern, on: "name" as const, action: "route" as const, vault: vault?.id, folder: r.folder ?? undefined, write_action: r.write_action ?? undefined }))];
   return [{ ...profile, vaults, routing: { rules } }, diff];

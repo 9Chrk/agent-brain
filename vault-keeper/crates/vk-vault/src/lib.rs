@@ -29,6 +29,37 @@ pub fn sha256_hex(data: &[u8]) -> String {
     hex::encode(Sha256::digest(data))
 }
 
+/// Verrou exclusif inter-processus maintenu par le noyau jusqu'au `Drop` (ou fin du process).
+#[derive(Debug)]
+pub struct FileLock(#[allow(dead_code)] File);
+
+/// Tente d'acquérir un verrou exclusif non bloquant sur `path`.
+/// Renvoie `Ok(None)` si un autre descripteur vivant détient déjà le verrou.
+pub fn try_lock_exclusive(path: &Path) -> VkResult<Option<FileLock>> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|e| VkError::Other(format!("verrou {}: {e}", parent.display())))?;
+    }
+    let f = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(path)
+        .map_err(|e| VkError::Other(format!("verrou {}: {e}", path.display())))?;
+    match f.try_lock() {
+        Ok(()) => Ok(Some(FileLock(f))),
+        Err(fs::TryLockError::WouldBlock) => Ok(None),
+        Err(fs::TryLockError::Error(e)) => Err(VkError::Other(format!("verrou {}: {e}", path.display()))),
+    }
+}
+
+/// Indique si `path` est actuellement verrouillé par un processus actif.
+pub fn is_file_locked(path: &Path) -> bool {
+    if !path.exists() {
+        return false;
+    }
+    matches!(try_lock_exclusive(path), Ok(None))
+}
+
 /// État avant/après d'une op appliquée, stocké par `vk-queue` pour l'annulation.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UndoEntry {
@@ -220,6 +251,11 @@ impl Vault {
     /// Empreinte actuelle d'un fichier (None s'il n'existe pas).
     pub fn fingerprint(&self, rel: &str) -> VkResult<Option<String>> {
         Ok(self.read(rel)?.map(|c| sha256_hex(c.as_bytes())))
+    }
+
+    /// Verrou exclusif du coffre (utile pour sérialiser `git` avec les écritures atomiques).
+    pub fn lock_guard(&self) -> VkResult<File> {
+        self.lock()
     }
 
     fn lock(&self) -> VkResult<File> {

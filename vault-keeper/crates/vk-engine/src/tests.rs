@@ -1417,3 +1417,59 @@ fn edited_approve_detects_concurrent_edit_and_purge_cleans_fts() {
     env.e.purge(&j2.id).unwrap();
     assert!(env.e.search("\"Sous-groupes\"", Some("main"), 5).unwrap().is_empty(), "note retirée de FTS5 après purge");
 }
+
+#[test]
+fn daemon_lock_prevents_second_daemon_and_skips_false_crash_recovery() {
+    let env = env("auto", "");
+    let h = env.e.spawn_daemon().unwrap();
+    // Un second démon sur le même profil est refusé immédiatement :
+    assert!(env.e.spawn_daemon().is_err(), "second démon refusé tant que daemon.lock est tenu");
+
+    // Un job `Running` n'est PAS remis en `Queued` par un second `Engine::open` (ex. `vk status`) :
+    let j = drop_file(&env, "en-cours.md", "travail actif");
+    env.e.queue.set_state(&j.id, JobState::Running, None).unwrap();
+    let e_cli = Engine::open(env.e.paths.clone(), presets(), Arc::new(vk_secrets::MemoryStore::default())).unwrap();
+    assert_eq!(e_cli.queue.get(&j.id).unwrap().unwrap().state, JobState::Running, "aucune fausse reprise tant que le démon vit");
+
+    // Une fois le démon arrêté (`drop(h)`), un nouvel `Engine::open` reprend bien le job orphelin :
+    drop(h);
+    let e_after = Engine::open(env.e.paths.clone(), presets(), Arc::new(vk_secrets::MemoryStore::default())).unwrap();
+    assert_eq!(e_after.queue.get(&j.id).unwrap().unwrap().state, JobState::Queued, "reprise après arrêt effectif du démon");
+}
+
+#[test]
+fn self_ingestion_inside_vault_is_refused() {
+    let env = env("auto", "");
+    let inside = env.vault.join("01-Cours/Groupes.md");
+    let err = env.e.submit_file(&inside, SourceKind::Drop, None).unwrap_err().to_string();
+    assert!(err.contains("anti-boucle"), "{err}");
+}
+
+#[test]
+fn budget_rollover_and_profile_update_wake_waiting_budget_jobs() {
+    let env = env("auto", "");
+    let mut p = env.e.profile();
+    p.providers.iter_mut().find(|x| x.id == "cloud").unwrap().budget =
+        Some(vk_config::BudgetCfg { daily_tokens: Some(10), monthly_cost: None, mode: vk_config::BudgetMode::Hard });
+    env.e.set_profile(p.clone()).unwrap();
+    let cloud = Mock::new("cloud", ProviderKind::Api, distill_reply("01-Cours"));
+    env.e.set_provider_override("cloud", cloud);
+    let j = drop_file(&env, "b.md", &"mot ".repeat(200));
+    env.e.run_until_idle(10).unwrap();
+    assert_eq!(job(&env, &j.id).state, JobState::WaitingBudget);
+
+    // Une reprise de pause ne réveille PAS abusivement `WaitingBudget` :
+    env.e.set_pause(PauseScope::Global, false).unwrap();
+    assert_eq!(job(&env, &j.id).state, JobState::WaitingBudget);
+
+    // Simule un changement de jour UTC (`budget_day` antérieur) + hausse du budget :
+    p.providers.iter_mut().find(|x| x.id == "cloud").unwrap().budget =
+        Some(vk_config::BudgetCfg { daily_tokens: Some(100_000), monthly_cost: None, mode: vk_config::BudgetMode::Hard });
+    env.e.queue.set_meta("budget_day", "2020-01-01").unwrap();
+    // Même sans `set_profile`, `run_once` détecte le changement de jour ; ici on vérifie d'abord le rollover :
+    env.e.set_profile(p).unwrap();
+    env.e.queue.set_state(&j.id, JobState::WaitingBudget, Some("test rollover")).unwrap();
+    env.e.queue.set_meta("budget_day", "2020-01-01").unwrap();
+    env.e.run_until_idle(10).unwrap();
+    assert_eq!(job(&env, &j.id).state, JobState::Applied, "réveillé et appliqué après rollover journalier");
+}
