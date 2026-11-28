@@ -154,8 +154,11 @@ export function AsciiBackground({ state, enabled }: { state: Partial<SceneState>
     window.addEventListener("resize", resize);
     reduced.addEventListener("change", vis);
     dark.addEventListener("change", theme);
-    const themeObs = new MutationObserver(theme);
-    themeObs.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    const themeObs = new MutationObserver(() => {
+      theme();
+      mask();
+    });
+    themeObs.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "data-material"] });
     // Mesure (DevTools / tests headless) : coût par image du Worker, en ms.
     const win = window as Window & { __vkAsciiStats?: () => Promise<unknown> };
     win.__vkAsciiStats = () =>
