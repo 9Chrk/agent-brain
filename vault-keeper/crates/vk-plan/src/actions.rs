@@ -71,15 +71,13 @@ fn no_md(p: &str) -> &str {
 }
 
 fn frontmatter(title: &str, note_type: &str, tags: &[String], source: &str, job_id: &str, today: &str) -> Vec<(String, String)> {
-    vec![
-        ("title".into(), clean_title(title)),
-        ("type".into(), note_type.into()),
-        ("tags".into(), tags_value(tags, note_type)),
-        ("source".into(), format!("[[{source}]]")),
-        ("created".into(), today.into()),
-        ("updated".into(), today.into()),
-        ("vk_job".into(), job_id.into()),
-    ]
+    let mut fm =
+        vec![("title".into(), clean_title(title)), ("type".into(), note_type.into()), ("tags".into(), tags_value(tags, note_type))];
+    if !source.trim().is_empty() {
+        fm.push(("source".into(), format!("[[{}]]", source.trim())));
+    }
+    fm.extend([("created".into(), today.into()), ("updated".into(), today.into()), ("vk_job".into(), job_id.into())]);
+    fm
 }
 
 fn finish(input: &Common<'_>, ops: Vec<WriteOp>, confidence: f32, rationale: &str) -> VkResult<WritePlan> {
@@ -175,8 +173,8 @@ pub fn merge(c: &Common<'_>, out: &MergeOutput) -> VkResult<WritePlan> {
     }
     let path = unique_note_path(c.vault, &out.folder, &out.title);
     let mut fm = frontmatter(&out.title, "note", &out.tags, c.source, c.job_id, c.today);
-    let from = targets.iter().map(|t| format!("[[{t}]]")).collect::<Vec<_>>().join(", ");
-    fm.push(("merged_from".into(), from));
+    let from = targets.iter().map(|t| format!("\"[[{}]]\"", t.replace('"', "'"))).collect::<Vec<_>>().join(", ");
+    fm.push(("merged_from".into(), format!("[{from}]")));
     let title = clean_title(&out.title);
     let body = format!("# {title}\n\n{}", out.body.trim());
     let mut ops = vec![WriteOp::CreateNote { path: path.clone(), frontmatter: fm, body }];

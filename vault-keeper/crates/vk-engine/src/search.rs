@@ -9,21 +9,11 @@ use regex::Regex;
 use std::sync::OnceLock;
 use vk_queue::{NoteDoc, SearchHit};
 use vk_types::VkResult;
-use vk_vault::render::split_frontmatter;
+use vk_vault::render::extract_meta;
 use vk_vault::sha256_hex;
 
 /// Notes générées, jamais indexées (comme `00-Index/QUALITE` en Python).
 const SKIP_PREFIXES: &[&str] = &["00-Index/QUALITE", "00-Index/AUTO-INDEX"];
-
-fn unquote(s: &str) -> &str {
-    s.trim().trim_matches(|c| c == '"' || c == '\'')
-}
-
-/// `[a, b]`, `a, b` ou `a` → liste de mots-clés (sans `#`).
-fn parse_tags(raw: &str) -> Vec<String> {
-    let inner = raw.trim().trim_start_matches('[').trim_end_matches(']');
-    inner.split(',').map(|t| unquote(t).trim_start_matches('#').trim().to_string()).filter(|t| !t.is_empty()).collect()
-}
 
 fn clean_body(body: &str) -> String {
     static LINK: OnceLock<Regex> = OnceLock::new();
@@ -31,16 +21,27 @@ fn clean_body(body: &str) -> String {
     link.replace_all(body, "$1").chars().filter(|c| !"*_#>`".contains(*c)).collect()
 }
 
-/// (titre, tags, corps nettoyé) d'une note Markdown brute.
+/// (titre, tags + alias, corps nettoyé) d'une note Markdown brute.
 fn extract(rel: &str, text: &str) -> (String, Vec<String>, String) {
-    let (fields, _, body) = split_frontmatter(text);
-    let get = |k: &str| fields.iter().find(|(key, _)| key == k).map(|(_, v)| v.as_str());
-    let title = get("title")
-        .map(unquote)
-        .filter(|t| !t.is_empty())
-        .map(String::from)
-        .unwrap_or_else(|| rel.rsplit('/').next().unwrap_or(rel).to_string());
-    let tags = get("tags").map(parse_tags).unwrap_or_default();
+    let meta = extract_meta(rel, text);
+    let (_, _, body) = vk_vault::render::split_frontmatter(text);
+    let mut tags = meta.tags;
+    if let Some(nt) = meta.note_type {
+        if !tags.iter().any(|t| t.eq_ignore_ascii_case(&nt)) {
+            tags.push(nt);
+        }
+    }
+    let mut title = meta.title;
+    if !meta.aliases.is_empty() {
+        // Ajoute les alias au corps indexé sans polluer l'affichage du titre.
+        let mut full_body = clean_body(body);
+        full_body.push('\n');
+        full_body.push_str(&meta.aliases.join(" "));
+        return (title, tags, full_body);
+    }
+    if title.is_empty() {
+        title = rel.rsplit('/').next().unwrap_or(rel).to_string();
+    }
     (title, tags, clean_body(body))
 }
 
@@ -88,6 +89,16 @@ impl Engine {
             self.reindex(vault)?;
         }
         self.queue.search(query, vault, limit)
+    }
+
+    /// Lit le contenu Markdown brut d'une note du coffre (lecture seule, bornée par la jail).
+    pub fn read_note(&self, vault: &str, path: &str) -> VkResult<String> {
+        let rel = path.trim().trim_end_matches(".md");
+        if rel.is_empty() {
+            return Err(vk_types::VkError::Config("chemin de note vide".into()));
+        }
+        let file = format!("{rel}.md");
+        self.open_vault(vault)?.read(&file)?.ok_or_else(|| vk_types::VkError::Config(format!("note introuvable : {rel}")))
     }
 
     /// URL `obsidian://open?…` d'une note trouvée par la recherche. Le chemin

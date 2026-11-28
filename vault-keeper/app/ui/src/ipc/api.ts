@@ -271,6 +271,8 @@ export interface Backend {
   searchNotes(query: string, vault?: string, limit?: number): Promise<SearchHit[]>;
   /** Ouvre une note trouvée par la recherche (le moteur vérifie qu'elle existe dans le coffre). */
   openNote(vault: string, path: string): Promise<void>;
+  /** Lit le contenu Markdown brut d'une note du coffre (lecture seule). */
+  readNote(vault: string, path: string): Promise<string>;
   /** Réindexe un coffre (ou tous) ; renvoie le nombre de notes mises à jour. */
   reindexNotes(vault?: string): Promise<number>;
   questionnaire(): Promise<Question[]>;
@@ -337,6 +339,7 @@ function tauriBackend(invoke: Invoke, listen: (cb: (e: Event) => void) => Promis
     routeTest: (name, content) => invoke("route_test", { name, content }),
     searchNotes: (query, vault, limit) => invoke("search_notes", { query, vault: vault ?? null, limit: limit ?? 30 }),
     openNote: (vault, path) => invoke("open_note", { vault, path }),
+    readNote: (vault, path) => invoke("read_note", { vault, path }),
     reindexNotes: (vault) => invoke("reindex_notes", { vault: vault ?? null }),
     questionnaire: () => invoke("questionnaire"),
     finishOnboarding: (answers) => invoke("finish_onboarding", { answers }),

@@ -1,0 +1,232 @@
+.md-view {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  color: var(--fg);
+  font-size: 13.5px;
+  line-height: 1.6;
+}
+
+.md-fm {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  background: var(--bg-2);
+  font-size: 11.5px;
+}
+
+.md-fm-row {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+}
+
+.md-fm-row dt {
+  color: var(--fg-faint);
+  font-family: var(--mono);
+  text-transform: lowercase;
+}
+
+.md-fm-row dd {
+  margin: 0;
+  color: var(--fg-muted);
+}
+
+.md-body h1 { font-size: 19px; font-weight: 600; margin: 4px 0 8px; letter-spacing: -0.015em; }
+.md-body h2 { font-size: 15.5px; font-weight: 600; margin: 14px 0 6px; padding-bottom: 4px; border-bottom: 1px solid var(--border); }
+.md-body h3 { font-size: 14px; font-weight: 600; margin: 12px 0 4px; }
+.md-body h4 { font-size: 13px; font-weight: 600; margin: 10px 0 4px; color: var(--fg-muted); }
+
+.md-p { margin: 0 0 10px; }
+
+.md-body code {
+  font-family: var(--mono);
+  font-size: 12px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--bg-2);
+  border: 1px solid var(--border);
+}
+
+.md-code {
+  margin: 8px 0 12px;
+  padding: 10px 12px;
+  border-radius: var(--r);
+  background: var(--bg-2);
+  border: 1px solid var(--border);
+  overflow-x: auto;
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.md-code code {
+  padding: 0;
+  border: none;
+  background: transparent;
+}
+
+.md-list,
+.md-olist {
+  margin: 0 0 10px;
+  padding-left: 20px;
+}
+
+.md-list li,
+.md-olist li {
+  margin: 3px 0;
+}
+
+.md-task {
+  list-style: none;
+  margin-left: -18px;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.md-task input[type="checkbox"] {
+  margin-top: 4px;
+  accent-color: var(--accent);
+}
+
+.md-wiki {
+  display: inline;
+  padding: 0 3px;
+  border: none;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--accent) 40%, transparent);
+}
+
+.md-wiki:hover {
+  background: color-mix(in srgb, var(--accent) 24%, transparent);
+}
+
+.md-tag {
+  display: inline-block;
+  padding: 0 5px;
+  border-radius: 99px;
+  background: var(--bg-2);
+  border: 1px solid var(--border);
+  color: var(--fg-muted);
+  font-family: var(--mono);
+  font-size: 11px;
+}
+
+.md-callout,
+.md-quote {
+  margin: 8px 0 12px;
+  padding: 10px 12px;
+  border-left: 3px solid var(--accent);
+  border-radius: 0 var(--r) var(--r) 0;
+  background: var(--bg-2);
+}
+
+.md-callout-warn,
+.md-callout-warning,
+.md-callout-caution {
+  border-left-color: var(--warn);
+}
+
+.md-callout-title {
+  font-weight: 600;
+  font-size: 12.5px;
+  margin-bottom: 4px;
+  color: var(--fg);
+}
+
+.md-callout p,
+.md-quote p {
+  margin: 2px 0;
+  color: var(--fg-muted);
+}
+
+.md-hr {
+  border: none;
+  border-top: 1px solid var(--border);
+  margin: 12px 0;
+}
+
+.md-table-wrap {
+  overflow-x: auto;
+  margin: 8px 0 12px;
+}
+
+.md-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+
+.md-table th,
+.md-table td {
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  text-align: left;
+}
+
+.md-table th {
+  background: var(--bg-2);
+  font-weight: 600;
+}
+
+/* Panneau latéral générique de lecture de note */
+.note-drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: rgba(0, 0, 0, 0.45);
+  display: flex;
+  justify-content: flex-end;
+}
+
+.note-drawer {
+  width: min(680px, 92vw);
+  height: 100%;
+  background: var(--bg-1);
+  border-left: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  box-shadow: -16px 0 40px rgba(0, 0, 0, 0.35);
+}
+
+.note-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--border);
+}
+
+.note-drawer-title {
+  min-width: 0;
+}
+
+.note-drawer-title h2 {
+  margin: 0;
+  font-size: 15px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.note-drawer-title .muted {
+  font-size: 11.5px;
+  font-family: var(--mono);
+}
+
+.note-drawer-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 18px 22px 32px;
+}

@@ -68,11 +68,11 @@ pub fn build(input: PlanInput<'_>) -> VkResult<WritePlan> {
         ("title".to_string(), input.title.replace(['\n', '\r'], " ")),
         ("type".to_string(), input.note_type.to_string()),
         ("tags".to_string(), tags_value(input.tags, input.note_type)),
-        ("source".to_string(), format!("[[{}]]", input.source)),
-        ("created".to_string(), today.clone()),
-        ("updated".to_string(), today),
-        ("vk_job".to_string(), input.job_id.to_string()),
     ];
+    if !input.source.trim().is_empty() {
+        fm.push(("source".to_string(), format!("[[{}]]", input.source.trim())));
+    }
+    fm.extend([("created".to_string(), today.clone()), ("updated".to_string(), today), ("vk_job".to_string(), input.job_id.to_string())]);
     if !input.summary.trim().is_empty() {
         fm.push(("summary".to_string(), input.summary.trim().to_string()));
     }

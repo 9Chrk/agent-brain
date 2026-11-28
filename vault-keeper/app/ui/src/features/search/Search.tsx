@@ -4,6 +4,7 @@ import type { ScreenProps } from "../../nav";
 import { useVk } from "../../store";
 import { EngravingBackground, type Tint } from "./EngravingBackground";
 import { Icon } from "../../components/Icon";
+import { NoteDrawer, type NoteTarget } from "../../components/NoteDrawer";
 import { filterHits, highlight, parseSnippet, pushRecent, queryTerms, relevance, splitPath, stepIndex, vaultCounts, vaultOptions, type Segment } from "./logic";
 import "./search.css";
 
@@ -58,11 +59,13 @@ export function Search({ ascii }: ScreenProps) {
   const [recent, setRecent] = useState<string[]>(() => load("vk.search.recent", []));
   const [tint] = useState<Tint>(() => load<Tint>("vk.search.tint", "theme"));
   const [busy, setBusy] = useState(false);
+  const [previewNote, setPreviewNote] = useState<NoteTarget | null>(null);
   const [root, setRoot] = useState<HTMLElement | null>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const end = useRef<HTMLDivElement>(null);
   const thread = useRef<HTMLDivElement>(null);
   const seq = useRef(0);
+  const lastSubmitted = useRef("");
 
   const profileVaults = useMemo(() => status?.vaults.map(([id]) => id) ?? [], [status]);
   const allHits = useMemo(() => turns.flatMap((t) => t.hits ?? []), [turns]);
@@ -70,17 +73,13 @@ export function Search({ ascii }: ScreenProps) {
 
   useEffect(() => save("vk.search.recent", recent), [recent]);
   const empty = turns.length === 0;
-  // le composeur change de place (centre → bas) au premier tour : le champ est remonté, on lui rend le focus
   useEffect(() => {
     input.current?.focus();
   }, [empty]);
-  // accolades obligatoires : scrollIntoView renvoie une promesse dans les Chromium récents,
-  // et un effet qui renvoie autre chose qu'une fonction fait planter React au démontage
   useEffect(() => {
     end.current?.scrollIntoView({ block: "end", behavior: "smooth" });
   }, [turns]);
 
-  // « / » place le curseur dans le champ, où que l'on soit sur l'écran
   useEffect(() => {
     const k = (e: globalThis.KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
@@ -94,28 +93,47 @@ export function Search({ ascii }: ScreenProps) {
   }, []);
 
   const run = useCallback(
-    async (query: string) => {
+    async (query: string, opts?: { live?: boolean }) => {
       const text = query.trim();
       if (!b || !text) return;
       const id = ++seq.current;
-      setTurns((ts) => [...ts.slice(-5), { id, query: text, hits: null }]);
-      setRecent((r) => pushRecent(r, text));
-      setQ("");
+      lastSubmitted.current = text;
+      setTurns((ts) => {
+        if (opts?.live && ts.length > 0) {
+          return [...ts.slice(0, -1), { id, query: text, hits: null }];
+        }
+        return [...ts.slice(-5), { id, query: text, hits: null }];
+      });
+      if (!opts?.live) {
+        setRecent((r) => pushRecent(r, text));
+        setQ(text);
+      }
       setBusy(true);
       const t0 = performance.now();
-      // un seul coffre filtré : le moteur restreint lui-même ; sinon tri côté UI
       const only = sel.size === 1 ? [...sel][0] : undefined;
       try {
         const hits = await b.searchNotes(text, only, 40);
+        if (id !== seq.current) return;
         setTurns((ts) => ts.map((t) => (t.id === id ? { ...t, hits, ms: Math.round(performance.now() - t0) } : t)));
       } catch (e) {
+        if (id !== seq.current) return;
         setTurns((ts) => ts.map((t) => (t.id === id ? { ...t, hits: [], error: String(e) } : t)));
       } finally {
-        setBusy(false);
+        if (id === seq.current) setBusy(false);
       }
     },
     [b, sel],
   );
+
+  // Recherche en direct (débouncée à 280 ms) dès 2 caractères pour itérer sans perdre sa saisie.
+  useEffect(() => {
+    const text = q.trim();
+    if (!b || text.length < 2 || text === lastSubmitted.current) return;
+    const t = setTimeout(() => {
+      void run(text, { live: true });
+    }, 280);
+    return () => clearTimeout(t);
+  }, [b, q, run]);
 
   const open = async (h: SearchHit) => {
     try {
@@ -127,7 +145,8 @@ export function Search({ ascii }: ScreenProps) {
   };
 
   const copyLink = async (h: SearchHit) => {
-    const link = `[[${splitPath(h.path).name}]]`;
+    const cleanPath = h.path.replace(/\.md$/, "");
+    const link = `[[${cleanPath}]]`;
     try {
       await navigator.clipboard.writeText(link);
       toast(`Lien copié : ${link}`, "ok");
@@ -146,7 +165,14 @@ export function Search({ ascii }: ScreenProps) {
     }
   };
 
-  /** Résultats du dernier tour, dans l'ordre affiché. */
+  const insertFacet = (snippet: string) => {
+    setQ((cur) => {
+      const base = cur.trim();
+      return base ? `${base} ${snippet}` : snippet;
+    });
+    input.current?.focus();
+  };
+
   const lastHits = () => Array.from(thread.current?.querySelectorAll<HTMLButtonElement>(".turn:last-of-type .hit-open") ?? []);
 
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -155,6 +181,7 @@ export function Search({ ascii }: ScreenProps) {
       void run(q);
     } else if (e.key === "Escape") {
       setQ("");
+      lastSubmitted.current = "";
     } else if (e.key === "ArrowDown" && !q) {
       const first = lastHits()[0];
       if (first) {
@@ -167,7 +194,6 @@ export function Search({ ascii }: ScreenProps) {
     }
   };
 
-  // ↑↓ d'un résultat à l'autre ; Échap (ou ↑ sur le premier) rend la main au champ
   const onThreadKey = (e: KeyboardEvent<HTMLDivElement>) => {
     const t = e.target as HTMLElement;
     if (!t.classList.contains("hit-open")) return;
@@ -188,7 +214,6 @@ export function Search({ ascii }: ScreenProps) {
   };
 
   const typed = q.trim().toLowerCase();
-  // seulement l'historique réel (pas d'exemples inventés) : 3 au repos, celles qui correspondent pendant la frappe
   const suggestions = (typed ? recent.filter((r) => r.toLowerCase().includes(typed) && r.toLowerCase() !== typed) : recent).slice(0, 3);
   const only = sel.size === 1 ? [...sel][0] : "";
 
@@ -208,7 +233,7 @@ export function Search({ ascii }: ScreenProps) {
         ref={input}
         rows={1}
         value={q}
-        placeholder="Titres, tags, contenu… (Entrée pour lancer)"
+        placeholder='Titres, tags, contenu… (ex. tag:maths folder:01-Cours "phrase exacte" -brouillon)'
         onChange={(e) => setQ(e.target.value)}
         onKeyDown={onKey}
         spellCheck={false}
@@ -227,9 +252,32 @@ export function Search({ ascii }: ScreenProps) {
           </select>
           <Icon name="chevron" size={12} />
         </label>
-        <button type="submit" className="send" disabled={!q.trim() || busy} aria-label="Lancer la recherche" title="Entrée">
-          {busy ? "◌" : <Icon name="send" size={15} />}
-        </button>
+        <div className="row" style={{ gap: 6, marginLeft: "auto" }}>
+          <button type="button" className="btn btn-sm btn-ghost" onClick={() => insertFacet("tag:")} title="Filtrer par tag">
+            tag:
+          </button>
+          <button type="button" className="btn btn-sm btn-ghost" onClick={() => insertFacet("folder:")} title="Filtrer par dossier">
+            folder:
+          </button>
+          {q && (
+            <button
+              type="button"
+              className="btn btn-sm btn-ghost"
+              onClick={() => {
+                setQ("");
+                lastSubmitted.current = "";
+                input.current?.focus();
+              }}
+              aria-label="Effacer la requête"
+              title="Effacer (Échap)"
+            >
+              ✕
+            </button>
+          )}
+          <button type="submit" className="send" disabled={!q.trim() || busy} aria-label="Lancer la recherche" title="Entrée">
+            {busy ? "◌" : <Icon name="send" size={15} />}
+          </button>
+        </div>
       </div>
     </form>
   );
@@ -265,7 +313,15 @@ export function Search({ ascii }: ScreenProps) {
           <h1 className="sr-only">Recherche</h1>
           <div className="thread" aria-live="polite" ref={thread} onKeyDown={onThreadKey}>
             {turns.map((t) => (
-              <TurnView key={t.id} t={t} sel={sel} onOpen={open} onCopy={copyLink} onFilter={(v) => setSel(new Set([v]))} />
+              <TurnView
+                key={t.id}
+                t={t}
+                sel={sel}
+                onOpen={open}
+                onPreview={(h) => setPreviewNote({ vault: h.vault, path: h.path, title: h.title })}
+                onCopy={copyLink}
+                onFilter={(v) => setSel(new Set([v]))}
+              />
             ))}
             <div ref={end} />
           </div>
@@ -283,11 +339,27 @@ export function Search({ ascii }: ScreenProps) {
           </div>
         </>
       )}
+
+      <NoteDrawer note={previewNote} onClose={() => setPreviewNote(null)} onNavigate={setPreviewNote} />
     </div>
   );
 }
 
-function TurnView({ t, sel, onOpen, onCopy, onFilter }: { t: Turn; sel: Set<string>; onOpen: (h: SearchHit) => void; onCopy: (h: SearchHit) => void; onFilter: (v: string) => void }) {
+function TurnView({
+  t,
+  sel,
+  onOpen,
+  onPreview,
+  onCopy,
+  onFilter,
+}: {
+  t: Turn;
+  sel: Set<string>;
+  onOpen: (h: SearchHit) => void;
+  onPreview: (h: SearchHit) => void;
+  onCopy: (h: SearchHit) => void;
+  onFilter: (v: string) => void;
+}) {
   const terms = useMemo(() => queryTerms(t.query), [t.query]);
   const shown = t.hits ? filterHits(t.hits, sel) : [];
   const best = t.hits?.[0]?.score ?? 0;
@@ -335,7 +407,7 @@ function TurnView({ t, sel, onOpen, onCopy, onFilter }: { t: Turn; sel: Set<stri
                     <li key={`${h.vault}/${h.path}`} className="hit" style={{ animationDelay: `${Math.min(i, 10) * 35}ms` }}>
                       <div className="hit-head">
                         <h3>
-                          <button type="button" className="hit-open" onClick={() => onOpen(h)} title="Ouvrir dans Obsidian (Entrée)">
+                          <button type="button" className="hit-open" onClick={() => onPreview(h)} title="Lire l'aperçu (Entrée)">
                             <Marked segs={highlight(h.title || name, terms)} />
                           </button>
                         </h3>
@@ -353,6 +425,10 @@ function TurnView({ t, sel, onOpen, onCopy, onFilter }: { t: Turn; sel: Set<stri
                         <Marked segs={parseSnippet(h.snippet)} />
                       </p>
                       <div className="hit-actions">
+                        <button type="button" className="btn btn-sm" onClick={() => onPreview(h)}>
+                          <Icon name="search" size={14} />
+                          Aperçu
+                        </button>
                         <button type="button" className="btn btn-sm" onClick={() => onOpen(h)}>
                           <Icon name="open" size={14} />
                           Ouvrir dans Obsidian

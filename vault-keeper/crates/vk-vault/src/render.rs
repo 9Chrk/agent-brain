@@ -13,14 +13,188 @@ fn fm_re() -> &'static Regex {
 }
 
 /// (champs simples, bloc brut, corps).
+/// Gère les scalaires sur une ligne ainsi que les listes YAML multi-lignes (`- item`)
+/// courantes dans Obsidian (`tags`, `aliases`, `merged_from`).
 pub fn split_frontmatter(text: &str) -> (Vec<(String, String)>, &str, &str) {
     let Some(m) = fm_re().find(text) else {
         return (vec![], "", text);
     };
     let caps = fm_re().captures(text).expect("match");
-    let key = Regex::new(r"^([A-Za-z_][\w-]*)\s*:\s*(.*)$").expect("regex");
-    let fields = caps[1].lines().filter_map(|l| key.captures(l).map(|c| (c[1].to_string(), c[2].trim().to_string()))).collect();
+    static KEY: OnceLock<Regex> = OnceLock::new();
+    let key = KEY.get_or_init(|| Regex::new(r"^([A-Za-z_][\w-]*)\s*:\s*(.*)$").expect("regex"));
+    let mut fields: Vec<(String, String)> = vec![];
+    let mut cur_key: Option<String> = None;
+    let mut cur_items: Vec<String> = vec![];
+
+    let flush_list = |fields: &mut Vec<(String, String)>, cur_key: &mut Option<String>, cur_items: &mut Vec<String>| {
+        if let Some(k) = cur_key.take() {
+            if !cur_items.is_empty() {
+                let joined = std::mem::take(cur_items).join(", ");
+                fields.push((k, format!("[{joined}]")));
+            } else {
+                fields.push((k, String::new()));
+            }
+        }
+    };
+
+    for raw_line in caps[1].lines() {
+        let trimmed = raw_line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        // Élément de liste indenté (ou au même niveau) rattaché à la clé précédente sans valeur scalaire.
+        if cur_key.is_some() {
+            if let Some(rest) = trimmed.strip_prefix("- ") {
+                let item = rest.trim();
+                if !item.is_empty() {
+                    cur_items.push(item.to_string());
+                }
+                continue;
+            }
+            if trimmed == "-" {
+                continue;
+            }
+            // Ligne de continuation non-liste : on referme la clé en cours.
+            flush_list(&mut fields, &mut cur_key, &mut cur_items);
+        }
+        if let Some(c) = key.captures(raw_line) {
+            let k = c[1].to_string();
+            let v = c[2].trim().to_string();
+            if v.is_empty() {
+                cur_key = Some(k);
+            } else {
+                fields.push((k, v));
+            }
+        }
+    }
+    flush_list(&mut fields, &mut cur_key, &mut cur_items);
     (fields, &text[..m.end()], &text[m.end()..])
+}
+
+fn unquote_yaml(s: &str) -> &str {
+    let t = s.trim();
+    if t.len() >= 2 && ((t.starts_with('"') && t.ends_with('"')) || (t.starts_with('\'') && t.ends_with('\''))) {
+        &t[1..t.len() - 1]
+    } else {
+        t
+    }
+}
+
+/// Analyse une valeur de liste YAML (`[a, "b, c"]`, `a, b` ou scalaire unique).
+pub fn parse_yaml_list(raw: &str) -> Vec<String> {
+    let trimmed = raw.trim();
+    let inner = trimmed.strip_prefix('[').and_then(|s| s.strip_suffix(']')).unwrap_or(trimmed);
+    let mut items = vec![];
+    let mut buf = String::new();
+    let mut quote: Option<char> = None;
+    let mut escape = false;
+    for ch in inner.chars() {
+        if escape {
+            buf.push(ch);
+            escape = false;
+            continue;
+        }
+        if let Some(q) = quote {
+            if ch == '\\' && q == '"' {
+                escape = true;
+            } else if ch == q {
+                quote = None;
+            } else {
+                buf.push(ch);
+            }
+            continue;
+        }
+        match ch {
+            '"' | '\'' => quote = Some(ch),
+            ',' => {
+                let v = unquote_yaml(&buf).trim().to_string();
+                if !v.is_empty() {
+                    items.push(v);
+                }
+                buf.clear();
+            }
+            _ => buf.push(ch),
+        }
+    }
+    let last = unquote_yaml(&buf).trim().to_string();
+    if !last.is_empty() {
+        items.push(last);
+    }
+    items
+}
+
+/// Extrait les `#tags` Obsidian dans le corps Markdown (hors blocs de code et URLs).
+pub fn extract_inline_tags(body: &str) -> Vec<String> {
+    static TAG: OnceLock<Regex> = OnceLock::new();
+    let re = TAG.get_or_init(|| Regex::new(r"(?:^|[\s(\[])#([A-Za-zÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ0-9_/-]{1,48})").expect("regex"));
+    let mut out = vec![];
+    let mut in_fence = false;
+    for line in body.lines() {
+        let t = line.trim_start();
+        if t.starts_with("```") || t.starts_with("~~~") {
+            in_fence = !in_fence;
+            continue;
+        }
+        if in_fence || t.starts_with('#') && t.chars().nth(1).is_some_and(|c| c == ' ' || c == '#') {
+            continue;
+        }
+        // Retire les segments de code inline `...` pour éviter les faux positifs.
+        let mut clean = String::with_capacity(line.len());
+        let mut in_code = false;
+        for ch in line.chars() {
+            if ch == '`' {
+                in_code = !in_code;
+            } else if !in_code {
+                clean.push(ch);
+            }
+        }
+        for c in re.captures_iter(&clean) {
+            let tag = c[1].trim_end_matches('/').to_string();
+            // Ignore les couleurs hexadécimales (#fff, #a1b2c3).
+            if (tag.len() == 3 || tag.len() == 6) && tag.chars().all(|x| x.is_ascii_hexdigit()) {
+                continue;
+            }
+            if !tag.is_empty() && !out.iter().any(|existing: &String| existing.eq_ignore_ascii_case(&tag)) {
+                out.push(tag);
+            }
+        }
+    }
+    out
+}
+
+/// Métadonnées structurées extraites d'une note Markdown (frontmatter + corps).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NoteMeta {
+    pub title: String,
+    pub note_type: Option<String>,
+    pub tags: Vec<String>,
+    pub aliases: Vec<String>,
+}
+
+/// Extrait titre, type, tags (frontmatter + inline `#tags`) et alias d'une note.
+pub fn extract_meta(rel: &str, text: &str) -> NoteMeta {
+    let (fields, _, body) = split_frontmatter(text);
+    let get = |k: &str| fields.iter().find(|(key, _)| key == k).map(|(_, v)| v.as_str());
+    let title = get("title")
+        .map(unquote_yaml)
+        .filter(|t| !t.is_empty())
+        .map(String::from)
+        .unwrap_or_else(|| rel.trim_end_matches(".md").rsplit('/').next().unwrap_or(rel).to_string());
+    let note_type = get("type").map(unquote_yaml).filter(|t| !t.is_empty()).map(String::from);
+    let mut tags: Vec<String> = get("tags")
+        .map(parse_yaml_list)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|t| t.trim_start_matches('#').trim().to_string())
+        .filter(|t| !t.is_empty())
+        .collect();
+    for inline in extract_inline_tags(body) {
+        if !tags.iter().any(|t| t.eq_ignore_ascii_case(&inline)) {
+            tags.push(inline);
+        }
+    }
+    let aliases = get("aliases").or_else(|| get("alias")).map(parse_yaml_list).unwrap_or_default();
+    NoteMeta { title, note_type, tags, aliases }
 }
 
 /// Note verrouillée : `vk_lock: true` (ou `kb_lock: true`, hérité de kb).
@@ -247,5 +421,15 @@ mod tests {
         assert_eq!(slugify("../../etc", 70), "etc");
         assert_eq!(slugify("...", 70), "note");
         assert_eq!(slugify(&"x".repeat(100), 10).len(), 10);
+    }
+
+    #[test]
+    fn multiline_yaml_and_inline_tags() {
+        let md = "---\ntitle: \"Théorie des groupes\"\ntype: cours\ntags:\n  - maths\n  - \"algèbre\"\naliases:\n  - Groupes\n  - \"T.G.\"\n---\n# Titre\n\nVoir #algèbre/anneaux et #crypto, mais pas `#code` ni #fff ni :\n```\n#ignore-in-fence\n```\n";
+        let meta = extract_meta("01-Cours/groupes.md", md);
+        assert_eq!(meta.title, "Théorie des groupes");
+        assert_eq!(meta.note_type.as_deref(), Some("cours"));
+        assert_eq!(meta.tags, vec!["maths", "algèbre", "algèbre/anneaux", "crypto"]);
+        assert_eq!(meta.aliases, vec!["Groupes", "T.G."]);
     }
 }

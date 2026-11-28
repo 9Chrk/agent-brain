@@ -118,6 +118,8 @@ pub fn build_course_plan(i: &CourseInput<'_>) -> VkResult<Option<CoursePlan>> {
             b.ops.push(WriteOp::AppendSection { path: fiche.clone(), heading: format!("Mise à jour du {day}"), body: body.clone() });
         } else {
             let fm = vec![
+                ("title".to_string(), one_line(stem)),
+                ("type".to_string(), "cours".to_string()),
                 ("tags".to_string(), format!("[cours, {}, {}]", tag(&ctx.year), tag(&ctx.theme))),
                 ("annee".to_string(), ctx.year.clone()),
                 ("theme".to_string(), ctx.theme.clone()),
@@ -150,6 +152,8 @@ pub fn build_course_plan(i: &CourseInput<'_>) -> VkResult<Option<CoursePlan>> {
             .map(|a| format!("\"{}\"", a.replace('"', "'")))
             .collect();
         let fm = vec![
+            ("title".to_string(), one_line(&moc_name)),
+            ("type".to_string(), "moc".to_string()),
             ("tags".to_string(), format!("[cours-moc, {}, {}]", tag(&ctx.year), tag(&ctx.theme))),
             ("annee".to_string(), ctx.year.clone()),
             ("theme".to_string(), ctx.theme.clone()),
@@ -165,7 +169,11 @@ pub fn build_course_plan(i: &CourseInput<'_>) -> VkResult<Option<CoursePlan>> {
     }
 
     // 3. Index du thème puis de l'année.
-    let theme_fm = vec![("tags".to_string(), format!("[theme-moc, {}, {}]", tag(&ctx.year), tag(&ctx.theme)))];
+    let theme_fm = vec![
+        ("title".to_string(), format!("{} — {}", ctx.year, ctx.theme)),
+        ("type".to_string(), "moc".to_string()),
+        ("tags".to_string(), format!("[theme-moc, {}, {}]", tag(&ctx.year), tag(&ctx.theme))),
+    ];
     let theme_body = format!(
         "# {} — {}\n> [!abstract] Navigation\n> [[{year_moc}|{}]]{nav_home}\n\n## Cours de la thématique\n",
         ctx.year,
@@ -177,7 +185,11 @@ pub fn build_course_plan(i: &CourseInput<'_>) -> VkResult<Option<CoursePlan>> {
         None => format!("[[{fiche_no_md}|{}]]", md_label(stem)),
     };
     b.moc(&theme_moc, theme_fm, theme_body, "Cours de la thématique", theme_bullet);
-    let year_fm = vec![("tags".to_string(), format!("[annee-moc, {}]", tag(&ctx.year)))];
+    let year_fm = vec![
+        ("title".to_string(), format!("Année {}", ctx.year)),
+        ("type".to_string(), "moc".to_string()),
+        ("tags".to_string(), format!("[annee-moc, {}]", tag(&ctx.year))),
+    ];
     let year_body = format!("# Année {}\n> [!abstract] Navigation\n>{}\n\n## Thématiques\n", ctx.year, nav_home.replacen(" ·", "", 1));
     b.moc(&year_moc, year_fm, year_body, "Thématiques", format!("[[{theme_moc}|{} ({})]]", md_label(&ctx.theme), md_label(&ctx.year)));
 
