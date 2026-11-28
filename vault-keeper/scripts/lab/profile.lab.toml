@@ -1,0 +1,65 @@
+version = 1
+default_vault = "main"
+
+[[vaults]]
+id = "main"
+path = '/home/antigravity/vk-lab/vault'
+policy = "auto"
+auto_threshold = 0.8
+  [vaults.folders."00-Inbox"]
+  desc = "À valider / classer"
+  [vaults.folders."01-Cours"]
+  default_type = "fiche"
+  desc = "Fiches de cours"
+  [vaults.folders."02-Exercices"]
+  default_type = "note"
+  [vaults.folders."03-Examens"]
+  default_type = "note"
+  [vaults.folders."04-Administratif"]
+  default_type = "note"
+  sensitivity = "secret"
+  [vaults.folders."05-Journal"]
+  default_type = "journal"
+  [vaults.folders."06-Recettes"]
+  default_type = "note"
+  [vaults.folders."07-Pro"]
+  default_type = "note"
+
+[[providers]]
+id = "local"
+kind = "local"
+flavor = "ollama"
+base_url = "http://127.0.0.1:11434"
+model_fast = "haiku-sim"
+model_smart = "haiku-sim"
+
+[llm]
+policy = "local_only"
+[llm.routing]
+classify = "local"
+distill = "local"
+recap = "local"
+
+[[routing.rules]]
+pattern = '(examen|partiel|annales?)'
+action = "route"
+vault = "main"
+folder = "03-Examens"
+
+[[routing.rules]]
+pattern = '(exercices?|corrig|\btd\b)'
+action = "route"
+vault = "main"
+folder = "02-Exercices"
+
+[[routing.rules]]
+pattern = '(facture|contrat|attestation|releve)'
+action = "route"
+vault = "main"
+folder = "04-Administratif"
+
+[[routing.rules]]
+pattern = '(journal)'
+action = "route"
+vault = "main"
+folder = "05-Journal"
