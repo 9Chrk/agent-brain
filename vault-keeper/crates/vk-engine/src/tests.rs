@@ -1473,3 +1473,29 @@ fn budget_rollover_and_profile_update_wake_waiting_budget_jobs() {
     env.e.run_until_idle(10).unwrap();
     assert_eq!(job(&env, &j.id).state, JobState::Applied, "réveillé et appliqué après rollover journalier");
 }
+
+#[test]
+fn wave1_prunes_transient_blobs_caches_secrets_and_reloads_watchers() {
+    let env = env("review", "");
+    // 1) Cache de présence de clé API synchronisé par set_secret / delete_secret :
+    assert!(!env.e.has_secret("cloud"));
+    env.e.set_secret("cloud", "sk-test-secret-value").unwrap();
+    assert!(env.e.has_secret("cloud"));
+    env.e.delete_secret("cloud").unwrap();
+    assert!(!env.e.has_secret("cloud"));
+
+    // 2) Les gros blobs transitoires (`raw`, `doc`, `redacted`) sont purgés de SQLite après Apply,
+    //    mais `plan`, `applied` et `archive` restent intacts pour l'historique et `purge` :
+    let j = applied_job(&env);
+    assert!(env.e.queue.get_artifact(&j.id, "raw").unwrap().is_none(), "raw purgé après Apply");
+    assert!(env.e.queue.get_artifact(&j.id, "doc").unwrap().is_none(), "doc purgé après Apply");
+    assert!(env.e.queue.get_artifact(&j.id, "redacted").unwrap().is_none(), "redacted purgé après Apply");
+    assert!(env.e.queue.get_artifact(&j.id, "plan").unwrap().is_some(), "plan conservé");
+    assert!(env.e.queue.get_artifact(&j.id, "archive").unwrap().is_some(), "archive conservée");
+
+    // 3) `reload_watchers` recharge à chaud sans libérer `daemon.lock` ni bloquer le worker :
+    let mut h = env.e.spawn_daemon().unwrap();
+    h.reload_watchers().unwrap();
+    assert!(env.e.spawn_daemon().is_err(), "daemon.lock toujours tenu après reload_watchers");
+    drop(h);
+}

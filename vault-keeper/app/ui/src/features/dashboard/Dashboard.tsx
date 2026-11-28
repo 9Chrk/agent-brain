@@ -6,6 +6,7 @@ import { useNotifications } from "../notifications/NotificationsProvider";
 import { headline, summarize } from "../notifications/group";
 import { Icon } from "../../components/Icon";
 import { Count } from "../../components/Count";
+import { STAGE_LABEL } from "../../components/ui";
 import type { ScreenProps } from "../../nav";
 import { cortexFromVaults } from "./cortex/graph";
 import type { CortexHandle } from "./cortex/Cortex";
@@ -26,6 +27,7 @@ export function Dashboard({ go }: ScreenProps) {
   const { b, jobs, feed, globalPaused, status, toast, refresh } = useVk();
   const { failures, failureGroups, openCenter } = useNotifications();
   const [inspecting, setInspecting] = useState(false);
+  const [feedOpen, setFeedOpen] = useState(false);
   const [notes, setNotes] = useState<number | null>(null);
   const onInspector = useCallback((open: boolean) => setInspecting(open), []);
   const onSize = useCallback((n: number) => setNotes(n), []);
@@ -93,25 +95,19 @@ export function Dashboard({ go }: ScreenProps) {
               : "…"}
           </span>
         </button>
-        <button className="hm-stat" onClick={() => go("history")}>
-          <span className="hm-l">Appliqués aujourd'hui</span>
-          <span className="hm-v"><Count value={applied} /></span>
-          <span className={`hm-d${failed ? " down" : ""}`}>
+        <div className="hm-stat-wrap">
+          <button className="hm-stat" onClick={() => go("history")}>
+            <span className="hm-l">Appliqués aujourd'hui</span>
+            <span className="hm-v"><Count value={applied} /></span>
+          </button>
+          <span className={`hm-stat-sub${failed ? " down" : ""}`}>
             {failed ? (
-              <span
-                role="button"
-                tabIndex={0}
-                className="hm-statbtn"
-                onClick={(e) => { e.stopPropagation(); openCenter(undefined, "error"); }}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); openCenter(undefined, "error"); }
-                }}
-              >
+              <button type="button" className="hm-statbtn" onClick={() => openCenter(undefined, "error")}>
                 {failed} en échec
-              </span>
+              </button>
             ) : "aucun échec"}
           </span>
-        </button>
+        </div>
       </nav>
 
       <div className="hm-cta" data-ascii-mask>
@@ -137,7 +133,16 @@ export function Dashboard({ go }: ScreenProps) {
         </button>
       </div>
 
-      <aside className="hm-feed" aria-label="Fil d'activité" aria-hidden={inspecting} data-ascii-mask>
+      <button
+        type="button"
+        className="btn btn-sm hm-feed-toggle"
+        aria-expanded={feedOpen}
+        onClick={() => setFeedOpen((v) => !v)}
+      >
+        Activité{running + failed > 0 ? ` (${running + failed})` : ""}
+      </button>
+
+      <aside className={`hm-feed${feedOpen ? " open" : ""}`} aria-label="Fil d'activité" aria-hidden={inspecting} data-ascii-mask>
         <header className="hm-feed-head">
           <h3>Activité</h3>
           <span className={`hm-live${running ? " on" : ""}`}>
@@ -163,7 +168,7 @@ export function Dashboard({ go }: ScreenProps) {
             {recent.map((j) => {
               const tone = toneOf(j.state);
               const lit = litDots(j);
-              const review = j.state === "needs_review";
+              const isRev = j.state === "needs_review";
               return (
                 <li key={j.id} className={`hm-node t-${tone}`}>
                   <button
@@ -171,8 +176,8 @@ export function Dashboard({ go }: ScreenProps) {
                     tabIndex={inspecting ? -1 : 0}
                     onMouseEnter={() => cx.current?.pulseJob(j)}
                     onFocus={() => cx.current?.pulseJob(j)}
-                    onClick={() => (review ? go("review") : cx.current?.focusJob(j))}
-                    title={review ? "Ouvrir la revue" : "Voir sa note dans le cortex"}
+                    onClick={() => (isRev ? go("review", { jobId: j.id }) : cx.current?.focusJob(j))}
+                    title={isRev ? "Ouvrir la revue de cette fiche" : "Voir sa note dans le cortex"}
                   >
                     <span className="hm-dot" aria-hidden="true" />
                     <span className="hm-node-main">
@@ -180,7 +185,7 @@ export function Dashboard({ go }: ScreenProps) {
                         <span className="hm-node-name" title={j.source.path ?? j.source.name}>
                           {j.source.name}
                         </span>
-                        {review && (
+                        {isRev && (
                           <span className="hm-go">
                             Réviser <Icon name="chevron" size={11} className="ico-next" />
                           </span>
@@ -189,7 +194,7 @@ export function Dashboard({ go }: ScreenProps) {
                       <span className="hm-node-meta">
                         <b>{STATE_LABEL[j.state]}</b>
                         {j.vault ? ` · ${j.vault}` : ""}
-                        {tone === "live" ? ` · ${j.stage}` : ""}
+                        {tone === "live" ? ` · ${STAGE_LABEL[j.stage] ?? j.stage}` : ""}
                       </span>
                       <span className="hm-dots" aria-hidden="true">
                         {Array.from({ length: DOTS }, (_, k) => (

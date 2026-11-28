@@ -6,16 +6,23 @@ import { Empty, Panel, Pre } from "../../components/ui";
 import { diffLines } from "./diff";
 
 /** Revue des WritePlan : diff avant/après, confiance, justification, prompt envoyé. */
-export function Review({ go }: ScreenProps) {
+export function Review({ go, focusJobId, clearFocusJob }: ScreenProps) {
   const { b, jobs, toast, refresh } = useVk();
   const pending = jobs.filter((j) => j.state === "needs_review");
-  const [sel, setSel] = useState<string | null>(null);
+  const [sel, setSel] = useState<string | null>(focusJobId ?? null);
   const [pv, setPv] = useState<OpPreview[]>([]);
   const [plan, setPlan] = useState<WritePlan | null>(null);
   const [prompt, setPrompt] = useState<string | null>(null);
   const [showPrompt, setShowPrompt] = useState(false);
   const [editTitle, setEditTitle] = useState<string | null>(null);
-  const current = sel ?? pending[0]?.id ?? null;
+  useEffect(() => {
+    if (focusJobId && pending.some((j) => j.id === focusJobId)) {
+      setSel(focusJobId);
+      clearFocusJob?.();
+    }
+  }, [focusJobId, pending, clearFocusJob]);
+  const current = (sel && pending.some((j) => j.id === sel) ? sel : null) ?? pending[0]?.id ?? null;
+  const currentJob = pending.find((j) => j.id === current) ?? null;
 
   useEffect(() => {
     if (!b || !current) return;
@@ -30,10 +37,26 @@ export function Review({ go }: ScreenProps) {
       .catch((e) => toast(String(e), "error"));
   }, [b, current, toast]);
 
-  const act = async (f: () => Promise<unknown>, msg: string) => {
+  const act = async (f: () => Promise<unknown>, msg: string, undoJobId?: string) => {
     try {
       await f();
-      toast(msg, "ok");
+      toast(
+        msg,
+        "ok",
+        undoJobId && b
+          ? {
+              label: "Annuler",
+              run: () => {
+                b.undoJob(undoJobId)
+                  .then(([n]) => {
+                    toast(`${n} écriture(s) annulée(s)`, "info");
+                    refresh();
+                  })
+                  .catch((err) => toast(String(err), "error"));
+              },
+            }
+          : undefined,
+      );
       setSel(null);
       refresh();
     } catch (e) {
@@ -74,10 +97,10 @@ export function Review({ go }: ScreenProps) {
         actions={
           current && (
             <>
-              <button className="btn btn-primary" onClick={() => act(() => b!.approve(current, editedPlan()), "Plan appliqué (annulable)")}>
+              <button className="btn btn-primary" onClick={() => act(() => b!.approve(current, editedPlan()), "Plan appliqué", current)}>
                 Accepter
               </button>
-              <button className="btn" onClick={() => act(() => b!.sendToInbox(current), "Envoyé en Inbox")}>
+              <button className="btn" onClick={() => act(() => b!.sendToInbox(current), "Envoyé en Inbox", current)}>
                 Envoyer en Inbox
               </button>
               <button className="btn btn-danger" onClick={() => act(() => b!.reject(current), "Rejeté")}>
@@ -87,6 +110,11 @@ export function Review({ go }: ScreenProps) {
           )
         }
       >
+        {currentJob?.last_error && (
+          <p className="callout warn" role="alert">
+            {currentJob.last_error}
+          </p>
+        )}
         {plan && (
           <p className="meta">
             Confiance <b>{Math.round(plan.confidence * 100)} %</b> — {plan.rationale}
@@ -95,11 +123,10 @@ export function Review({ go }: ScreenProps) {
         {pv.map((p, i) => {
           const opLabel: Record<string, string> = {
             create_note: "Créer la note",
-            update_note: "Mettre à jour",
             append_bullet: "Ajouter une entrée",
             append_section: "Ajouter une section",
+            add_link: "Ajouter un lien",
             move_to_inbox: "Envoyer en Inbox",
-            archive_raw: "Archiver le brut",
           };
           return (
             <div key={i} className="op">
@@ -109,7 +136,7 @@ export function Review({ go }: ScreenProps) {
                   <input className="inline-edit" placeholder="Renommer la note…" value={editTitle ?? ""} onChange={(e) => setEditTitle(e.target.value || null)} aria-label="Nouveau titre" />
                 )}
               </div>
-              <div className="diff" role="table" aria-label="Différences">
+              <div className="diff" role="region" aria-label={`Différences pour ${p.path}`}>
                 {diffLines(p.before ?? "", p.after).map((l, k) => (
                   <div key={k} className={`dl dl-${l.kind}`}>
                     <span className="dl-sign">{l.kind === "add" ? "+" : l.kind === "del" ? "−" : " "}</span>

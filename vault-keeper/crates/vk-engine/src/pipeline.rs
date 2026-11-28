@@ -211,6 +211,11 @@ impl Engine {
         match self.queue.update_unless_cancelled(job) {
             Ok(Some(j)) => {
                 *job = j;
+                if matches!(st, JobState::Applied | JobState::Skipped | JobState::Cancelled) {
+                    // Les originaux sont déjà archivés dans le coffre (`99-Archives/`) :
+                    // libère les gros blobs `raw`/`doc`/`redacted` de `app.db`.
+                    let _ = self.queue.delete_transient_artifacts(&job.id);
+                }
                 self.emit_job(job);
             }
             Ok(None) => {}

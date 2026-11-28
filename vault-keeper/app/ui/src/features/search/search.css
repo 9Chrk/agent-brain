@@ -27,7 +27,7 @@
   animation: eng-in 900ms var(--ease-out) both;
 }
 .engraving[data-tint="nuit"] { --eng-paper: #04081a; --eng-ink: #9dbcff; --eng-glow: #eef4ff; }
-.engraving[data-tint="sepia"] { --eng-paper: #efe3cb; --eng-ink: #4a3014; --eng-glow: #c9791e; }
+.engraving[data-tint="sepia"] { --eng-paper: #1c150e; --eng-ink: #e5c592; --eng-glow: #fff2d6; }
 .engraving[data-tint="amethyste"] { --eng-paper: #241429; --eng-ink: #ebc9f0; --eng-glow: #fff0ff; }
 .engraving[data-tint="ocre"] { --eng-paper: #1f1303; --eng-ink: #f1b65a; --eng-glow: #fff1c2; }
 .engraving-canvas, .engraving-canvas canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }

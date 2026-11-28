@@ -50,16 +50,23 @@ function UndoWindow({ onDone }: { onDone: () => void }) {
 }
 
 /** Historique : ce que chaque job terminé a réellement écrit, avec diff et ouverture dans Obsidian. */
-export function History({ go }: ScreenProps) {
+export function History({ go, focusJobId, clearFocusJob }: ScreenProps) {
   const { b, jobs, toast, refresh } = useVk();
   const [confirmPurge, setConfirmPurge] = useState<string | null>(null);
   const [items, setItems] = useState<HistoryEntry[]>([]);
   const [stateFilter, setStateFilter] = useState<"all" | "applied" | "failed" | "skipped" | "cancelled">("all");
   const [vaultFilter, setVaultFilter] = useState<string>("");
   const [limit, setLimit] = useState(50);
-  const [open, setOpen] = useState<string | null>(null);
+  const [open, setOpen] = useState<string | null>(focusJobId ?? null);
   const [sel, setSel] = useState<{ job: string; path: string } | null>(null);
   const [diff, setDiff] = useState<HistoryDiff | null>(null);
+
+  useEffect(() => {
+    if (focusJobId) {
+      setOpen(focusJobId);
+      clearFocusJob?.();
+    }
+  }, [focusJobId, clearFocusJob]);
 
   const load = useCallback(() => {
     if (!b) return;
@@ -233,7 +240,7 @@ export function History({ go }: ScreenProps) {
                     ))}
                   </ul>
                   {sel && sel.job === e.job_id && diff && (
-                    <div className="diff" role="table" aria-label="Différences">
+                    <div className="diff" role="region" aria-label={`Différences pour ${sel.path}`}>
                       {diff.changed_since && <p className="empty">Le fichier a été modifié depuis l'écriture.</p>}
                       {diffLines(diff.before ?? "", diff.after ?? "").map((l, k) => (
                         <div key={k} className={`dl dl-${l.kind}`}>

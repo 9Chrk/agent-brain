@@ -24,7 +24,7 @@ export function Ticker() {
   const idle = items.length === 0;
   const seg = failSegment(failures);
   return (
-    <footer className="ticker" aria-label="Journal en direct">
+    <footer className={`ticker${idle ? " is-idle" : ""}`} aria-label="Journal en direct">
       {seg && (
         <button className="ticker-fail" onClick={() => openCenter(undefined, "error")}>
           <span aria-hidden="true">⨯</span> {seg}
@@ -60,7 +60,7 @@ export function Toasts() {
     const id = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(id);
   }, []);
-  const live = feed.filter((f) => f.level !== "info" && now - f.at < 4500);
+  const live = feed.filter((f) => f.level !== "info" && now - f.at < (f.action ? 7000 : 4500));
   const room = Math.max(0, MAX_TOASTS - toasts.length - (flash ? 1 : 0));
   return (
     <div
@@ -104,7 +104,12 @@ export function Toasts() {
       {live.slice(0, room).map((f) => (
         <div key={f.at + f.text} className={`toast toast-${f.level}`}>
           <Icon name={ICON[f.level]} size={16} className="glyph" />
-          <span>{f.text}</span>
+          <span className="toast-body">{f.text}</span>
+          {f.action && (
+            <button className="toast-act" onClick={f.action.run}>
+              {f.action.label}
+            </button>
+          )}
         </div>
       ))}
     </div>

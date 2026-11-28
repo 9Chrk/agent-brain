@@ -80,12 +80,27 @@ export function StateTag({ job }: { job: Job }) {
 
 const STAGES = ["detect", "convert", "archive", "redact", "classify", "route", "distill", "plan", "review", "apply", "garden"] as const;
 
+export const STAGE_LABEL: Record<string, string> = {
+  detect: "détection",
+  convert: "conversion",
+  archive: "archivage",
+  redact: "masquage",
+  classify: "classification",
+  route: "routage",
+  distill: "synthèse",
+  plan: "plan d'écriture",
+  review: "revue",
+  apply: "écriture",
+  garden: "jardinage",
+};
+
 /** Progression étape par étape (le fil d'activité montre où en est chaque job). */
 export function StageBar({ job }: { job: Job }) {
   const idx = STAGES.indexOf(job.stage);
   const done = job.state === "applied";
+  const label = STAGE_LABEL[job.stage] ?? job.stage;
   return (
-    <div className="stagebar" title={`étape : ${job.stage}`} aria-label={`étape ${idx + 1} sur ${STAGES.length} : ${job.stage}`}>
+    <div className="stagebar" title={`étape : ${label}`} aria-label={`étape ${idx + 1} sur ${STAGES.length} : ${label}`}>
       {STAGES.map((s, i) => (
         <span key={s} className={done || i < idx ? "on" : i === idx ? "cur" : ""} />
       ))}

@@ -42,6 +42,8 @@ pub struct TraySummary {
     pub active: Vec<TrayJob>,
     /// Nombre total de jobs actifs (peut dépasser `active.len()`).
     pub active_total: usize,
+    /// Jobs en attente de validation humaine (`NeedsReview`).
+    pub needs_review: usize,
     /// Tokens consommés aujourd'hui, tous fournisseurs confondus.
     pub tokens_today: u64,
     pub mode: ThermalMode,
@@ -120,6 +122,9 @@ impl TraySummary {
     pub fn tooltip(&self) -> String {
         let mut s =
             format!("Vault Keeper — {} job(s) actif(s), {} tokens aujourd'hui", self.active_total, format_tokens(self.tokens_today));
+        if self.needs_review > 0 {
+            s.push_str(&format!("\n{} note(s) à réviser", self.needs_review));
+        }
         s.push_str(&format!("\nThermique : {} ({})", mode_label(self.mode), regime_label(self.regime)));
         if self.global_paused {
             s.push_str("\nPause globale");
@@ -141,12 +146,13 @@ impl Engine {
             .take(MAX_LISTED_JOBS)
             .map(|j| TrayJob { id: j.id.clone(), title: j.source.name.clone(), stage: stage_label(j.stage).into() })
             .collect();
+        let counts = self.queue.counts()?;
+        let needs_review = counts.get("needs_review").copied().unwrap_or(0) as usize;
         let profile = self.profile();
         let day = today();
-        let mut tokens_today = 0u64;
-        for p in &profile.providers {
-            tokens_today = tokens_today.saturating_add(self.queue.usage_since(&p.id, &day)?.tokens);
-        }
+        let usage_day = self.queue.usage_by_provider_since(&day)?;
+        let tokens_today =
+            profile.providers.iter().fold(0u64, |acc, p| acc.saturating_add(usage_day.get(&p.id).map(|u| u.tokens).unwrap_or(0)));
         let paused = self.queue.paused_scopes()?;
         let thermal_paused = self.thermal_paused_providers();
         let providers = profile
@@ -168,6 +174,7 @@ impl Engine {
         Ok(TraySummary {
             active,
             active_total,
+            needs_review,
             tokens_today,
             mode: th.mode,
             regime: th.regime,

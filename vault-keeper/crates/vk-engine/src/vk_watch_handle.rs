@@ -1,4 +1,6 @@
 //! Mode daemon : watchers + worker en tâche de fond. Arrêt = `drop` du handle.
+//! Les watchers peuvent être rechargés à chaud (`reload_watchers`) sans arrêter ni
+//! bloquer sur le fil d'exécution des jobs en cours.
 
 use crate::thermal::sleep_unless_stopped;
 use crate::Engine;
@@ -15,9 +17,28 @@ enum QueuedWatch {
     Live(vk_watch::WatchEvent),
 }
 
-pub struct Handle {
+struct WatcherRig {
     stop: Arc<AtomicBool>,
-    _watch: Option<vk_watch::WatchHandle>,
+    _watch: vk_watch::WatchHandle,
+    fwd: Option<JoinHandle<()>>,
+}
+
+impl Drop for WatcherRig {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::SeqCst);
+        if let Some(h) = self.fwd.take() {
+            if h.thread().id() != std::thread::current().id() {
+                let _ = h.join();
+            }
+        }
+    }
+}
+
+pub struct Handle {
+    engine: Arc<Engine>,
+    stop: Arc<AtomicBool>,
+    tx: mpsc::Sender<QueuedWatch>,
+    rig: Option<WatcherRig>,
     workers: Vec<JoinHandle<()>>,
     _daemon_lock: Option<vk_vault::FileLock>,
     active_watchers: BTreeSet<(String, PathBuf)>,
@@ -28,12 +49,23 @@ impl Handle {
     pub fn active_watchers(&self) -> &BTreeSet<(String, PathBuf)> {
         &self.active_watchers
     }
+
+    /// Recharge uniquement les watchers à chaud selon le profil courant, sans interrompre le worker
+    /// ni bloquer l'appelant sur un job LLM/OCR en vol.
+    pub fn reload_watchers(&mut self) -> VkResult<()> {
+        let prev = self.active_watchers.clone();
+        self.rig = None; // coupe uniquement l'ancien WatcherRig (≤ 250 ms)
+        let (rig, active) = start_rig(&self.engine, &self.tx, Some(&prev))?;
+        self.rig = Some(rig);
+        self.active_watchers = active;
+        Ok(())
+    }
 }
 
 impl Drop for Handle {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::SeqCst);
-        self._watch = None;
+        self.rig = None;
         let current = std::thread::current().id();
         for h in self.workers.drain(..) {
             if h.thread().id() != current {
@@ -63,6 +95,37 @@ fn wait_until_stable(path: &Path, stop: &AtomicBool) -> bool {
     true
 }
 
+fn start_rig(
+    engine: &Engine,
+    tx: &mpsc::Sender<QueuedWatch>,
+    known: Option<&BTreeSet<(String, PathBuf)>>,
+) -> VkResult<(WatcherRig, BTreeSet<(String, PathBuf)>)> {
+    let profile = engine.profile();
+    let watchers: Vec<_> = profile.watchers.iter().filter(|w| !w.paused && w.root().is_dir()).cloned().collect();
+    let active_watchers: BTreeSet<(String, PathBuf)> = watchers.iter().map(|w| (w.id.clone(), w.root())).collect();
+    let (live_tx, live_rx) = mpsc::channel::<vk_watch::WatchEvent>();
+    let watch = vk_watch::start(&watchers, live_tx)?;
+    for w in &watchers {
+        let key = (w.id.clone(), w.root());
+        if known.is_some_and(|k| k.contains(&key)) {
+            continue;
+        }
+        for p in vk_watch::initial_scan(w, 5000) {
+            let _ = tx.send(QueuedWatch::Initial(vk_watch::WatchEvent { watcher_id: w.id.clone(), path: p }));
+        }
+    }
+    let rstop = Arc::new(AtomicBool::new(false));
+    let (tx_fwd, s_fwd) = (tx.clone(), rstop.clone());
+    let fwd = std::thread::spawn(move || {
+        while !s_fwd.load(Ordering::SeqCst) {
+            if let Ok(ev) = live_rx.recv_timeout(Duration::from_millis(200)) {
+                let _ = tx_fwd.send(QueuedWatch::Live(ev));
+            }
+        }
+    });
+    Ok((WatcherRig { stop: rstop, _watch: watch, fwd: Some(fwd) }, active_watchers))
+}
+
 pub fn spawn(engine: Arc<Engine>) -> VkResult<Handle> {
     spawn_with_known(engine, None)
 }
@@ -77,31 +140,9 @@ fn spawn_with_known(engine: Arc<Engine>, known: Option<&BTreeSet<(String, PathBu
     let Some(daemon_lock) = vk_vault::try_lock_exclusive(&lock_path)? else {
         return Err(VkError::Other("un autre démon Vault Keeper est déjà actif sur ce profil".into()));
     };
-    let profile = engine.profile();
-    let watchers: Vec<_> = profile.watchers.iter().filter(|w| !w.paused && w.root().is_dir()).cloned().collect();
-    let active_watchers: BTreeSet<(String, PathBuf)> = watchers.iter().map(|w| (w.id.clone(), w.root())).collect();
-    let (live_tx, live_rx) = mpsc::channel::<vk_watch::WatchEvent>();
     let (tx, rx) = mpsc::channel::<QueuedWatch>();
-    let watch = vk_watch::start(&watchers, live_tx)?;
-    // Scan initial : uniquement les watchers nouvellement activés (ou tous au premier démarrage).
-    for w in &watchers {
-        let key = (w.id.clone(), w.root());
-        if known.is_some_and(|k| k.contains(&key)) {
-            continue;
-        }
-        for p in vk_watch::initial_scan(w, 5000) {
-            let _ = tx.send(QueuedWatch::Initial(vk_watch::WatchEvent { watcher_id: w.id.clone(), path: p }));
-        }
-    }
+    let (rig, active_watchers) = start_rig(&engine, &tx, known)?;
     let stop = Arc::new(AtomicBool::new(false));
-    let (tx_fwd, s_fwd) = (tx, stop.clone());
-    let w_fwd = std::thread::spawn(move || {
-        while !s_fwd.load(Ordering::SeqCst) {
-            if let Ok(ev) = live_rx.recv_timeout(Duration::from_millis(250)) {
-                let _ = tx_fwd.send(QueuedWatch::Live(ev));
-            }
-        }
-    });
     let (e1, s1) = (engine.clone(), stop.clone());
     let w_ingest = std::thread::spawn(move || {
         while !s1.load(Ordering::SeqCst) {
@@ -119,7 +160,7 @@ fn spawn_with_known(engine: Arc<Engine>, known: Option<&BTreeSet<(String, PathBu
             }
         }
     });
-    let (e2, s2) = (engine, stop.clone());
+    let (e2, s2) = (engine.clone(), stop.clone());
     let w_run = std::thread::spawn(move || {
         while !s2.load(Ordering::SeqCst) {
             // Bridage thermique (Lot E1) : 0 = aucun job ; sinon pause entre deux jobs.
@@ -129,12 +170,12 @@ fn spawn_with_known(engine: Arc<Engine>, known: Option<&BTreeSet<(String, PathBu
                 continue;
             }
             let batch = if t.cooldown_ms > 0 { 1 } else { 50 };
-            match e2.run_until_idle(batch) {
+            match e2.run_until_idle_unless(batch, &s2) {
                 Ok(0) | Err(_) => sleep_unless_stopped(Duration::from_millis(500), &s2),
                 Ok(_) if t.cooldown_ms > 0 => sleep_unless_stopped(Duration::from_millis(t.cooldown_ms), &s2),
                 Ok(_) => {}
             }
         }
     });
-    Ok(Handle { stop, _watch: Some(watch), workers: vec![w_fwd, w_ingest, w_run], _daemon_lock: Some(daemon_lock), active_watchers })
+    Ok(Handle { engine, stop, tx, rig: Some(rig), workers: vec![w_ingest, w_run], _daemon_lock: Some(daemon_lock), active_watchers })
 }

@@ -503,6 +503,12 @@ pub struct AppCfg {
     /// Profil de régulation thermique (Lot E1, `docs/architecture/thermal.md`).
     #[serde(default)]
     pub thermal_mode: vk_types::system::ThermalMode,
+    /// Raccourci global OS pour la pause (`None` par défaut : ne détourne pas ⌘⇧P de VS Code / Obsidian).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub global_pause_shortcut: Option<String>,
+    /// Raccourci global OS pour ouvrir le dépôt / la capture rapide (`None` par défaut).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quick_capture_shortcut: Option<String>,
 }
 
 fn d_lang() -> String {
@@ -518,6 +524,8 @@ impl Default for AppCfg {
             default_pipeline: d_pipeline(),
             preview_prompts: true,
             thermal_mode: Default::default(),
+            global_pause_shortcut: None,
+            quick_capture_shortcut: None,
         }
     }
 }

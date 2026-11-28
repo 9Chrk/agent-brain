@@ -119,6 +119,8 @@ pub struct Engine {
     pricing: Arc<Pricing>,
     http: RwLock<GuardedHttp>,
     secrets: Arc<dyn SecretStore>,
+    /// Cache de présence de clé API (évite d'interroger le trousseau OS toutes les 5 s dans `status()`).
+    secret_presence: RwLock<BTreeMap<String, bool>>,
     overrides: RwLock<BTreeMap<String, Arc<dyn Provider>>>,
     cancel_global: RwLock<CancelToken>,
     cancel_provider: Mutex<BTreeMap<String, CancelToken>>,
@@ -181,6 +183,7 @@ impl Engine {
             pricing,
             http: RwLock::new(http),
             secrets,
+            secret_presence: RwLock::new(BTreeMap::new()),
             overrides: RwLock::new(BTreeMap::new()),
             cancel_global: RwLock::new(cancel_global),
             cancel_provider: Mutex::new(BTreeMap::new()),
@@ -226,6 +229,7 @@ impl Engine {
         p.save(&self.paths.profile())?;
         let sink: Arc<dyn EgressSink> = Arc::new(AuditSink { queue: self.queue.clone(), hub: self.hub.clone() });
         *self.http.write().unwrap_or_else(|x| x.into_inner()) = GuardedHttp::new(guard, sink);
+        self.secret_presence.write().unwrap_or_else(|x| x.into_inner()).clear();
         *slot = p;
         Ok(())
     }
@@ -254,6 +258,28 @@ impl Engine {
 
     pub fn secrets(&self) -> &dyn SecretStore {
         self.secrets.as_ref()
+    }
+
+    /// Vérifie la présence d'une clé API avec mise en cache (évite des appels trousseau OS répétés).
+    pub fn has_secret(&self, provider: &str) -> bool {
+        if let Some(&cached) = self.secret_presence.read().unwrap_or_else(|x| x.into_inner()).get(provider) {
+            return cached;
+        }
+        let present = self.secrets.has(provider);
+        self.secret_presence.write().unwrap_or_else(|x| x.into_inner()).insert(provider.to_string(), present);
+        present
+    }
+
+    pub fn set_secret(&self, provider: &str, key: &str) -> VkResult<()> {
+        self.secrets.set(provider, key)?;
+        self.secret_presence.write().unwrap_or_else(|x| x.into_inner()).insert(provider.to_string(), !key.trim().is_empty());
+        Ok(())
+    }
+
+    pub fn delete_secret(&self, provider: &str) -> VkResult<()> {
+        self.secrets.delete(provider)?;
+        self.secret_presence.write().unwrap_or_else(|x| x.into_inner()).insert(provider.to_string(), false);
+        Ok(())
     }
 
     /// Remplace un fournisseur (tests golden, LLM simulé).
@@ -431,9 +457,15 @@ impl Engine {
 
     /// Traite jusqu'à ce que la file soit vide (ou `max` jobs).
     pub fn run_until_idle(&self, max: usize) -> VkResult<usize> {
+        let never = std::sync::atomic::AtomicBool::new(false);
+        self.run_until_idle_unless(max, &never)
+    }
+
+    /// Comme [`Engine::run_until_idle`], mais s'interrompt immédiatement entre deux jobs si `stop` passe à `true`.
+    pub fn run_until_idle_unless(&self, max: usize, stop: &std::sync::atomic::AtomicBool) -> VkResult<usize> {
         let mut n = 0;
         let mut seen = BTreeSet::new();
-        while n < max {
+        while n < max && !stop.load(std::sync::atomic::Ordering::SeqCst) {
             match self.run_once()? {
                 Some(id) => {
                     n += 1;
@@ -678,10 +710,12 @@ impl Engine {
         let paused = self.queue.paused_scopes()?;
         let day = today();
         let month: String = day.chars().take(7).collect();
+        let by_day = self.queue.usage_by_provider_since(&day)?;
+        let by_month = self.queue.usage_by_provider_since(&month)?;
         let mut providers = vec![];
         for pc in &p.providers {
-            let d = self.queue.usage_since(&pc.id, &day)?;
-            let m = self.queue.usage_since(&pc.id, &month)?;
+            let d = by_day.get(&pc.id).cloned().unwrap_or_default();
+            let m = by_month.get(&pc.id).cloned().unwrap_or_default();
             providers.push(ProviderStatus {
                 id: pc.id.clone(),
                 kind: pc.kind,
@@ -689,7 +723,7 @@ impl Engine {
                 paused: paused.contains(&PauseScope::Provider(pc.id.clone())),
                 enabled: pc.enabled,
                 priority: pc.priority,
-                has_key: pc.kind != ProviderKind::Api || self.secrets.has(&pc.id),
+                has_key: pc.kind != ProviderKind::Api || self.has_secret(&pc.id),
                 tokens_today: d.tokens,
                 cost_today: d.cost,
                 tokens_month: m.tokens,
