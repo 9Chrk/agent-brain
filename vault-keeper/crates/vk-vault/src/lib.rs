@@ -465,6 +465,9 @@ impl Vault {
         }
         if let Some(src) = &u.moved_from {
             let src_abs = self.jail(src)?;
+            if !force && src_abs.exists() {
+                return Err(VkError::Conflict(src.clone()));
+            }
             if let Some(c) = &current {
                 self.atomic_write(&src_abs, c)?;
             }

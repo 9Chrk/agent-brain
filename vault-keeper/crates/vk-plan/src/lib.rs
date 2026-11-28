@@ -123,26 +123,75 @@ pub fn from_distill(job_id: &str, vault: &Vault, out: &DistillOutput, source: &s
 
 /// Rafraîchit `base` (après une replanification suite à un conflit).
 pub fn rebase(plan: &mut WritePlan, vault: &Vault) -> VkResult<()> {
+    rebase_preserving(plan, &[], vault)
+}
+
+/// Rafraîchit `base` pour les nouveaux chemins d'un plan édité tout en conservant
+/// les empreintes `orig_base` des notes déjà visées (détecte les conflits externes).
+pub fn rebase_preserving(plan: &mut WritePlan, orig_base: &[(String, Option<String>)], vault: &Vault) -> VkResult<()> {
     let mut base = vec![];
     for op in &plan.ops {
         let p = Vault::note_rel(op.target());
         if !base.iter().any(|(b, _)| b == &p) {
-            base.push((p.clone(), vault.fingerprint(&p)?));
+            let fp = match orig_base.iter().find(|(b, _)| Vault::note_rel(b) == p) {
+                Some((_, existing)) => existing.clone(),
+                None => vault.fingerprint(&p)?,
+            };
+            base.push((p, fp));
         }
     }
     plan.base = base;
     Ok(())
 }
 
-/// Redirige toutes les créations du plan vers l'inbox (« envoyer en Inbox » en revue).
+/// Redirige toutes les opérations du plan vers l'inbox (« envoyer en Inbox » en revue) :
+/// aucune note métier existante hors `inbox_dir` n'est modifiée.
 pub fn redirect_to_inbox(plan: &mut WritePlan, vault: &Vault) -> VkResult<()> {
-    for op in plan.ops.iter_mut() {
-        if let WriteOp::CreateNote { path, .. } = op {
-            let name = path.rsplit('/').next().unwrap_or("note.md").to_string();
-            *path = format!("{}/{name}", vault.inbox_dir);
+    let day = today();
+    let inbox_fm = |title: &str, job_id: &str| {
+        vec![
+            ("title".to_string(), title.to_string()),
+            ("type".to_string(), "note".to_string()),
+            ("tags".to_string(), "[inbox]".to_string()),
+            ("created".to_string(), day.clone()),
+            ("updated".to_string(), day.clone()),
+            ("vk_job".to_string(), job_id.to_string()),
+        ]
+    };
+    let mut next_ops = Vec::with_capacity(plan.ops.len());
+    for op in plan.ops.drain(..) {
+        match op {
+            WriteOp::CreateNote { path, frontmatter, body } => {
+                let stem = path.rsplit('/').next().unwrap_or("note.md").trim_end_matches(".md");
+                let inbox_path = unique_note_path(vault, &vault.inbox_dir, stem);
+                next_ops.push(WriteOp::CreateNote { path: inbox_path, frontmatter, body });
+            }
+            WriteOp::AppendSection { path, heading, body } => {
+                let stem = path.rsplit('/').next().unwrap_or("note.md").trim_end_matches(".md");
+                let inbox_path = unique_note_path(vault, &vault.inbox_dir, stem);
+                let title = stem.replace('-', " ");
+                next_ops.push(WriteOp::CreateNote {
+                    path: inbox_path,
+                    frontmatter: inbox_fm(&title, &plan.job_id),
+                    body: format!("# {title}\n\n## {heading}\n\n{body}"),
+                });
+            }
+            WriteOp::AppendBullet { path, section, bullet } => {
+                let stem = path.rsplit('/').next().unwrap_or("note.md").trim_end_matches(".md");
+                let inbox_path = unique_note_path(vault, &vault.inbox_dir, stem);
+                let title = stem.replace('-', " ");
+                let body = if section.trim().is_empty() {
+                    format!("# {title}\n\n- {bullet}")
+                } else {
+                    format!("# {title}\n\n## {section}\n\n- {bullet}")
+                };
+                next_ops.push(WriteOp::CreateNote { path: inbox_path, frontmatter: inbox_fm(&title, &plan.job_id), body });
+            }
+            WriteOp::MoveToInbox { path, reason } => next_ops.push(WriteOp::MoveToInbox { path, reason }),
+            WriteOp::AddLink { .. } => {}
         }
     }
-    plan.ops.retain(|o| !matches!(o, WriteOp::AddLink { .. }));
+    plan.ops = next_ops;
     rebase(plan, vault)
 }
 

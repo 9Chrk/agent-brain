@@ -1329,3 +1329,91 @@ fn pause_globale_persistee_initialise_le_jeton_annule() {
     let t = reopened.cancel_token_for_tools("job-x");
     assert!(!t.is_cancelled(), "le jeton des outils gratuits reste actif");
 }
+
+#[test]
+fn classify_promotes_redacted_secrets_and_respects_never_llm() {
+    // 1) Un secret critique masqué par Redact (clé privée / IBAN / mot de passe) impose `Sensitivity::Secret`
+    // avant Classify : le fournisseur cloud ne reçoit aucun appel.
+    let env_sec = env("auto", "[llm.classifier]\nmode = \"llm\"\nprovider = \"cloud\"\n");
+    let cloud = Mock::new("cloud", ProviderKind::Api, distill_reply("01-Cours"));
+    env_sec.e.set_provider_override("cloud", cloud.clone());
+    let secret_doc = "# Accès serveur\nmot de passe = SuperSecretProdPass2026!\nNotes client.";
+    let j = drop_file(&env_sec, "acces.md", secret_doc);
+    let _ = env_sec.e.run_until_idle(10);
+    assert_eq!(cloud.calls(), 0, "aucun envoi cloud quand Redact a trouvé un secret critique");
+    let class: vk_types::classify::Classification = env_sec.e.queue.get_json(&j.id, "classification").unwrap().unwrap();
+    assert_eq!(class.sensitivity, Sensitivity::Secret);
+
+    // 2) `policy = "never_llm"` sur le coffre empêche aussi l'appel au classeur LLM.
+    let env_off = env("never_llm", "[llm.classifier]\nmode = \"llm\"\nprovider = \"cloud\"\n");
+    let cloud2 = Mock::new("cloud", ProviderKind::Api, distill_reply("01-Cours"));
+    env_off.e.set_provider_override("cloud", cloud2.clone());
+    let j2 = drop_file(&env_off, "banal.md", "# Cours\nIntroduction aux graphes.");
+    env_off.e.run_until_idle(10).unwrap();
+    assert_eq!(cloud2.calls(), 0, "NeverLlm interdit aussi l'étape Classify");
+    assert_eq!(job(&env_off, &j2.id).state, JobState::Applied);
+}
+
+#[test]
+fn cross_vault_route_relocates_archive_and_purge_cleans_target() {
+    let d = tempfile::tempdir().unwrap();
+    let v_sec = d.path().join("compta");
+    std::fs::create_dir_all(v_sec.join("21-Admin")).unwrap();
+    let extra = format!(
+        "[[vaults]]\nid = \"compta\"\npath = '{}'\nsensitivity = \"secret\"\npolicy = \"never_llm\"\n[vaults.folders.\"21-Admin\"]\n\n[[routing.rules]]\npattern = \"bulletin-paie\"\non = \"name\"\naction = \"archive_only\"\nvault = \"compta\"\n",
+        v_sec.display()
+    );
+    let env = env("auto", &extra);
+    let j = drop_file(&env, "bulletin-paie-nov.md", "# Bulletin\nMontant net");
+    env.e.run_until_idle(10).unwrap();
+    assert_eq!(job(&env, &j.id).state, JobState::Applied, "{:?}", job(&env, &j.id).last_error);
+    assert!(
+        !all_files(&env.vault).iter().any(|f| f.starts_with("99-Archives/")),
+        "l'archive brute ne doit pas rester dans le coffre initial"
+    );
+    assert!(all_files(&v_sec).iter().any(|f| f.starts_with("99-Archives/")), "archive déplacée dans le coffre cible");
+    let rep = env.e.purge(&j.id).unwrap();
+    assert!(rep.archive_removed, "purge supprime bien l'archive dans le coffre routé");
+    assert!(!all_files(&v_sec).iter().any(|f| f.starts_with("99-Archives/")));
+}
+
+#[test]
+fn edited_approve_detects_concurrent_edit_and_purge_cleans_fts() {
+    let env = env("review", "");
+    // Construit l'index initial du coffre.
+    env.e.reindex(Some("main")).unwrap();
+    // 1) Conflit externe détecté même si l'utilisateur édite le plan en revue :
+    let mut enrich_reply = distill_reply("01-Cours");
+    enrich_reply["title"] = serde_json::json!("Groupes");
+    env.e.set_provider_override("cloud", Mock::new("cloud", ProviderKind::Api, enrich_reply));
+    let j = drop_file(&env, "enrich.md", "# Groupes\nComplément.");
+    // Force un plan AppendSection sur la note existante `01-Cours/Groupes.md`.
+    env.e.run_until_idle(10).unwrap();
+    assert_eq!(job(&env, &j.id).state, JobState::NeedsReview);
+    let v = env.e.open_vault("main").unwrap();
+    let fp = v.fingerprint("01-Cours/Groupes.md").unwrap();
+    let custom = WritePlan {
+        job_id: j.id.clone(),
+        vault: "main".into(),
+        ops: vec![WriteOp::AppendSection { path: "01-Cours/Groupes.md".into(), heading: "Ajout".into(), body: "Texte IA".into() }],
+        base: vec![("01-Cours/Groupes.md".into(), fp)],
+        confidence: 0.9,
+        rationale: "test".into(),
+        provider_usage: vec![],
+    };
+    env.e.queue.put_json(&j.id, "plan", &custom).unwrap();
+    // L'utilisateur modifie Groupes.md dans Obsidian AVANT de valider un plan retouché.
+    let target = env.vault.join("01-Cours/Groupes.md");
+    std::fs::write(&target, "# Groupes\nModifié dans Obsidian !\n").unwrap();
+    let mut edited = custom.clone();
+    edited.rationale = "retouché dans l'UI".into();
+    let after = env.e.approve(&j.id, Some(edited)).unwrap();
+    assert_eq!(after.state, JobState::NeedsReview, "le conflit externe ne doit pas être écrasé");
+    assert!(std::fs::read_to_string(&target).unwrap().contains("Modifié dans Obsidian !"));
+
+    // 2) Purge retire la note créée de l'index plein texte FTS5 :
+    let j2 = applied_job(&env);
+    assert!(!env.e.search("\"Sous-groupes\"", Some("main"), 5).unwrap().is_empty(), "note indexée après Apply");
+    env.e.purge(&j2.id).unwrap();
+    assert!(env.e.search("\"Sous-groupes\"", Some("main"), 5).unwrap().is_empty(), "note retirée de FTS5 après purge");
+}
