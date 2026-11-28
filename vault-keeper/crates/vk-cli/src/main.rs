@@ -773,8 +773,43 @@ fn doctor(e: &Engine) -> Result<()> {
     println!("· agents détectés : {:?}", vk_agents::detect_agents().iter().map(|a| a.0.clone()).collect::<Vec<_>>());
     println!("· presets : {}", presets_dir().display());
     println!("· données : {}", e.paths.data_dir.display());
+    for w in detect_legacy_coexistence() {
+        println!("! coexistence legacy : {w}");
+    }
     if !ok {
         std::process::exit(1);
     }
     Ok(())
+}
+
+/// Détecte si les anciens jobs launchd ou hooks Python (`lifecycle.sh`) sont encore branchés
+/// en parallèle de Vault Keeper (risque de double écriture sur les coffres).
+fn detect_legacy_coexistence() -> Vec<String> {
+    let mut warns = vec![];
+    let launch_dir = vk_config::expand_home("~/Library/LaunchAgents");
+    if let Ok(rd) = std::fs::read_dir(&launch_dir) {
+        let plists: Vec<String> = rd
+            .flatten()
+            .filter_map(|e| e.file_name().into_string().ok())
+            .filter(|n| n.ends_with(".plist") && n.contains(".obsidian."))
+            .collect();
+        if !plists.is_empty() {
+            warns.push(format!(
+                "{} plist(s) launchd legacy présent(s) dans {} ({}) — pensez à les décharger (`launchctl bootout`) avant d'activer `vk daemon`",
+                plists.len(),
+                launch_dir.display(),
+                plists.join(", ")
+            ));
+        }
+    }
+    let claude_settings = vk_config::expand_home("~/.claude/settings.json");
+    if let Ok(txt) = std::fs::read_to_string(&claude_settings) {
+        if txt.contains("lifecycle.sh") {
+            warns.push(format!(
+                "{} référence encore `lifecycle.sh` (pipeline Python legacy) — lancez `agent-config/hooks/install-vk-hooks.sh` pour basculer",
+                claude_settings.display()
+            ));
+        }
+    }
+    warns
 }

@@ -326,8 +326,10 @@ def process(event: str, transcript: str, session: str, cwd: str, start: Optional
     project = project_of(cwd)
     source = f"session {session[:8]} · {project or os.path.basename(cwd)}"
     prompt = build_prompt(V.scrub(render(segment_turns, cfg["max_transcript_chars"])), cwd, project, want_recap)
+    default_model = cfg.get("ollama_model", "qwen2.5:7b")
+    chosen_model = (cfg.get("recap_model") if want_recap else cfg.get("model")) or default_model
     try:
-        result = llm.call_json(prompt, SCHEMA, model=cfg["recap_model"] if want_recap else cfg["model"])
+        result = llm.call_json(prompt, SCHEMA, model=chosen_model)
     except llm.LLMUnavailable as e:
         llm.enqueue("capture", {"event": event, "transcript": transcript, "session": session, "cwd": cwd,
                                 "start": done, "end": end, "force_recap": want_recap}, str(e))
@@ -362,7 +364,9 @@ def run_job(payload: dict) -> None:
     source = f"session {payload['session'][:8]} · {project or os.path.basename(payload['cwd'])}"
     want_recap = payload.get("force_recap", False)
     prompt = build_prompt(V.scrub(render(seg, cfg["max_transcript_chars"])), payload["cwd"], project, want_recap)
-    result = llm.call_json(prompt, SCHEMA, model=cfg["recap_model"] if want_recap else cfg["model"])
+    default_model = cfg.get("ollama_model", "qwen2.5:7b")
+    chosen_model = (cfg.get("recap_model") if want_recap else cfg.get("model")) or default_model
+    result = llm.call_json(prompt, SCHEMA, model=chosen_model)
     with V.vault_lock():
         apply_facts(result.get("facts") or [], source)
         if want_recap:

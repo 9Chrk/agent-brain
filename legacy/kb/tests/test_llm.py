@@ -41,6 +41,7 @@ class TestValidators(unittest.TestCase):
             validators.validate(invalid, self.schema)
 
 
+@unittest.skipIf("INDISPONIBLE" in llm.status(), "Ollama local non démarré")
 class TestOllamaLive(unittest.TestCase):
     def test_status(self):
         st = llm.status()

@@ -20,12 +20,14 @@ ui:
 
 # Toute la batterie : Rust (unitaires, sécurité, bout en bout, zéro réseau) + UI.
 test:
+    mkdir -p {{ui}}/dist
     cargo test --workspace
     npm --prefix {{ui}} test
     npm --prefix {{ui}} run typecheck
 
 # Lints + garde-fous de frontières.
 lint:
+    mkdir -p {{ui}}/dist
     cargo fmt --all --check
     cargo clippy --workspace --all-targets -- -D warnings
     ./scripts/check-boundaries.sh
@@ -56,5 +58,7 @@ doctor:
     cargo run -q -p vk-cli -- doctor
 
 # CI locale complète.
-ci: lint test
+ci: lint test gen-bindings
+    test -z "$(git status --porcelain -- {{ui}}/src/ipc/generated)"
     cargo deny check bans licenses sources
+

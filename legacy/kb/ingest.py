@@ -96,7 +96,8 @@ def distill(text: str, source: str, hint: str = "", forced: Optional[dict] = Non
 # Document
 {V.scrub(text)[:cfg['capture']['max_transcript_chars']]}
 """
-    r = llm.call_json(prompt, DISTILL_SCHEMA, model=cfg["capture"]["recap_model"])
+    recap_model = cfg["capture"].get("recap_model") or cfg["capture"].get("ollama_model", "qwen2.5:7b")
+    r = llm.call_json(prompt, DISTILL_SCHEMA, model=recap_model)
     return write_distilled(r, source)
 
 

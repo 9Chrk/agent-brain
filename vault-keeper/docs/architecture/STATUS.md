@@ -65,11 +65,20 @@ Légende : ✅ fait et testé · 🟡 fait, à valider en conditions réelles ·
 | § | Élément | État | Où / preuve |
 |---|---|---|---|
 | E1-a | Sondes en lecture seule + gouverneur pur à hystérésis | ✅ | `crates/vk-system`, `docs/architecture/thermal.md` |
-| E1-b | Intégration moteur : pause thermique du LLM local (mémoire), bridage Ollama (`num_thread` / `num_ctx`), pause entre jobs du worker, `Event::SystemChanged`, `app.thermal_mode`, `vk thermal`, IPC `thermal_status` / `set_thermal_mode` | ✅ (code) / 🟡 | `vk-engine/src/thermal.rs`, tests `tests/thermal.rs` (sonde simulée) ; sondes OS réelles à valider sur macOS / Windows ; aucun écran UI |
+| E1-b | Intégration moteur : pause thermique du LLM local (mémoire), bridage Ollama (`num_thread` / `num_ctx`), pause entre jobs du worker, `Event::SystemChanged`, `app.thermal_mode`, `vk thermal`, IPC `thermal_status` / `set_thermal_mode` | ✅ (code) / 🟡 | `vk-engine/src/thermal.rs`, écran UI `Machine`, tests `tests/thermal.rs` (sonde simulée) ; sondes OS réelles à valider sur macOS / Windows |
 | E2 | Tray dynamique : titre `⟡ N`, jobs + étape, tokens du jour, mode thermique (4 cases) + régime, pause globale / par fournisseur, dernier résultat, animation discrète, mise à jour par événements | ✅ (code) / 🟡 | `vk-engine/src/tray.rs` + `tests/tray.rs` ; `app/src-tauri/src/tray.rs` ; recette manuelle dans `thermal.md` (non testé sur macOS réel) |
+
+## Lot C & Durcissement Architecture (v0.2)
+
+| § | Élément | État | Où / preuve |
+|---|---|---|---|
+| C | Onboarding guidé (`VaultPicker` + `scan_vault_path`), 8 presets d'usage, visite guidée 13 étapes (`Tour` + spotlight), onglet `Comment ça marche`, glossaire `?` | ✅ | `vk-onboarding/presets.rs`, `app/ui/src/features/{onboarding,tour,howto}`, 42 fichiers de tests Vitest |
+| ARCH-1 | Confidentialité pré-routage (`findings_floor` + `deterministic_target` avant `Classify`), bac à sable OS CLI (`sandbox-exec`/`bwrap`, anti-évasion `<vk-document-{hex}>`), relocalisation d'archive multi-coffres, `rebase_preserving` en revue, nettoyage FTS5 à la purge | ✅ | PR #25, tests `vk-agents` + `vk-engine` |
+| ARCH-2 | Verrou exclusif `daemon.lock` inter-processus, réclamation SQLite `IMMEDIATE` atomique (`claim_next_runnable`, `enqueue_with_artifacts`), anti-boucle watchers ↔ coffres, rollover budgétaire UTC, préservation du profil à l'onboarding | ✅ | PR #26, tests `vk-queue`, `vk-config`, `vk-onboarding`, `vk-engine` |
 
 ## Lot F (v0.2) — synchro de cours
 
 | § | Élément | État | Où / preuve |
 |---|---|---|---|
 | F2 | `watch_courses.py` porté : watcher `mirror`, pipeline `cours-sync`, fiche support + MOC en ajout seulement, `vk sync <watcher>` | ✅ | `vk-ingest/courses.rs`, `vk-plan/courses.rs`, `vk-engine/courses.rs`, tests `tests/cours.rs`, `vk-cli/tests/sync.rs` |
+

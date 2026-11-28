@@ -168,11 +168,12 @@ Le banc a révélé trois défauts de performance corrigés dans ce lot :
 
 ## 5. Recette sur le Mac de l'utilisateur (avant suppression du Python)
 
-- [ ] `vk import-kb-config ~/.agents/legacy/kb/config.json --dry-run` : relire coffres, dossiers, couleurs, règles, motifs de secrets, seuils de capture ; puis sans `--dry-run`.
-- [ ] Désactiver les jobs launchd `com.*.obsidian.*` (`launchctl bootout gui/$UID/<label>`), lancer l'app (ou `vk daemon`).
-- [ ] Installer les hooks : `agent-config/hooks/install-vk-hooks.sh` (voir `vault-keeper/INSTALL.md`, section « Hooks Claude Code »).
-- [ ] Une session Claude Code de 4+ échanges avec un commit : un récap apparaît dans `AgentMemory/05-Sessions/`, la fiche projet reçoit le lien.
+- [ ] `vk import-kb-config ~/.agents/legacy/kb/config.json --dry-run` : relire coffres, dossiers, couleurs, règles, motifs de secrets, seuils de capture (`kb-inbox` exclut automatiquement `_traite/**` et `_ignore/**`) ; puis sans `--dry-run`.
+- [ ] Ajouter le watcher miroir des cours ULB (`mirror = true`, `pipeline = "cours-sync"`, `vault = "ULBVault"`) et activer `git_backup = true` / `git_push = true` sur `AgentMemory` et `PersonalVault` dans `profile.toml`.
+- [ ] Désactiver les jobs launchd `com.*.obsidian.*` (`launchctl bootout gui/$UID/<label>`), installer les hooks (`agent-config/hooks/install-vk-hooks.sh`), puis lancer `vk doctor` (vérifie l'absence de coexistence avec `lifecycle.sh` / `launchd`) avant de démarrer l'app ou `vk daemon`.
+- [ ] Une session Claude Code de 4+ échanges avec un commit : un récap apparaît dans `AgentMemory/05-Sessions/`, la fiche projet reçoit le lien, et `vk-session-start.sh` (`vk context`) injecte l'index mémoire et l'état de la file au démarrage suivant.
 - [ ] Déposer un PDF dans `~/Inbox-Obsidian` ; modifier un PDF de cours : fiche + MOC.
-- [ ] `vk search <mot>` retrouve une note connue ; `vk lint AgentMemory` ; `vk backup` pousse AgentMemory.
-- [ ] `vk guard` bloque `cat .env` dans une session.
+- [ ] `vk search <mot>` retrouve une note connue ; `vk lint ULBVault` tolère `synced_at` sur les anciennes fiches ; `vk backup` pousse AgentMemory.
+- [ ] `vk guard` bloque `cat .env` dans une session (mode fail-closed si `vk` est absent).
 - [ ] Une semaine d'usage sans régression ⇒ appliquer le commit « suppression » de la PR du lot F.
+

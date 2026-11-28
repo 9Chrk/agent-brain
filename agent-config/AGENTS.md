@@ -49,7 +49,8 @@
 - **Confidentialité absolue** : n'écris **jamais** de tokens OAuth, mots de passe, clés API, cookies de session ou données bancaires dans `personal-vault`.
 - **Confirmation discrète** : ajoute simplement une petite mention entre crochets en fin de réponse uniquement lorsqu'une note a été enregistrée (ex. `[PersonalVault mis à jour]`).
 
-## 10. Pipeline automatique `kb` (hooks Obsidian)
-- La capture est **automatique** : les hooks Stop / PreCompact / SessionEnd extraient les faits durables et les récaps de session vers les coffres (`~/.agents/legacy/kb/`, doc : `~/.agents/legacy/kb/README.md`). Pas besoin de demander à l'utilisateur s'il faut « ajouter au coffre ». L'état et l'exécution restent dans `~/.agents/kb/` (liens vers `legacy/kb/`) : ne jamais lancer `python3 -m kb` depuis `legacy/`, cela créerait une seconde file.
-- Les §8 et §9 restent valables pour les décisions importantes, mais n'écris jamais dans `00-Index/AUTO-INDEX.md`, `00-Index/QUALITE.md` ni les MOC de ULBVault (générés).
-- Nouveau dossier, couleur de graphe ou règle de routage → modifier `~/.agents/legacy/kb/config.json`, jamais le code. Diagnostic : `~/.agents/legacy/bin/kb status`.
+## 10. Pipeline automatique Obsidian (Vault Keeper `vk` & transition `legacy/kb`)
+- La capture est **automatique** : les hooks Stop / PreCompact / SessionEnd (`agent-config/hooks/vk-capture.sh`, ou `legacy/hooks/lifecycle.sh` avant bascule) extraient les faits durables et les récaps de session vers les coffres sans demander à l'utilisateur s'il faut « ajouter au coffre ».
+- Les §8 et §9 restent valables pour les décisions importantes, mais n'écris jamais dans `00-Index/AUTO-INDEX.md`, `00-Index/QUALITE.md` ni les MOC générés de ULBVault.
+- **Source de vérité active** : Vault Keeper (`profile.toml`, `vk status`, `vk doctor`, écran Réglages de l'app). `legacy/kb/` est **gelé** en maintenance corrective jusqu'à la bascule finale (`vault-keeper/docs/architecture/MIGRATION-KB.md`) : ne lance jamais `python3 -m kb` depuis `legacy/` (cela créerait une seconde file).
+
