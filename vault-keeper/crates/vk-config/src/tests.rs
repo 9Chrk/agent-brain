@@ -200,3 +200,14 @@ fn git_push_exige_git_backup() {
     let bad = SAMPLE.replace("path = \"~/Obsidian/Main\"", "path = \"~/Obsidian/Main\"\ngit_push = true");
     assert!(Profile::parse(&bad).is_err());
 }
+
+#[test]
+fn watcher_overlapping_vault_is_rejected() {
+    let sub = SAMPLE.replace("path = \"~/Documents/Cours\"", "path = \"~/Obsidian/Main/00-Inbox\"");
+    let err = Profile::parse(&sub).unwrap_err().to_string();
+    assert!(err.contains("chevauche le coffre"), "{err}");
+
+    let sup = SAMPLE.replace("path = \"~/Documents/Cours\"", "path = \"~/Obsidian\"");
+    let err2 = Profile::parse(&sup).unwrap_err().to_string();
+    assert!(err2.contains("chevauche le coffre"), "{err2}");
+}

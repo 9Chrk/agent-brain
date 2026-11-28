@@ -122,6 +122,20 @@ fn rules_follow_the_first_vault_id() {
 }
 
 #[test]
+fn rules_and_folders_follow_default_vault_when_not_first() {
+    let mut p = Profile::default();
+    p.vaults.push(toml::from_str("id='AgentMemory'\npath='/tmp/mem'\n").unwrap());
+    p.vaults.push(toml::from_str("id='PersonalVault'\npath='/tmp/perso'\n").unwrap());
+    p.default_vault = Some("PersonalVault".into());
+    let (np, diff) = apply_usage_preset(&presets(), &p, "etudiant").unwrap();
+    assert!(!diff.added_folders.is_empty());
+    assert!(!np.vault("AgentMemory").unwrap().folders.contains_key("01-Cours"));
+    assert!(np.vault("PersonalVault").unwrap().folders.contains_key("01-Cours"));
+    assert!(np.routing.rules.iter().all(|r| r.vault.as_deref() == Some("PersonalVault")));
+    assert!(np.validate().is_empty());
+}
+
+#[test]
 fn private_usages_stay_local_and_actions_are_valid() {
     let mut p = minimal();
     for id in ["perso", "journal"] {

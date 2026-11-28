@@ -126,3 +126,25 @@ fn custom_needs_is_anonymised() {
         assert!(md.contains("add-converter.md"));
     }
 }
+
+#[test]
+fn rerun_preserves_existing_vaults_and_remaps_non_main() {
+    let q = q();
+    let mut base = Profile::default();
+    base.vaults.push(toml::from_str("id='AgentMemory'\npath='/tmp/mem'\n").unwrap());
+    base.vaults.push(toml::from_str("id='PersonalVault'\npath='/tmp/perso'\n").unwrap());
+    base.default_vault = Some("PersonalVault".into());
+    base.routing.rules.push(toml::from_str("pattern='custom-rule'\naction='inbox'").unwrap());
+
+    let mut a = Answers::new();
+    a.insert("vault_path".into(), Answer::Free("/tmp/perso".into()));
+    a.insert("usage".into(), choice(&["cours"]));
+    a.insert("llm_mode".into(), choice(&["none"]));
+
+    let p = q.build_profile(&a, &presets(), Some(&base)).unwrap();
+    assert_eq!(p.vaults.len(), 2, "aucun doublon 'main' créé");
+    assert!(p.vault("AgentMemory").is_some(), "coffre secondaire conservé");
+    assert!(p.vault("PersonalVault").unwrap().folders.contains_key("01-Cours"));
+    assert!(p.routing.rules.iter().any(|r| r.pattern == "custom-rule"), "règle existante conservée");
+    assert!(p.routing.rules.iter().any(|r| r.vault.as_deref() == Some("PersonalVault")));
+}

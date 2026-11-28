@@ -136,6 +136,7 @@ pub struct Engine {
 pub(crate) struct ActiveJob {
     pub token: CancelToken,
     pub purged: bool,
+    pub inflight: Option<(String, u64, f64)>,
 }
 
 /// Résultat d'une purge.
@@ -153,17 +154,18 @@ pub struct PurgeReport {
 }
 
 impl Engine {
-    /// Ouvre le moteur : profil (défaut si absent), base, reprise après crash.
+    /// Ouvre le moteur : profil (défaut si absent), base, reprise après crash (uniquement si aucun démon actif ne tient `daemon.lock`).
     pub fn open(paths: AppPaths, presets_dir: PathBuf, secrets: Arc<dyn SecretStore>) -> VkResult<Arc<Self>> {
         paths.ensure()?;
         let profile = if paths.profile().exists() { Profile::load(&paths.profile())? } else { Profile::default() };
         let queue = Arc::new(Queue::open(&paths.db())?);
-        let recovered = queue.recover()?;
+        let lock_dir = paths.data_dir.join("locks");
+        let daemon_alive = vk_vault::is_file_locked(&lock_dir.join("daemon.lock"));
+        let recovered = if daemon_alive { 0 } else { queue.recover()? };
         let hub = Arc::new(EventHub::default());
         let pricing = Arc::new(load_pricing(&paths, &presets_dir));
         let sink: Arc<dyn EgressSink> = Arc::new(AuditSink { queue: queue.clone(), hub: hub.clone() });
         let http = GuardedHttp::new(EgressGuard::from_profile(&profile)?, sink);
-        let lock_dir = paths.data_dir.join("locks");
         let thermal = Arc::new(thermal::Thermal::new(profile.app.thermal_mode));
         let cancel_global = CancelToken::new();
         if queue.is_paused(&PauseScope::Global)? {
@@ -187,7 +189,7 @@ impl Engine {
             lock_dir,
             thermal,
         });
-        let recovered = recovered + e.recover_derived()?;
+        let recovered = if daemon_alive { 0 } else { recovered + e.recover_derived()? };
         if recovered > 0 {
             e.hub.log("info", format!("{recovered} job(s) repris après un arrêt inattendu"));
         }
@@ -207,10 +209,11 @@ impl Engine {
             // Le mode thermique édité via le profil s'applique sans redémarrage.
             self.sync_thermal_mode_locked(mode)
         };
-        match thermal {
-            Some((was_paused, status)) => self.apply_thermal(was_paused, status),
-            None => Ok(()),
+        if let Some((was_paused, status)) = thermal {
+            self.apply_thermal(was_paused, status)?;
         }
+        let _ = self.requeue_budget_jobs();
+        Ok(())
     }
 
     /// Valide, sauvegarde et installe `p` ; l'appelant tient le verrou d'écriture du profil.
@@ -307,6 +310,12 @@ impl Engine {
 
     /// Dépose un fichier (drop, watcher, CLI). Déduplication par contenu.
     pub fn submit_file(&self, path: &Path, origin: SourceKind, vault: Option<&str>) -> VkResult<(Job, bool)> {
+        let norm = vk_config::normalize_root(path);
+        for v in &self.profile().vaults {
+            if !v.path.trim().is_empty() && norm.starts_with(vk_config::normalize_root(&v.root())) {
+                return Err(VkError::Config(format!("{} appartient au coffre {} : ingestion refusée (anti-boucle)", path.display(), v.id)));
+            }
+        }
         let meta = std::fs::metadata(path).map_err(|e| VkError::Other(format!("{} : {e}", path.display())))?;
         if !meta.is_file() {
             return Err(VkError::Other(format!("{} n'est pas un fichier", path.display())));
@@ -327,6 +336,20 @@ impl Engine {
         origin: SourceKind,
         vault: Option<&str>,
     ) -> VkResult<(Job, bool)> {
+        self.submit_raw(JobKind::Ingest, name, path, bytes, origin, vault, None)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn submit_raw(
+        &self,
+        kind: JobKind,
+        name: &str,
+        path: Option<String>,
+        bytes: Vec<u8>,
+        origin: SourceKind,
+        vault: Option<&str>,
+        pipeline_override: Option<&str>,
+    ) -> VkResult<(Job, bool)> {
         let profile = self.profile();
         let watcher = match &origin {
             SourceKind::Watcher { id } => profile.watcher(id).cloned(),
@@ -337,15 +360,29 @@ impl Engine {
         if profile.vault(&vault).is_none() {
             return Err(VkError::Config(format!("coffre inconnu : {vault}")));
         }
-        let pipeline = watcher.as_ref().map(|w| w.pipeline.clone()).unwrap_or_else(|| profile.app.default_pipeline.clone());
+        let pipeline = pipeline_override
+            .map(String::from)
+            .or_else(|| watcher.as_ref().map(|w| w.pipeline.clone()))
+            .unwrap_or_else(|| profile.app.default_pipeline.clone());
         let sha = vk_ingest::sha256_hex(&bytes);
+        let mirror_path = watcher.as_ref().filter(|w| w.mirror).and(path.as_deref()).map(String::from);
         let source = SourceRef { origin, path, name: name.to_string(), sha256: sha };
         // Avant `Convert` : octets bruts, bornés par ce que le pipeline enverrait réellement.
         let raw_tokens = estimate_tokens(&String::from_utf8_lossy(&bytes[..bytes.len().min(400_000)]));
         let est = self.estimate_job_tokens(&pipeline, raw_tokens);
-        let (job, created) = self.queue.enqueue(JobKind::Ingest, source, &pipeline, Some(&vault), 0, est)?;
+        let (job, created) = self.queue.enqueue_with_artifacts(
+            kind,
+            source,
+            &pipeline,
+            Some(&vault),
+            0,
+            est,
+            Stage::Detect,
+            JobState::Queued,
+            mirror_path.as_deref(),
+            &[("raw", &bytes)],
+        )?;
         if created {
-            self.queue.put_artifact(&job.id, "raw", &bytes)?;
             self.hub.emit(Event::JobUpdated { job: job.clone() });
         }
         Ok((job, created))
@@ -355,27 +392,30 @@ impl Engine {
     pub fn submit_text(&self, title: &str, text: &str, vault: Option<&str>, pipeline: Option<&str>) -> VkResult<(Job, bool)> {
         let name = format!("{}.md", vk_vault::render::slugify(title, 80));
         let body = if text.trim_start().starts_with("# ") { text.to_string() } else { format!("# {title}\n\n{text}") };
-        let (job, created) = self.submit_bytes(&name, None, body.into_bytes(), SourceKind::Hook, vault)?;
-        if created {
-            if let Some(p) = pipeline {
-                let mut j = job.clone();
-                j.pipeline = p.into();
-                j.kind = JobKind::Text;
-                return Ok((self.queue.update(&j)?, true));
-            }
-        }
-        Ok((job, created))
+        let kind = if pipeline.is_some() { JobKind::Text } else { JobKind::Ingest };
+        self.submit_raw(kind, &name, None, body.into_bytes(), SourceKind::Hook, vault, pipeline)
     }
 
     // ------------------------------------------------------------ exécution
 
+    /// Au changement de jour UTC, réveille automatiquement les jobs en attente de budget.
+    fn maybe_rollover_budget_day(&self) -> VkResult<()> {
+        let day = today();
+        if self.queue.get_meta("budget_day")?.as_deref() != Some(day.as_str()) {
+            self.queue.set_meta("budget_day", &day)?;
+            let _ = self.requeue_budget_jobs()?;
+        }
+        Ok(())
+    }
+
     /// Traite le prochain job exécutable. Renvoie son id, ou `None` si rien à faire.
     pub fn run_once(&self) -> VkResult<Option<JobId>> {
+        self.maybe_rollover_budget_day()?;
         if self.queue.is_paused(&PauseScope::Global)? {
             // En pause globale, seules les étapes gratuites avancent (jusqu'à Redact).
             return self.run_free_stages_once();
         }
-        let Some(job) = self.queue.next_runnable(&[])? else { return Ok(None) };
+        let Some(job) = self.queue.claim_next_runnable(&[])? else { return Ok(None) };
         let id = job.id.clone();
         self.process(job);
         Ok(Some(id))
@@ -383,7 +423,7 @@ impl Engine {
 
     fn run_free_stages_once(&self) -> VkResult<Option<JobId>> {
         // Requête dédiée : pas de fenêtre des « N plus récents » (sinon famine des jobs neufs).
-        let Some(job) = self.queue.next_free_runnable()? else { return Ok(None) };
+        let Some(job) = self.queue.claim_next_free_runnable()? else { return Ok(None) };
         let id = job.id.clone();
         self.process(job);
         Ok(Some(id))
@@ -436,23 +476,66 @@ impl Engine {
         Ok(())
     }
 
-    /// Les jobs en pause / en attente de budget repartent (reprise utilisateur ou thermique),
+    /// Les jobs en pause repartent (reprise utilisateur ou thermique),
     /// sauf ceux dont la cause est toujours active (pause globale ou de leur source :
     /// ils ne feraient que repasser `Paused`, en gonflant la file).
     pub(crate) fn requeue_paused_jobs(&self) -> VkResult<()> {
         let global = self.queue.is_paused(&PauseScope::Global)?;
-        for st in [JobState::Paused, JobState::WaitingBudget] {
-            for j in self.queue.list_all_in_state(st)? {
-                // Les étapes gratuites (avant `Classify`) ne dépendent d'aucune pause LLM.
-                if j.stage >= Stage::Classify && (global || self.source_paused(&j)?) {
-                    continue;
-                }
-                if let Some(u) = self.queue.set_state(&j.id, JobState::Queued, None)? {
-                    self.emit_job(&u);
-                }
+        for j in self.queue.list_all_in_state(JobState::Paused)? {
+            // Les étapes gratuites (avant `Classify`) ne dépendent d'aucune pause LLM.
+            if j.stage >= Stage::Classify && (global || self.source_paused(&j)?) {
+                continue;
+            }
+            if let Some(u) = self.queue.set_state(&j.id, JobState::Queued, None)? {
+                self.emit_job(&u);
             }
         }
         Ok(())
+    }
+
+    /// Réveille les jobs `WaitingBudget` (changement de jour UTC ou hausse de budget dans le profil).
+    pub fn requeue_budget_jobs(&self) -> VkResult<usize> {
+        let global = self.queue.is_paused(&PauseScope::Global)?;
+        if global {
+            return Ok(0);
+        }
+        let mut n = 0;
+        for j in self.queue.list_all_in_state(JobState::WaitingBudget)? {
+            if self.source_paused(&j)? {
+                continue;
+            }
+            if let Some(u) = self.queue.set_state(&j.id, JobState::Queued, None)? {
+                self.emit_job(&u);
+                n += 1;
+            }
+        }
+        Ok(n)
+    }
+
+    pub(crate) fn set_inflight(&self, job: &str, inflight: Option<(String, u64, f64)>) {
+        if let Some(a) = self.active.lock().unwrap_or_else(|x| x.into_inner()).get_mut(job) {
+            a.inflight = inflight;
+        }
+    }
+
+    /// Somme des `(tokens, cost_usd)` actuellement en vol pour `provider` (`None` = tous les fournisseurs non locaux).
+    pub(crate) fn inflight_usage_for(&self, provider: Option<&str>) -> (u64, f64) {
+        let profile = self.profile();
+        let active = self.active.lock().unwrap_or_else(|x| x.into_inner());
+        let mut tok = 0u64;
+        let mut cost = 0.0f64;
+        for a in active.values() {
+            let Some((pid, t, c)) = &a.inflight else { continue };
+            let include = match provider {
+                Some(want) => pid == want,
+                None => profile.provider(pid).is_some_and(|p| p.kind != ProviderKind::Local),
+            };
+            if include {
+                tok += *t;
+                cost += *c;
+            }
+        }
+        (tok, cost)
     }
 
     pub(crate) fn cancel_token_for(&self, provider: &str) -> CancelToken {
@@ -692,9 +775,9 @@ impl Engine {
 
     /// Accepte un plan en revue (éventuellement modifié par l'utilisateur).
     pub fn approve(&self, job: &str, edited: Option<WritePlan>) -> VkResult<Job> {
-        let mut j = self.queue.get(job)?.ok_or_else(|| VkError::Other("job inconnu".into()))?;
-        if j.state != JobState::NeedsReview {
-            return Err(VkError::Other(format!("job {job} n'est pas en revue ({})", j.state.as_str())));
+        let cur = self.queue.get(job)?.ok_or_else(|| VkError::Other("job inconnu".into()))?;
+        if cur.state != JobState::NeedsReview {
+            return Err(VkError::Other(format!("job {job} n'est pas en revue ({})", cur.state.as_str())));
         }
         if let Some(mut p) = edited {
             // Un plan édité garde le job, le coffre et les empreintes `base` des notes déjà visées.
@@ -706,9 +789,7 @@ impl Engine {
             self.queue.put_json(job, "plan", &p)?;
         }
         self.queue.put_json(job, "approved", &true)?;
-        j.state = JobState::Queued;
-        j.stage = Stage::Apply;
-        let j = self.queue.update(&j)?;
+        let j = self.queue.claim_for_apply(job)?;
         self.emit_job(&j);
         let id = j.id.clone();
         self.process(j);
@@ -930,6 +1011,11 @@ impl Engine {
     /// Démarre les watchers et un worker en tâche de fond (mode daemon / app).
     pub fn spawn_daemon(self: &Arc<Self>) -> VkResult<vk_watch_handle::Handle> {
         vk_watch_handle::spawn(self.clone())
+    }
+
+    /// Relance le démon en ne scannant initialement que les watchers nouvellement ajoutés ou repris.
+    pub fn respawn_daemon(self: &Arc<Self>, known: &BTreeSet<(String, PathBuf)>) -> VkResult<vk_watch_handle::Handle> {
+        vk_watch_handle::spawn_incremental(self.clone(), known)
     }
 }
 

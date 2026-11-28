@@ -650,6 +650,21 @@ impl Profile {
                     e.push(format!("watcher {}: glob invalide {g}", w.id));
                 }
             }
+            if !w.path.trim().is_empty() {
+                let wr = normalize_root(&w.root());
+                for v in &self.vaults {
+                    if v.path.trim().is_empty() {
+                        continue;
+                    }
+                    let vr = normalize_root(&v.root());
+                    if wr.starts_with(&vr) || vr.starts_with(&wr) {
+                        e.push(format!(
+                            "watcher {} ({}) chevauche le coffre {} ({}) : boucle d'ingestion interdite",
+                            w.id, w.path, v.id, v.path
+                        ));
+                    }
+                }
+            }
         }
         for p in &self.providers {
             if !ids.insert(format!("p:{}", p.id)) {
@@ -756,6 +771,24 @@ pub fn is_loopback_url(u: &str) -> bool {
     let host =
         if let Some(r) = rest.strip_prefix('[') { r.split(']').next().unwrap_or("") } else { rest.split(['/', ':']).next().unwrap_or("") };
     matches!(host, "127.0.0.1" | "::1" | "localhost")
+}
+
+/// Canonicalise un chemin existant ou nettoie lexicalement `.` / `..` s'il n'existe pas encore.
+pub fn normalize_root(path: &Path) -> PathBuf {
+    if let Ok(c) = std::fs::canonicalize(path) {
+        return c;
+    }
+    let mut out = PathBuf::new();
+    for comp in path.components() {
+        match comp {
+            std::path::Component::CurDir => {}
+            std::path::Component::ParentDir => {
+                out.pop();
+            }
+            other => out.push(other.as_os_str()),
+        }
+    }
+    out
 }
 
 fn looks_like_secret(text: &str) -> bool {

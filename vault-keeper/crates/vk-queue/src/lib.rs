@@ -191,7 +191,29 @@ impl Queue {
         stage: Stage,
         state: JobState,
     ) -> VkResult<(Job, bool)> {
-        if let Some(existing) = self.find_by_sha(&source.sha256, vault)? {
+        self.enqueue_with_artifacts(kind, source, pipeline, vault, priority, est_tokens, stage, state, None, &[])
+    }
+
+    /// Insertion atomique (`IMMEDIATE`) du job et de ses artefacts initiaux (`raw`, `capture_ctx`…)
+    /// afin qu'aucun worker concurrent ne puisse réclamer un job `queued` sans ses données.
+    /// Si `mirror_path` est fourni (watcher miroir), la déduplication porte sur `(sha256, path)`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn enqueue_with_artifacts(
+        &self,
+        kind: JobKind,
+        source: SourceRef,
+        pipeline: &str,
+        vault: Option<&str>,
+        priority: i32,
+        est_tokens: u64,
+        stage: Stage,
+        state: JobState,
+        mirror_path: Option<&str>,
+        artifacts: &[(&str, &[u8])],
+    ) -> VkResult<(Job, bool)> {
+        let mut c = self.c();
+        let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(e)?;
+        if let Some(existing) = Self::find_by_sha_tx(&tx, &source.sha256, vault, mirror_path)? {
             return Ok((existing, false));
         }
         let now = now_iso();
@@ -211,34 +233,46 @@ impl Queue {
             updated_at: now,
             acked_at: None,
         };
-        self.c()
-            .execute(
-                "INSERT INTO jobs(id,kind,source,sha256,state,stage,attempts,priority,est_tokens,vault,pipeline,last_error,created_at,updated_at)
-                 VALUES(?1,?2,?3,?4,?5,?6,0,?7,?8,?9,?10,NULL,?11,?11)",
-                params![
-                    job.id,
-                    serde_json::to_string(&job.kind).unwrap_or_default(),
-                    serde_json::to_string(&job.source).unwrap_or_default(),
-                    job.source.sha256,
-                    job.state.as_str(),
-                    job.stage.as_str(),
-                    job.priority,
-                    job.est_tokens as i64,
-                    job.vault,
-                    job.pipeline,
-                    job.created_at
-                ],
-            )
-            .map_err(e)?;
+        tx.execute(
+            "INSERT INTO jobs(id,kind,source,sha256,state,stage,attempts,priority,est_tokens,vault,pipeline,last_error,created_at,updated_at)
+             VALUES(?1,?2,?3,?4,?5,?6,0,?7,?8,?9,?10,NULL,?11,?11)",
+            params![
+                job.id,
+                serde_json::to_string(&job.kind).unwrap_or_default(),
+                serde_json::to_string(&job.source).unwrap_or_default(),
+                job.source.sha256,
+                job.state.as_str(),
+                job.stage.as_str(),
+                job.priority,
+                job.est_tokens as i64,
+                job.vault,
+                job.pipeline,
+                job.created_at
+            ],
+        )
+        .map_err(e)?;
+        for (k, v) in artifacts {
+            tx.execute("INSERT OR REPLACE INTO artifacts(job_id,key,value) VALUES(?1,?2,?3)", params![job.id, k, v]).map_err(e)?;
+        }
+        tx.commit().map_err(e)?;
         Ok((job, true))
     }
 
-    fn find_by_sha(&self, sha: &str, vault: Option<&str>) -> VkResult<Option<Job>> {
-        let c = self.c();
-        let mut st = c
-            .prepare("SELECT * FROM jobs WHERE sha256=?1 AND state != 'cancelled' AND (vault IS ?2 OR vault IS NULL OR ?2 IS NULL) LIMIT 1")
+    fn find_by_sha_tx(tx: &rusqlite::Transaction<'_>, sha: &str, vault: Option<&str>, mirror_path: Option<&str>) -> VkResult<Option<Job>> {
+        let mut st = tx
+            .prepare("SELECT * FROM jobs WHERE sha256=?1 AND state != 'cancelled' AND (vault IS ?2 OR vault IS NULL OR ?2 IS NULL)")
             .map_err(e)?;
-        st.query_row(params![sha, vault], row_to_job).optional().map_err(e)
+        let rows = st.query_map(params![sha, vault], row_to_job).map_err(e)?;
+        for r in rows {
+            let j = r.map_err(e)?;
+            if match mirror_path {
+                Some(mp) => j.source.path.as_deref() == Some(mp),
+                None => true,
+            } {
+                return Ok(Some(j));
+            }
+        }
+        Ok(None)
     }
 
     pub fn get(&self, id: &str) -> VkResult<Option<Job>> {
@@ -310,18 +344,42 @@ impl Queue {
         self.set_meta("notif_seen_at", at)
     }
 
-    /// Prochain job exécutable : `queued`, par priorité puis ancienneté.
+    /// Prochain job exécutable : `queued`, par priorité puis ancienneté (`exclude` filtré en SQL).
     pub fn next_runnable(&self, exclude: &[JobId]) -> VkResult<Option<Job>> {
         let c = self.c();
-        let mut st = c.prepare("SELECT * FROM jobs WHERE state='queued' ORDER BY priority DESC, created_at ASC LIMIT 50").map_err(e)?;
-        let rows = st.query_map([], row_to_job).map_err(e)?;
-        for r in rows {
-            let j = r.map_err(e)?;
-            if !exclude.contains(&j.id) {
-                return Ok(Some(j));
-            }
+        if exclude.is_empty() {
+            let mut st = c.prepare("SELECT * FROM jobs WHERE state='queued' ORDER BY priority DESC, created_at ASC LIMIT 1").map_err(e)?;
+            return st.query_row([], row_to_job).optional().map_err(e);
         }
-        Ok(None)
+        let marks = vec!["?"; exclude.len().min(900)].join(",");
+        let sql = format!("SELECT * FROM jobs WHERE state='queued' AND id NOT IN ({marks}) ORDER BY priority DESC, created_at ASC LIMIT 1");
+        let mut st = c.prepare(&sql).map_err(e)?;
+        st.query_row(rusqlite::params_from_iter(exclude.iter().take(900)), row_to_job).optional().map_err(e)
+    }
+
+    /// Réclame atomiquement (`IMMEDIATE`) le prochain job `queued` et le passe `running`.
+    pub fn claim_next_runnable(&self, exclude: &[JobId]) -> VkResult<Option<Job>> {
+        let mut c = self.c();
+        let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(e)?;
+        let picked = if exclude.is_empty() {
+            tx.query_row("SELECT * FROM jobs WHERE state='queued' ORDER BY priority DESC, created_at ASC LIMIT 1", [], row_to_job)
+                .optional()
+                .map_err(e)?
+        } else {
+            let marks = vec!["?"; exclude.len().min(900)].join(",");
+            let sql =
+                format!("SELECT * FROM jobs WHERE state='queued' AND id NOT IN ({marks}) ORDER BY priority DESC, created_at ASC LIMIT 1");
+            tx.query_row(&sql, rusqlite::params_from_iter(exclude.iter().take(900)), row_to_job).optional().map_err(e)?
+        };
+        let Some(mut job) = picked else { return Ok(None) };
+        let now = now_iso();
+        tx.execute("UPDATE jobs SET state='running', updated_at=?1, acked_at=NULL WHERE id=?2 AND state='queued'", params![now, job.id])
+            .map_err(e)?;
+        tx.commit().map_err(e)?;
+        job.state = JobState::Running;
+        job.updated_at = now;
+        job.acked_at = None;
+        Ok(Some(job))
     }
 
     /// Prochain job `queued` aux étapes gratuites (avant `Classify`) : ne dépend pas de la
@@ -335,6 +393,56 @@ impl Queue {
             )
             .map_err(e)?;
         st.query_row([], row_to_job).optional().map_err(e)
+    }
+
+    /// Réclame atomiquement (`IMMEDIATE`) le prochain job aux étapes gratuites.
+    pub fn claim_next_free_runnable(&self) -> VkResult<Option<Job>> {
+        let mut c = self.c();
+        let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(e)?;
+        let picked = tx
+            .query_row(
+                "SELECT * FROM jobs WHERE state='queued' AND stage IN ('detect','convert','archive','redact') \
+                 ORDER BY priority DESC, created_at ASC LIMIT 1",
+                [],
+                row_to_job,
+            )
+            .optional()
+            .map_err(e)?;
+        let Some(mut job) = picked else { return Ok(None) };
+        let now = now_iso();
+        tx.execute("UPDATE jobs SET state='running', updated_at=?1, acked_at=NULL WHERE id=?2 AND state='queued'", params![now, job.id])
+            .map_err(e)?;
+        tx.commit().map_err(e)?;
+        job.state = JobState::Running;
+        job.updated_at = now;
+        job.acked_at = None;
+        Ok(Some(job))
+    }
+
+    /// Réclame atomiquement un job `needs_review` pour `Stage::Apply` (empêche tout vol par un worker).
+    pub fn claim_for_apply(&self, id: &str) -> VkResult<Job> {
+        let mut c = self.c();
+        let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(e)?;
+        let mut job = tx
+            .query_row("SELECT * FROM jobs WHERE id=?1", [id], row_to_job)
+            .optional()
+            .map_err(e)?
+            .ok_or_else(|| VkError::Other("job inconnu".into()))?;
+        if job.state != JobState::NeedsReview {
+            return Err(VkError::Other(format!("job {id} n'est pas en revue ({})", job.state.as_str())));
+        }
+        let now = now_iso();
+        tx.execute(
+            "UPDATE jobs SET state='running', stage='apply', updated_at=?1, acked_at=NULL WHERE id=?2 AND state='needs_review'",
+            params![now, id],
+        )
+        .map_err(e)?;
+        tx.commit().map_err(e)?;
+        job.state = JobState::Running;
+        job.stage = Stage::Apply;
+        job.updated_at = now;
+        job.acked_at = None;
+        Ok(job)
     }
 
     /// Jobs d'un état donné (sans limite), du plus ancien au plus récent.
@@ -548,15 +656,17 @@ impl Queue {
     // ------------------------------------------------------------ undo
 
     pub fn record_undo<T: serde::Serialize>(&self, job: &str, vault: &str, entries: &[T]) -> VkResult<()> {
-        let c = self.c();
+        let mut c = self.c();
+        let tx = c.transaction().map_err(e)?;
         let now = now_iso();
         for en in entries {
-            c.execute(
+            tx.execute(
                 "INSERT INTO undo(job_id,vault,entry,applied_at) VALUES(?1,?2,?3,?4)",
                 params![job, vault, serde_json::to_string(en).map_err(|x| VkError::Other(x.to_string()))?, now],
             )
             .map_err(e)?;
         }
+        tx.commit().map_err(e)?;
         Ok(())
     }
 
@@ -898,5 +1008,80 @@ mod tests {
         assert_eq!(q.notif_seen_at().unwrap(), None);
         q.set_notif_seen_at("2026-01-01T00:00:00Z").unwrap();
         assert_eq!(q.notif_seen_at().unwrap().as_deref(), Some("2026-01-01T00:00:00Z"));
+    }
+
+    #[test]
+    fn claim_is_atomic_and_excludes_more_than_fifty_without_starvation() {
+        let q = Queue::open_in_memory().unwrap();
+        let mut excluded = vec![];
+        for i in 0..65 {
+            let (j, _) = q.enqueue(JobKind::Ingest, src(&format!("ex{i}")), "p", Some("main"), 10, 1).unwrap();
+            excluded.push(j.id);
+        }
+        let (target, _) = q.enqueue(JobKind::Ingest, src("target"), "p", Some("main"), 0, 1).unwrap();
+        let claimed = q.claim_next_runnable(&excluded).unwrap().expect("pas de famine au-delà de 50 jobs");
+        assert_eq!(claimed.id, target.id);
+        assert_eq!(claimed.state, JobState::Running);
+        assert_eq!(q.get(&target.id).unwrap().unwrap().state, JobState::Running);
+        assert!(q.claim_next_runnable(&excluded).unwrap().is_none(), "déjà réclamé");
+    }
+
+    #[test]
+    fn mirror_dedup_distinguishes_paths_and_commits_initial_artifacts() {
+        let q = Queue::open_in_memory().unwrap();
+        let mut s1 = src("same_sha");
+        s1.path = Some("/cours/CH1/intro.md".into());
+        let (j1, c1) = q
+            .enqueue_with_artifacts(
+                JobKind::Ingest,
+                s1.clone(),
+                "p",
+                Some("main"),
+                0,
+                1,
+                Stage::Detect,
+                JobState::Queued,
+                s1.path.as_deref(),
+                &[("raw", b"bonjour")],
+            )
+            .unwrap();
+        assert!(c1);
+        assert_eq!(q.get_artifact(&j1.id, "raw").unwrap().unwrap(), b"bonjour");
+
+        // Même chemin miroir + même sha → dédupliqué
+        let (_, c_dup) = q
+            .enqueue_with_artifacts(
+                JobKind::Ingest,
+                s1,
+                "p",
+                Some("main"),
+                0,
+                1,
+                Stage::Detect,
+                JobState::Queued,
+                Some("/cours/CH1/intro.md"),
+                &[("raw", b"bonjour")],
+            )
+            .unwrap();
+        assert!(!c_dup);
+
+        // Chemin miroir déplacé vers CH2 + même sha → nouveau job créé !
+        let mut s2 = src("same_sha");
+        s2.path = Some("/cours/CH2/intro.md".into());
+        let (j2, c2) = q
+            .enqueue_with_artifacts(
+                JobKind::Ingest,
+                s2,
+                "p",
+                Some("main"),
+                0,
+                1,
+                Stage::Detect,
+                JobState::Queued,
+                Some("/cours/CH2/intro.md"),
+                &[("raw", b"bonjour")],
+            )
+            .unwrap();
+        assert!(c2 && j2.id != j1.id);
     }
 }

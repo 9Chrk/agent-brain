@@ -155,11 +155,21 @@ impl Engine {
             sha256: vk_ingest::sha256_hex(format!("capture:{session}:{cursor}:{total_lines}").as_bytes()),
         };
         let est = estimate_tokens(&body).min(200_000);
-        let (job, created) = self.queue.enqueue(JobKind::Text, source, "capture", Some(&vault_id), 0, est)?;
+        let ctx = CaptureJobCtx { project, session_id: session, want_facts: d.facts, want_recap: d.recap, date: today() };
+        let ctx_bytes = serde_json::to_vec(&ctx).map_err(|x| VkError::Other(x.to_string()))?;
+        let (job, created) = self.queue.enqueue_with_artifacts(
+            JobKind::Text,
+            source,
+            "capture",
+            Some(&vault_id),
+            0,
+            est,
+            Stage::Detect,
+            JobState::Queued,
+            None,
+            &[("raw", body.as_bytes()), ("capture_ctx", &ctx_bytes)],
+        )?;
         if created {
-            self.queue.put_artifact(&job.id, "raw", body.as_bytes())?;
-            let ctx = CaptureJobCtx { project, session_id: session, want_facts: d.facts, want_recap: d.recap, date: today() };
-            self.queue.put_json(&job.id, "capture_ctx", &ctx)?;
             self.hub.emit(Event::JobUpdated { job: job.clone() });
         }
         self.queue.set_meta(&key, &total_lines.to_string())?;
@@ -279,7 +289,7 @@ impl Engine {
         let provider = self.provider(&provider_id)?;
         let est = self.cost_of(provider.as_ref(), &req);
         if let Some(pc) = &pcfg {
-            crate::budget::check(self, pc, est.input_tokens + est.output_tokens)?;
+            crate::budget::check(self, pc, est.input_tokens + est.output_tokens, est.cost_usd)?;
         }
         self.queue.put_artifact(&id, "prompt", format!("[système]\n{}\n\n[document]\n{}", req.system, req.prompt).as_bytes())?;
         self.queue.put_json(&id, "estimate", &est)?;
