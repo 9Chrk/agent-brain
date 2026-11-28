@@ -18,6 +18,7 @@ pub struct CaptureCfg {
     /// **Inutilisé** (conservé pour l'import de `kb/config.json` et la compatibilité du profil) :
     /// les faits capturés ne portent pas de confiance, c'est leur `status` (`confirmed` /
     /// `hypothesis`) qui tranche — les hypothèses vont dans `<inbox>/a-valider`.
+    #[serde(serialize_with = "crate::serialize_f32_clean")]
     pub min_confidence: f32,
     /// Sous-chaînes d'outils signalant un jalon (commit, push, déploiement…).
     pub milestone_patterns: Vec<String>,

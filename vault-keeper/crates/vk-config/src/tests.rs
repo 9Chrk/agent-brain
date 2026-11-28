@@ -211,3 +211,12 @@ fn watcher_overlapping_vault_is_rejected() {
     let err2 = Profile::parse(&sup).unwrap_err().to_string();
     assert!(err2.contains("chevauche le coffre"), "{err2}");
 }
+
+#[test]
+fn f32_fields_serialize_cleanly_in_toml() {
+    let p = Profile::parse(SAMPLE).unwrap();
+    let out = p.to_toml().unwrap();
+    assert!(out.contains("auto_threshold = 0.8\n"), "TOML bruyant :\n{out}");
+    assert!(!out.contains("0.8000000"), "bruit f32->f64 détecté :\n{out}");
+    assert!(out.contains("min_confidence = 0.7\n"), "TOML bruyant :\n{out}");
+}

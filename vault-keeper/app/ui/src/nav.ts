@@ -22,6 +22,8 @@ export interface ScreenProps {
   go: (s: ScreenId, opts?: { jobId?: string }) => void;
   ascii: boolean;
   setAscii: (v: boolean) => void;
+  liquidGlass?: boolean;
+  setLiquidGlass?: (v: boolean) => void;
   focusJobId?: string | null;
   clearFocusJob?: () => void;
 }

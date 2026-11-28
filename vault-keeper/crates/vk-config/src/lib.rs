@@ -149,7 +149,7 @@ pub struct VaultCfg {
     pub sensitivity: Sensitivity,
     #[serde(default)]
     pub policy: ReviewPolicy,
-    #[serde(default = "d_threshold")]
+    #[serde(default = "d_threshold", serialize_with = "serialize_f32_clean")]
     pub auto_threshold: f32,
     /// Snapshot `git` local avant chaque lot appliqué (jamais de push).
     #[serde(default)]
@@ -862,6 +862,14 @@ pub fn migrate(mut v: toml::Value) -> VkResult<toml::Value> {
         }
     }
     Ok(v)
+}
+
+/// Sérialise un `f32` via sa représentation décimale la plus courte (`0.8` au lieu de `0.800000011920929` en TOML).
+pub(crate) fn serialize_f32_clean<S: serde::Serializer>(val: &f32, s: S) -> Result<S::Ok, S::Error> {
+    match format!("{val}").parse::<f64>() {
+        Ok(clean) => s.serialize_f64(clean),
+        Err(_) => s.serialize_f32(*val),
+    }
 }
 
 #[cfg(test)]

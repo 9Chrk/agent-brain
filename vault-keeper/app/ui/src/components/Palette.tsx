@@ -18,7 +18,17 @@ const IS_MAC = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(naviga
 const MOD = IS_MAC ? "⌘" : "Ctrl+";
 
 /** Recherche ⌘/Ctrl+K : écrans, actions et recherche rapide de notes en direct. */
-export function Palette({ onClose, go }: { onClose: () => void; go: (s: ScreenId) => void }) {
+export function Palette({
+  onClose,
+  go,
+  liquidGlass = false,
+  setLiquidGlass,
+}: {
+  onClose: () => void;
+  go: (s: ScreenId) => void;
+  liquidGlass?: boolean;
+  setLiquidGlass?: (v: boolean) => void;
+}) {
   const { b, globalPaused, refresh, toast, status, startTour } = useVk();
   const [q, setQ] = useState("");
   const [sel, setSel] = useState(0);
@@ -69,6 +79,18 @@ export function Palette({ onClose, go }: { onClose: () => void; go: (s: ScreenId
         where: [sectionOf(p.id), p.key ? `${MOD}${p.key}` : ""].filter(Boolean).join(" · "),
         run: () => go(p.id),
       })),
+      ...(setLiquidGlass
+        ? [
+            {
+              id: "act-liquid-glass",
+              label: liquidGlass ? "Désactiver Liquid Glass (Apple)" : "Activer Liquid Glass (Apple)",
+              icon: "settings" as IconName,
+              group: "Actions",
+              where: "Apparence",
+              run: () => setLiquidGlass(!liquidGlass),
+            },
+          ]
+        : []),
       {
         id: "act-pause",
         label: globalPaused ? "Reprendre tout" : "Mettre tout en pause",
@@ -109,7 +131,7 @@ export function Palette({ onClose, go }: { onClose: () => void; go: (s: ScreenId
       },
     }));
     return [...notes, ...filtered];
-  }, [q, b, globalPaused, go, refresh, toast, status, startTour, noteHits]);
+  }, [q, b, globalPaused, go, refresh, toast, status, startTour, noteHits, liquidGlass, setLiquidGlass]);
 
   const activeIdx = Math.min(sel, Math.max(items.length - 1, 0));
 
