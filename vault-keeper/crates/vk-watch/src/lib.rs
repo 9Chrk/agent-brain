@@ -44,13 +44,17 @@ pub fn is_noise(path: &Path) -> bool {
         || path.components().any(|c| c.as_os_str().to_str().map(|s| s.starts_with('.') && s.len() > 1).unwrap_or(false))
 }
 
-/// Le fichier passe-t-il les filtres du watcher ?
-pub fn accepts(cfg: &WatcherCfg, root: &Path, path: &Path) -> bool {
+fn accepts_compiled(matcher: &vk_config::CompiledWatcherMatcher, root: &Path, path: &Path) -> bool {
     let Ok(relp) = path.strip_prefix(root) else { return false };
     if is_noise(relp) || !path.is_file() {
         return false;
     }
-    cfg.matches(&relp.to_string_lossy().replace('\\', "/"))
+    matcher.matches(&relp.to_string_lossy().replace('\\', "/"))
+}
+
+/// Le fichier passe-t-il les filtres du watcher ?
+pub fn accepts(cfg: &WatcherCfg, root: &Path, path: &Path) -> bool {
+    accepts_compiled(&cfg.compile_matcher(), root, path)
 }
 
 /// Dossier du fichier relatif à la racine du watcher, séparateur `/` (mode `mirror`) :
@@ -79,6 +83,7 @@ pub fn mirror_dir(cfg: &WatcherCfg, path: &Path) -> Option<String> {
 /// Fichiers déjà présents (scan initial au démarrage d'un watcher).
 pub fn initial_scan(cfg: &WatcherCfg, max: usize) -> Vec<PathBuf> {
     let root = cfg.root();
+    let matcher = cfg.compile_matcher();
     let mut out = vec![];
     let mut stack = vec![root.clone()];
     while let Some(d) = stack.pop() {
@@ -91,7 +96,7 @@ pub fn initial_scan(cfg: &WatcherCfg, max: usize) -> Vec<PathBuf> {
             }
             if ft.is_dir() {
                 stack.push(p);
-            } else if accepts(cfg, &root, &p) {
+            } else if accepts_compiled(&matcher, &root, &p) {
                 out.push(p);
                 if out.len() >= max {
                     return out;
@@ -119,13 +124,14 @@ pub fn start(cfgs: &[WatcherCfg], tx: Sender<WatchEvent>) -> VkResult<WatchHandl
         if !root.is_dir() {
             return Err(VkError::Config(format!("watcher {} : {} n'est pas un dossier", cfg.id, root.display())));
         }
-        let (c, r, t) = (cfg.clone(), root.clone(), tx.clone());
+        let matcher = cfg.compile_matcher();
+        let (id, r, t) = (cfg.id.clone(), root.clone(), tx.clone());
         let mut deb = new_debouncer(Duration::from_millis(1500), move |res: DebounceEventResult| {
             if let Ok(events) = res {
                 for ev in events {
                     let p = vk_canon(&ev.path).unwrap_or(ev.path);
-                    if accepts(&c, &r, &p) {
-                        let _ = t.send(WatchEvent { watcher_id: c.id.clone(), path: p });
+                    if accepts_compiled(&matcher, &r, &p) {
+                        let _ = t.send(WatchEvent { watcher_id: id.clone(), path: p });
                     }
                 }
             }

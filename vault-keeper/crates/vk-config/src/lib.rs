@@ -315,7 +315,7 @@ impl WatcherCfg {
         expand_home(&self.path)
     }
     /// Le fichier (nom ou chemin relatif) passe-t-il les filtres glob ?
-    pub fn matches(&self, rel: &str) -> bool {
+    pub fn compile_matcher(&self) -> CompiledWatcherMatcher {
         let build = |pats: &[String]| {
             let mut b = globset::GlobSetBuilder::new();
             for p in pats {
@@ -325,9 +325,26 @@ impl WatcherCfg {
             }
             b.build().ok()
         };
+        CompiledWatcherMatcher { include: build(&self.include), exclude: build(&self.exclude) }
+    }
+
+    pub fn matches(&self, rel: &str) -> bool {
+        self.compile_matcher().matches(rel)
+    }
+}
+
+/// Filtre glob précompilé pour un watcher (évite de recompiler les `GlobSet` sur chaque fichier).
+#[derive(Debug, Clone)]
+pub struct CompiledWatcherMatcher {
+    include: Option<globset::GlobSet>,
+    exclude: Option<globset::GlobSet>,
+}
+
+impl CompiledWatcherMatcher {
+    pub fn matches(&self, rel: &str) -> bool {
         let name = Path::new(rel).file_name().and_then(|n| n.to_str()).unwrap_or(rel);
-        let inc = build(&self.include).map(|s| s.is_match(rel) || s.is_match(name)).unwrap_or(false);
-        let exc = build(&self.exclude).map(|s| s.is_match(rel) || s.is_match(name)).unwrap_or(false);
+        let inc = self.include.as_ref().is_some_and(|s| s.is_match(rel) || s.is_match(name));
+        let exc = self.exclude.as_ref().is_some_and(|s| s.is_match(rel) || s.is_match(name));
         inc && !exc
     }
 }

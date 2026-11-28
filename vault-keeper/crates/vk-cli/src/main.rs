@@ -178,8 +178,12 @@ enum Cmd {
         #[arg(long)]
         run: bool,
     },
-    /// Diagnostic : profil, coffres, trousseau, fournisseurs, outils.
-    Doctor,
+    /// Diagnostic : profil, coffres, trousseau, fournisseurs, outils (`--bundle` = JSON sans secret).
+    Doctor {
+        /// Affiche un rapport diagnostique JSON sans secret (redirigeable vers un fichier).
+        #[arg(long)]
+        bundle: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -705,7 +709,7 @@ fn main() -> Result<()> {
                 }
             });
         }
-        Cmd::Doctor => doctor(&e)?,
+        Cmd::Doctor { bundle } => doctor(&e, bundle)?,
     }
     Ok(())
 }
@@ -721,7 +725,33 @@ fn export_profile(p: &Profile, path: &Path) -> Result<()> {
     Ok(())
 }
 
-fn doctor(e: &Engine) -> Result<()> {
+fn doctor(e: &Engine, bundle: bool) -> Result<()> {
+    if bundle {
+        let p = e.profile();
+        let status = e.status()?;
+        let ocr = vk_agents::tools::ocr_status();
+        let log_file = e.paths.logs_dir.join("vk.log");
+        let recent_logs: Vec<String> = std::fs::read_to_string(&log_file)
+            .map(|s| s.lines().rev().take(80).map(String::from).collect::<Vec<_>>().into_iter().rev().collect())
+            .unwrap_or_default();
+        let report = serde_json::json!({
+            "version": env!("CARGO_PKG_VERSION"),
+            "os": std::env::consts::OS,
+            "arch": std::env::consts::ARCH,
+            "profile_exists": e.paths.profile().exists(),
+            "profile_errors": p.validate(),
+            "counts": status.counts,
+            "failed_open": status.failed_open,
+            "vaults": p.vaults_health(),
+            "providers": status.providers,
+            "tools": vk_agents::tools::available(),
+            "ocr": { "tesseract": ocr.tesseract, "fra": ocr.fra },
+            "legacy_coexistence": detect_legacy_coexistence(),
+            "recent_logs": recent_logs,
+        });
+        println!("{}", serde_json::to_string_pretty(&report)?);
+        return Ok(());
+    }
     let mut ok = true;
     let mut line = |good: bool, msg: String| {
         println!("{} {msg}", if good { "✓" } else { "✗" });

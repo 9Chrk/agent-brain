@@ -11,6 +11,7 @@ pub mod budget;
 pub mod capture;
 pub mod classify;
 pub mod courses;
+pub mod graph;
 pub mod history;
 mod ocr;
 pub mod pipeline;
@@ -32,15 +33,34 @@ use vk_types::*;
 use vk_vault::Vault;
 
 pub use courses::SyncReport;
+pub use graph::{CortexGraphData, CortexNoteEdge, CortexNoteNode, CortexVaultInfo};
 pub use pipeline::{PipelineCfg, PipelineOutput};
 
-/// Diffuseur d'événements (UI, CLI `--follow`).
+const MAX_LOG_BYTES: u64 = 2 * 1024 * 1024;
+
+/// Diffuseur d'événements (UI, CLI `--follow`) avec journalisation disque rotative (2 Mio, masquée).
 #[derive(Default)]
 pub struct EventHub {
     subs: Mutex<Vec<mpsc::Sender<Event>>>,
+    log_path: RwLock<Option<PathBuf>>,
+    log_lock: Mutex<()>,
 }
 
 impl EventHub {
+    pub fn set_log_file(&self, path: PathBuf) {
+        *self.log_path.write().unwrap_or_else(|p| p.into_inner()) = Some(path);
+    }
+
+    fn write_log_line(&self, level: &str, message: &str) {
+        let Some(path) = self.log_path.read().unwrap_or_else(|p| p.into_inner()).clone() else {
+            return;
+        };
+        let _guard = self.log_lock.lock().unwrap_or_else(|p| p.into_inner());
+        let clean = Redactor::default().scrub(message);
+        let line = format!("{} [{}] {}", now_iso(), level.to_uppercase(), clean.replace(['\n', '\r'], " "));
+        vk_queue::append_rotating_log(&path, MAX_LOG_BYTES, &line);
+    }
+
     pub fn subscribe(&self) -> mpsc::Receiver<Event> {
         let (tx, rx) = mpsc::channel();
         self.subs.lock().unwrap_or_else(|p| p.into_inner()).push(tx);
@@ -50,7 +70,9 @@ impl EventHub {
         self.subs.lock().unwrap_or_else(|p| p.into_inner()).retain(|s| s.send(e.clone()).is_ok());
     }
     pub fn log(&self, level: &str, message: impl Into<String>) {
-        self.emit(Event::Log { level: level.into(), message: message.into() });
+        let msg = message.into();
+        self.write_log_line(level, &msg);
+        self.emit(Event::Log { level: level.into(), message: msg });
     }
 }
 
@@ -118,6 +140,8 @@ pub struct Engine {
     registry: Registry,
     pricing: Arc<Pricing>,
     http: RwLock<GuardedHttp>,
+    /// Cache compilé du masqueur de secrets (invalidé dans `commit_profile`).
+    redactor_cache: RwLock<Arc<Redactor>>,
     secrets: Arc<dyn SecretStore>,
     /// Cache de présence de clé API (évite d'interroger le trousseau OS toutes les 5 s dans `status()`).
     secret_presence: RwLock<BTreeMap<String, bool>>,
@@ -165,9 +189,11 @@ impl Engine {
         let daemon_alive = vk_vault::is_file_locked(&lock_dir.join("daemon.lock"));
         let recovered = if daemon_alive { 0 } else { queue.recover()? };
         let hub = Arc::new(EventHub::default());
+        hub.set_log_file(paths.logs_dir.join("vk.log"));
         let pricing = Arc::new(load_pricing(&paths, &presets_dir));
         let sink: Arc<dyn EgressSink> = Arc::new(AuditSink { queue: queue.clone(), hub: hub.clone() });
         let http = GuardedHttp::new(EgressGuard::from_profile(&profile)?, sink);
+        let redactor_cache = Arc::new(Redactor::new(&profile.redact.extra_patterns, profile.redact.entropy));
         let thermal = Arc::new(thermal::Thermal::new(profile.app.thermal_mode));
         let cancel_global = CancelToken::new();
         if queue.is_paused(&PauseScope::Global)? {
@@ -182,6 +208,7 @@ impl Engine {
             registry: Registry::default(),
             pricing,
             http: RwLock::new(http),
+            redactor_cache: RwLock::new(redactor_cache),
             secrets,
             secret_presence: RwLock::new(BTreeMap::new()),
             overrides: RwLock::new(BTreeMap::new()),
@@ -229,6 +256,8 @@ impl Engine {
         p.save(&self.paths.profile())?;
         let sink: Arc<dyn EgressSink> = Arc::new(AuditSink { queue: self.queue.clone(), hub: self.hub.clone() });
         *self.http.write().unwrap_or_else(|x| x.into_inner()) = GuardedHttp::new(guard, sink);
+        *self.redactor_cache.write().unwrap_or_else(|x| x.into_inner()) =
+            Arc::new(Redactor::new(&p.redact.extra_patterns, p.redact.entropy));
         self.secret_presence.write().unwrap_or_else(|x| x.into_inner()).clear();
         *slot = p;
         Ok(())
@@ -1069,9 +1098,8 @@ impl Engine {
         &self.registry
     }
 
-    pub(crate) fn redactor(&self) -> Redactor {
-        let p = self.profile();
-        Redactor::new(&p.redact.extra_patterns, p.redact.entropy)
+    pub(crate) fn redactor(&self) -> Arc<Redactor> {
+        self.redactor_cache.read().unwrap_or_else(|x| x.into_inner()).clone()
     }
 
     /// Démarre les watchers et un worker en tâche de fond (mode daemon / app).

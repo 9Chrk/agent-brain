@@ -357,6 +357,7 @@ export function mockBackend(): Backend {
     }),
     backupVaults: async (vault) => [`${vault ?? "perso"} : instantané Git enregistré (démo)`],
     reindexNotes: async () => MOCK_NOTE_COUNT,
+    cortexGraph: async () => ({ vaults: [], nodes: [], edges: [], total_notes: 0 }),
     questionnaire: async () => questions,
     finishOnboarding: async () => null,
     scanVaultPath: async (path) => {

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
-import type { Job } from "../../../ipc/api";
+import type { CortexGraphData, Job } from "../../../ipc/api";
 import { buildDust, type DustCloud } from "./anatomy";
-import { buildGraph, nodeForJob, snapshot, sparkPaths, sparks, type CortexData } from "./graph";
+import { buildGraph, buildGraphFromReal, nodeForJob, snapshot, sparkPaths, sparks, type CortexData } from "./graph";
 import { createCortex, type CortexEngine, type CortexMode, type Overlay } from "./engine";
 import "./cortex.css";
 
@@ -25,10 +25,39 @@ export interface CortexHandle {
   focusJob(job: Job): void;
 }
 
-/** Cerveau 3D des coffres : nœuds = notes, réticule sur la note focale, inspecteur à droite.
- *  La scène est transparente et remplit son parent : c'est l'Accueil qui pose le titre et les panneaux. */
-export function Cortex({ data, jobs, onInspector, onSize, reserveRight = 0, reserveLeft = 0, handle }: { data: CortexData; jobs: Job[]; handle?: MutableRefObject<CortexHandle | null>; onInspector?: (open: boolean) => void; onSize?: (notes: number) => void; /** largeurs occupées par les panneaux de l'hôte : le cerveau se cadre entre les deux */ reserveRight?: number; reserveLeft?: number }) {
-  const graph = useMemo(() => buildGraph(data), [data]);
+/** Cerveau 3D des coffres (Option A : vraies notes, vrais wikilinks, inspecteur actionnable). */
+export function Cortex({
+  data,
+  realGraph,
+  jobs,
+  onInspector,
+  onSize,
+  onOpenNote,
+  onPreviewNote,
+  onReviewJob,
+  onRetryJob,
+  reserveRight = 0,
+  reserveLeft = 0,
+  handle,
+}: {
+  data: CortexData;
+  realGraph?: CortexGraphData | null;
+  jobs: Job[];
+  handle?: MutableRefObject<CortexHandle | null>;
+  onInspector?: (open: boolean) => void;
+  onSize?: (notes: number) => void;
+  onOpenNote?: (vault: string, path: string) => void;
+  onPreviewNote?: (vault: string, path: string, title: string) => void;
+  onReviewJob?: (jobId: string) => void;
+  onRetryJob?: (jobId: string) => void;
+  /** largeurs occupées par les panneaux de l'hôte : le cerveau se cadre entre les deux */
+  reserveRight?: number;
+  reserveLeft?: number;
+}) {
+  const graph = useMemo(
+    () => (realGraph && realGraph.nodes.length > 0 ? buildGraphFromReal(realGraph, jobs) : buildGraph(data)),
+    [realGraph, data, jobs],
+  );
   const host = useRef<HTMLDivElement>(null);
   const r = {
     crosshair: useRef<SVGGElement>(null),
@@ -249,57 +278,115 @@ export function Cortex({ data, jobs, onInspector, onSize, reserveRight = 0, rese
       <div ref={r.hoverTag} className="cx-hover" />
 
       <aside className="cx-inspector cx-panel" data-ascii-mask aria-label="Détail de la note" aria-hidden={!inspector} style={{ width: INSPECTOR_W }}>
-        {node && (
-          <>
-            <header className="cx-insp-head">
-              <div className="cx-min">
-                <div className="cx-domain">
-                  <span className="cx-dot" />
-                  {node.domainName}
+        {node && (() => {
+          const matchesNode = (j: Job) =>
+            nodeForJob(graph, j) === node.index ||
+            (!!node.vaultId && j.vault === node.vaultId && !!node.notePath && j.source.name === node.notePath.split("/").pop());
+          const reviewJob = jobs.find((j) => j.state === "needs_review" && matchesNode(j));
+          const failedJob = jobs.find((j) => j.state === "failed" && matchesNode(j));
+          const canOpen = Boolean(node.vaultId && node.notePath);
+          const hasActions =
+            (canOpen && (onPreviewNote || onOpenNote)) ||
+            Boolean(reviewJob && onReviewJob) ||
+            Boolean(failedJob && onRetryJob);
+          return (
+            <>
+              <header className="cx-insp-head">
+                <div className="cx-min">
+                  <div className="cx-domain">
+                    <span className="cx-dot" />
+                    {node.domainName}
+                    {node.folder && node.folder !== "Racine" ? ` · ${node.folder}` : ""}
+                  </div>
+                  <h2>{node.label}</h2>
                 </div>
-                <h2>{node.label}</h2>
-              </div>
-              <button type="button" className="cx-close" aria-label="Fermer le détail" tabIndex={inspector ? 0 : -1} onClick={() => setInspector(false)}>
-                ×
-              </button>
-            </header>
-            <div className="cx-scroll">
-              <section>
-                <h3>Extrait</h3>
-                <p className="cx-excerpt">{node.excerpt}</p>
-              </section>
-              <div className="cx-meta">
-                <div>
-                  <span>Coffre</span>
-                  <b>{node.domainName}</b>
+                <button type="button" className="cx-close" aria-label="Fermer le détail" tabIndex={inspector ? 0 : -1} onClick={() => setInspector(false)}>
+                  ×
+                </button>
+              </header>
+              {hasActions && (
+                <div className="cx-actions">
+                  {canOpen && onPreviewNote && (
+                    <button
+                      type="button"
+                      className="cx-act primary"
+                      tabIndex={inspector ? 0 : -1}
+                      onClick={() => onPreviewNote(node.vaultId!, node.notePath!, node.label)}
+                    >
+                      Aperçu
+                    </button>
+                  )}
+                  {canOpen && onOpenNote && (
+                    <button
+                      type="button"
+                      className="cx-act"
+                      tabIndex={inspector ? 0 : -1}
+                      onClick={() => onOpenNote(node.vaultId!, node.notePath!)}
+                    >
+                      Obsidian
+                    </button>
+                  )}
+                  {reviewJob && onReviewJob && (
+                    <button
+                      type="button"
+                      className="cx-act primary"
+                      tabIndex={inspector ? 0 : -1}
+                      onClick={() => onReviewJob(reviewJob.id)}
+                    >
+                      Réviser
+                    </button>
+                  )}
+                  {failedJob && onRetryJob && (
+                    <button
+                      type="button"
+                      className="cx-act warn"
+                      tabIndex={inspector ? 0 : -1}
+                      onClick={() => onRetryJob(failedJob.id)}
+                    >
+                      Relancer
+                    </button>
+                  )}
                 </div>
-                <div>
-                  <span>Liens (in / out)</span>
-                  <b>
-                    {node.inCount} / {node.outCount}
-                  </b>
+              )}
+              <div className="cx-scroll">
+                <section>
+                  <h3>Extrait</h3>
+                  <p className="cx-excerpt">{node.excerpt}</p>
+                </section>
+                <div className="cx-meta">
+                  <div>
+                    <span>Coffre</span>
+                    <b>{node.domainName}</b>
+                  </div>
+                  <div>
+                    <span>Wikilinks (in / out)</span>
+                    <b>
+                      {node.inCount} / {node.outCount}
+                    </b>
+                  </div>
+                  <div>
+                    <span>{node.real ? "Volume" : "Région corticale"}</span>
+                    <b className="cx-ui">{node.real && typeof node.words === "number" ? `${node.words} mots` : node.regionLabel}</b>
+                  </div>
+                  <div>
+                    <span>{node.real ? "Modifiée" : "Dernière sync"}</span>
+                    <b>{node.sync}</b>
+                  </div>
                 </div>
-                <div>
-                  <span>Région corticale</span>
-                  <b className="cx-ui">{node.regionLabel}</b>
-                </div>
-                <div>
-                  <span>Dernière sync</span>
-                  <b>{node.sync}</b>
-                </div>
-              </div>
-              <section>
-                <h3>Tags</h3>
-                <div className="cx-tags">
-                  {node.tags.map((t) => (
-                    <span key={t}>{t}</span>
-                  ))}
-                </div>
-              </section>
-              <section className="cx-rule">
-                <h3>
-                  Activité · 14 jours <em>{node.edits}</em>
-                </h3>
+                {node.tags.length > 0 && (
+                  <section>
+                    <h3>Tags</h3>
+                    <div className="cx-tags">
+                      {node.tags.map((t) => (
+                        <span key={t}>{t}</span>
+                      ))}
+                    </div>
+                  </section>
+                )}
+                <section className="cx-rule">
+                  <h3>
+                    Activité · 14 jours <em>{node.edits}</em>
+                  </h3>
                 <svg className="cx-spark" viewBox="0 0 280 44" preserveAspectRatio="none" aria-hidden="true">
                   <defs>
                     <linearGradient id="cxSparkFill" x1="0" y1="0" x2="0" y2="1">
@@ -327,9 +414,10 @@ export function Cortex({ data, jobs, onInspector, onSize, reserveRight = 0, rese
                   ))}
                 </ul>
               </section>
-            </div>
-          </>
-        )}
+              </div>
+            </>
+          );
+        })()}
       </aside>
 
       <div className="cx-dock cx-panel" data-ascii-mask>

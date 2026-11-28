@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import type { Job } from "../../../ipc/api";
+import type { CortexGraphData, Job } from "../../../ipc/api";
 import { MOCK_CORTEX } from "../../../ipc/mock-cortex";
 import { buildDust, corticalFold, evaluateHemisphere, mulberry32, projectDirection } from "./anatomy";
-import { buildGraph, cortexFromVaults, nodeForJob, edgeStates, ghostHubs, hopsFrom, jobNode, labelNeighbors, placeLabels, snapshot, sparkPaths, sparks } from "./graph";
+import { buildGraph, buildGraphFromReal, cortexFromVaults, nodeForJob, edgeStates, ghostHubs, hopsFrom, jobNode, labelNeighbors, placeLabels, snapshot, sparkPaths, sparks } from "./graph";
 
 describe("anatomie", () => {
   it("mulberry32 est déterministe et dans [0, 1)", () => {
@@ -164,3 +164,78 @@ describe("activité", () => {
     ]);
   });
 });
+
+describe("graphe réel des coffres (Option A)", () => {
+  it("répartit les dossiers d'un seul coffre sur les deux hémisphères et conserve les vrais wikilinks", () => {
+    const nowMs = Date.now();
+    const data: CortexGraphData = {
+      vaults: [{ id: "main", name: "Main", path: "~/Main", note_count: 3 }],
+      nodes: [
+        {
+          id: "main::01-Cours/Algebre",
+          vault: "main",
+          path: "01-Cours/Algebre",
+          title: "Algèbre linéaire",
+          folder: "01-Cours",
+          tags: ["math", "cours"],
+          excerpt: "Espaces vectoriels et applications linéaires.",
+          in_links: 1,
+          out_links: 1,
+          words: 420,
+          updated_at: new Date(nowMs - 3_600_000).toISOString(),
+          is_hub: false,
+        },
+        {
+          id: "main::02-Projets/Cortex",
+          vault: "main",
+          path: "02-Projets/Cortex",
+          title: "Architecture Cortex",
+          folder: "02-Projets",
+          tags: ["architecture"],
+          excerpt: "Graphe 3D basé sur les vrais liens.",
+          in_links: 1,
+          out_links: 1,
+          words: 310,
+          updated_at: new Date(nowMs - 86_400_000 * 2).toISOString(),
+          is_hub: true,
+        },
+        {
+          id: "main::01-Cours/Matrices",
+          vault: "main",
+          path: "01-Cours/Matrices",
+          title: "Matrices",
+          folder: "01-Cours",
+          tags: ["math"],
+          excerpt: "Diagonalisation et valeurs propres.",
+          in_links: 0,
+          out_links: 1,
+          words: 180,
+          updated_at: new Date(nowMs - 86_400_000 * 5).toISOString(),
+          is_hub: false,
+        },
+      ],
+      edges: [
+        { from: "main::01-Cours/Algebre", to: "main::02-Projets/Cortex", kind: "wikilink" },
+        { from: "main::01-Cours/Matrices", to: "main::01-Cours/Algebre", kind: "wikilink" },
+      ],
+      total_notes: 3,
+    };
+    const g = buildGraphFromReal(data, []);
+    // 3 notes réelles (zéro nœud synthétique), dont 2 promues en pôles de dossier
+    expect(g.nodes.length).toBe(3);
+    const hubs = g.nodes.filter((n) => n.isHub);
+    expect(hubs.length).toBe(2);
+    // Avec un seul coffre, les deux pôles occupent les deux hémisphères pour garder le cerveau fourni.
+    expect(new Set(hubs.map((h) => Math.sign(h.pos.x)))).toEqual(new Set([-1, 1]));
+    const algebre = g.nodes.find((n) => n.notePath === "01-Cours/Algebre");
+    const cortex = g.nodes.find((n) => n.notePath === "02-Projets/Cortex");
+    expect(algebre?.vaultId).toBe("main");
+    expect(algebre?.real).toBe(true);
+    expect(algebre?.inCount).toBe(1);
+    expect(algebre?.outCount).toBe(1);
+    expect(algebre?.words).toBe(420);
+    // Le vrai wikilink Algèbre <-> Cortex existe dans le graphe.
+    expect(algebre!.neighbors.has(cortex!.index)).toBe(true);
+  });
+});
+

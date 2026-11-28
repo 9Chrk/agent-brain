@@ -101,12 +101,13 @@ fn new_id(seed: &str) -> JobId {
     hex::encode(&h[..8])
 }
 
-/// Migration idempotente vers le schéma courant : colonne `acked_at` (v2), index partiel
-/// des échecs ouverts, `meta.schema` réécrit à `SCHEMA_VERSION`.
-fn migrate(conn: &Connection) -> VkResult<()> {
+/// Migration transactionnelle et idempotente vers le schéma courant : colonne `acked_at` (v2),
+/// index partiel des échecs ouverts, `meta.schema` et `PRAGMA user_version` synchronisés.
+fn migrate(conn: &mut Connection) -> VkResult<()> {
+    let tx = conn.transaction().map_err(e)?;
     let mut has_acked = false;
     {
-        let mut st = conn.prepare("PRAGMA table_info(jobs)").map_err(e)?;
+        let mut st = tx.prepare("PRAGMA table_info(jobs)").map_err(e)?;
         let names = st.query_map([], |r| r.get::<_, String>(1)).map_err(e)?;
         for n in names {
             if n.map_err(e)? == "acked_at" {
@@ -115,11 +116,13 @@ fn migrate(conn: &Connection) -> VkResult<()> {
         }
     }
     if !has_acked {
-        conn.execute("ALTER TABLE jobs ADD COLUMN acked_at TEXT", []).map_err(e)?;
+        tx.execute("ALTER TABLE jobs ADD COLUMN acked_at TEXT", []).map_err(e)?;
     }
-    conn.execute_batch("CREATE INDEX IF NOT EXISTS jobs_failed_open ON jobs(updated_at DESC) WHERE state='failed' AND acked_at IS NULL;")
+    tx.execute_batch("CREATE INDEX IF NOT EXISTS jobs_failed_open ON jobs(updated_at DESC) WHERE state='failed' AND acked_at IS NULL;")
         .map_err(e)?;
-    conn.execute("INSERT OR REPLACE INTO meta(key,value) VALUES('schema',?1)", [SCHEMA_VERSION.to_string()]).map_err(e)?;
+    tx.execute("INSERT OR REPLACE INTO meta(key,value) VALUES('schema',?1)", [SCHEMA_VERSION.to_string()]).map_err(e)?;
+    tx.pragma_update(None, "user_version", SCHEMA_VERSION).map_err(e)?;
+    tx.commit().map_err(e)?;
     Ok(())
 }
 
@@ -139,21 +142,19 @@ impl Queue {
         Self::init(Connection::open_in_memory().map_err(e)?)
     }
 
-    fn init(conn: Connection) -> VkResult<Self> {
+    fn init(mut conn: Connection) -> VkResult<Self> {
         conn.busy_timeout(std::time::Duration::from_secs(5)).map_err(e)?;
         conn.execute_batch(SCHEMA).map_err(e)?;
         conn.execute_batch(search::SEARCH_SCHEMA).map_err(e)?;
+        let uv: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0)).unwrap_or(0);
         let v: Option<String> = conn.query_row("SELECT value FROM meta WHERE key='schema'", [], |r| r.get(0)).optional().map_err(e)?;
-        match v.and_then(|s| s.parse::<i64>().ok()) {
-            None => {
-                conn.execute("INSERT OR REPLACE INTO meta(key,value) VALUES('schema',?1)", [SCHEMA_VERSION.to_string()]).map_err(e)?;
-            }
-            Some(x) if x > SCHEMA_VERSION => {
-                return Err(VkError::Config(format!("base v{x} plus récente que l'app (v{SCHEMA_VERSION})")));
-            }
-            Some(_) => {}
+        let current = v.and_then(|s| s.parse::<i64>().ok()).unwrap_or(0).max(uv);
+        if current > SCHEMA_VERSION {
+            return Err(VkError::Config(format!("base v{current} plus récente que l'app (v{SCHEMA_VERSION})")));
         }
-        migrate(&conn)?;
+        if current < SCHEMA_VERSION || uv < SCHEMA_VERSION {
+            migrate(&mut conn)?;
+        }
         Ok(Self { conn: Mutex::new(conn) })
     }
 
@@ -161,6 +162,29 @@ impl Queue {
         self.conn.lock().unwrap_or_else(|p| p.into_inner())
     }
 
+    /// `PRAGMA data_version` : s'incrémente quand un autre processus (`vk` CLI) modifie la base SQLite.
+    pub fn data_version(&self) -> VkResult<i64> {
+        self.c().pragma_query_value(None, "data_version", |r| r.get(0)).map_err(e)
+    }
+}
+
+/// Écrit une ligne dans un journal interne rotatif (`data_dir/logs/vk.log`), côté `vk-queue`
+/// pour respecter la frontière d'écriture disque (`clippy.toml`).
+pub fn append_rotating_log(path: &Path, max_bytes: u64, line: &str) {
+    use std::io::Write;
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    if std::fs::metadata(path).map(|m| m.len()).unwrap_or(0) >= max_bytes {
+        let prev = path.with_extension("log.1");
+        let _ = std::fs::rename(path, prev);
+    }
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+        let _ = writeln!(f, "{line}");
+    }
+}
+
+impl Queue {
     // ------------------------------------------------------------ jobs
 
     /// Ajoute un job. Déduplication : si un job non annulé existe pour le même

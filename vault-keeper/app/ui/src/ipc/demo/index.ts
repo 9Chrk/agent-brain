@@ -780,6 +780,48 @@ export function demoBackend(search: string = typeof location !== "undefined" ? l
     },
     backupVaults: async (vault) => [`${vault ?? "tous"} : instantané Git enregistré (démo)`],
     reindexNotes: async (vault) => w.notes.filter((n) => !vault || n.vault === vault).length,
+    cortexGraph: async (maxNodes = 260) => {
+      const cap = Math.max(24, Math.min(600, maxNodes));
+      const byVault = new Map<string, number>();
+      for (const n of w.notes) byVault.set(n.vault, (byVault.get(n.vault) ?? 0) + 1);
+      const vaults = w.profile.vaults.map((v) => ({
+        id: v.id,
+        name: v.id,
+        path: v.path,
+        note_count: byVault.get(v.id) ?? 0,
+      }));
+      const slice = w.notes.slice(0, cap);
+      const seenFolder = new Set<string>();
+      const nodes = slice.map((n) => {
+        const clean = n.path.replace(/\.md$/, "");
+        const folder = clean.includes("/") ? clean.split("/")[0] : "Racine";
+        const fkey = `${n.vault}::${folder}`;
+        const isHub = !seenFolder.has(fkey);
+        seenFolder.add(fkey);
+        return {
+          id: `${n.vault}::${clean}`,
+          vault: n.vault,
+          path: clean,
+          folder,
+          title: n.title,
+          tags: n.tags.map((t) => (t.startsWith("#") ? t : `#${t}`)),
+          excerpt: n.body.slice(0, 200),
+          updated_at: new Date().toISOString(),
+          words: n.body.split(/\s+/).filter(Boolean).length,
+          in_links: isHub ? 3 : 1,
+          out_links: 1,
+          is_hub: isHub,
+        };
+      });
+      const edges: { from: string; to: string; kind: string }[] = [];
+      const hubByFolder = new Map<string, string>();
+      for (const n of nodes) if (n.is_hub) hubByFolder.set(`${n.vault}::${n.folder}`, n.id);
+      for (const n of nodes) {
+        const hub = hubByFolder.get(`${n.vault}::${n.folder}`);
+        if (hub && hub !== n.id) edges.push({ from: n.id, to: hub, kind: "folder" });
+      }
+      return { vaults, nodes, edges, total_notes: w.notes.length };
+    },
     questionnaire: async () => questions,
     finishOnboarding: async (answers) => {
       if (!w.profile.vaults.length) {
