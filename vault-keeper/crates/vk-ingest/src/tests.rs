@@ -39,6 +39,40 @@ fn markdown_title_from_heading() {
 }
 
 #[test]
+fn markdown_refuse_le_contenu_binaire() {
+    let registry = Registry::default();
+    for bytes in [b"# Titre\n\0corps".as_slice(), b"\x8d\x94\x03\xfe"] {
+        let error = registry.convert("note.md", bytes).unwrap_err();
+        assert!(error.to_string().contains("contenu binaire"), "{error}");
+    }
+}
+
+#[test]
+fn texte_decode_les_bom_utf8_utf16_et_le_latin1() {
+    let registry = Registry::default();
+    let content = "# Café\nThé 🍵";
+    let utf8_bom = [b"\xEF\xBB\xBF", content.as_bytes()].concat();
+    let utf16le = [b"\xFF\xFE".to_vec(), content.encode_utf16().flat_map(u16::to_le_bytes).collect()].concat();
+    let utf16be = [b"\xFE\xFF".to_vec(), content.encode_utf16().flat_map(u16::to_be_bytes).collect()].concat();
+    for bytes in [&utf8_bom, &utf16le, &utf16be] {
+        let converted = docs(registry.convert("note.md", bytes).unwrap().1);
+        assert_eq!(converted[0].text, content);
+        assert_eq!(converted[0].title, "Café");
+    }
+    let latin1 = docs(registry.convert("note.txt", b"D\xe9j\xe0 vu\r\n").unwrap().1);
+    assert_eq!(latin1[0].text, "Déjà vu\r\n");
+}
+
+#[test]
+fn texte_refuse_un_encodage_annonce_invalide() {
+    let registry = Registry::default();
+    for bytes in [b"\xFF\xFE\x61".as_slice(), b"\xFE\xFF\xD8\x00", b"\xEF\xBB\xBF\xFF"] {
+        let error = registry.convert("note.txt", bytes).unwrap_err();
+        assert!(error.to_string().contains("encodage du texte invalide"), "{error}");
+    }
+}
+
+#[test]
 fn docx_extraction() {
     let xml = r#"<?xml version="1.0"?><w:document xmlns:w="w"><w:body><w:p><w:r><w:t>Bonjour</w:t></w:r><w:r><w:tab/><w:t>monde</w:t></w:r></w:p><w:p><w:r><w:t>L2 &amp; plus</w:t></w:r></w:p></w:body></w:document>"#;
     let z = make_zip(&[("word/document.xml", xml)]);
@@ -81,6 +115,36 @@ fn html_strips_scripts_and_never_fetches() {
 fn csv_to_markdown_table() {
     let d = docs(Registry::default().convert("t.csv", b"a,b\n1,2|3\n").unwrap().1);
     assert_eq!(d[0].text, "| a | b |\n|---|---|\n| 1 | 2\\|3 |");
+}
+
+#[test]
+fn ndjson_convertit_chaque_ligne_sous_les_extensions_reconnues() {
+    let registry = Registry::default();
+    let input = "{\"n\":1}\r\n\r\n{\"texte\":\"été\"}\r\n";
+    for name in ["mesures.json", "mesures.jsonl", "mesures.ndjson"] {
+        let (kind, converted) = registry.convert(name, input.as_bytes()).unwrap();
+        assert_eq!(kind, FileKind::Json);
+        let d = docs(converted);
+        assert_eq!(d[0].text, "```jsonl\n{\"n\":1}\r\n\r\n{\"texte\":\"été\"}\n```");
+        assert_eq!(d[0].meta, vec![("format".into(), "ndjson".into())]);
+    }
+}
+
+#[test]
+fn ndjson_refuse_les_lignes_invalides_et_preserve_les_erreurs_json() {
+    let registry = Registry::default();
+    let input = b"{\"n\":1}\n\n{\"n\":}\n";
+    let error = registry.convert("mesures.ndjson", input).unwrap_err();
+    assert!(error.to_string().contains("ligne 3"), "{error}");
+    let error = registry.convert("mesures.json", input).unwrap_err();
+    assert!(error.to_string().contains("trailing characters"), "{error}");
+}
+
+#[test]
+fn json_multiligne_standard_reste_prioritaire() {
+    let d = docs(Registry::default().convert("mesures.json", b"{\n  \"n\": 1\n}").unwrap().1);
+    assert_eq!(d[0].text, "```json\n{\n  \"n\": 1\n}\n```");
+    assert!(d[0].meta.is_empty());
 }
 
 #[test]

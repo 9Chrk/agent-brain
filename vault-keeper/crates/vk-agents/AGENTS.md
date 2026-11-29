@@ -22,3 +22,7 @@
 **Tests** : `cargo test -p vk-agents` (faux agents shell : env, cwd, kill d'arbre, annulation, parsing).
 
 **OCR** (`tools.rs`, ADR 0008) : `ocr_image(png, langue, délai, annulation)` (image en mémoire écrite dans un dossier temporaire privé, tesseract via `run_sandboxed`) ; **jamais de PDF** brut. Langue `fra+eng` si l'app est en français et `fra` est installé (`--list-langs`, mis en cache), sinon `eng`. `ocr_status()` alimente `vk doctor` ; `OCR_MISSING` est le message actionnable quand tesseract est absent. Tests : faux `tesseract` shell via `ocr_image_with`.
+
+**Transcription**. `transcribe_bytes` remet à Whisper une copie du média ingéré
+dans un dossier temporaire privé. Le fichier d’origine peut avoir été déplacé
+depuis l’ajout.

@@ -562,6 +562,42 @@ impl Queue {
             .map_err(e)
     }
 
+    /// Relance le job et restaure son brut dans la même transaction.
+    /// Si la source manque, conserve l'état et enregistre le motif.
+    pub fn update_retry(&self, before: &Job, raw: Option<&[u8]>, error: Option<&str>) -> VkResult<Option<Job>> {
+        let mut c = self.c();
+        let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(e)?;
+        let (state, attempts) = if error.is_some() { (before.state, before.attempts) } else { (JobState::Queued, 0) };
+        let changed = tx
+            .execute(
+                "UPDATE jobs SET state=?2, attempts=?3, last_error=?4, updated_at=?5,
+                 acked_at=CASE WHEN ?2 = 'failed' THEN acked_at ELSE NULL END
+                 WHERE id=?1 AND state=?6 AND stage=?7 AND attempts=?8 AND last_error IS ?9
+                 AND NOT EXISTS (SELECT 1 FROM purges WHERE job_id=?1)",
+                params![
+                    before.id,
+                    state.as_str(),
+                    attempts,
+                    error,
+                    now_iso(),
+                    before.state.as_str(),
+                    before.stage.as_str(),
+                    before.attempts,
+                    before.last_error
+                ],
+            )
+            .map_err(e)?;
+        if changed == 0 {
+            return Ok(None);
+        }
+        if let Some(bytes) = raw {
+            tx.execute("INSERT OR IGNORE INTO artifacts(job_id,key,value) VALUES(?1,'raw',?2)", params![before.id, bytes]).map_err(e)?;
+        }
+        let job = tx.query_row("SELECT * FROM jobs WHERE id=?1", [&before.id], row_to_job).map_err(e)?;
+        tx.commit().map_err(e)?;
+        Ok(Some(job))
+    }
+
     /// Supprime tous les artefacts d'un job (contenu brut, converti, prompt, plan…).
     pub fn delete_artifacts(&self, job: &str) -> VkResult<usize> {
         self.c().execute("DELETE FROM artifacts WHERE job_id=?1", [job]).map_err(e)
@@ -652,6 +688,12 @@ impl Queue {
     pub fn put_artifact(&self, job: &str, key: &str, value: &[u8]) -> VkResult<()> {
         self.c().execute("INSERT OR REPLACE INTO artifacts(job_id,key,value) VALUES(?1,?2,?3)", params![job, key, value]).map_err(e)?;
         Ok(())
+    }
+
+    pub fn has_artifact(&self, job: &str, key: &str) -> VkResult<bool> {
+        self.c()
+            .query_row("SELECT EXISTS(SELECT 1 FROM artifacts WHERE job_id=?1 AND key=?2)", params![job, key], |row| row.get(0))
+            .map_err(e)
     }
 
     pub fn get_artifact(&self, job: &str, key: &str) -> VkResult<Option<Vec<u8>>> {

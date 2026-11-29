@@ -23,6 +23,7 @@ pub fn run(tool: &str, input: &Path, lang: &str, cancel: &CancelToken) -> VkResu
     run_with_model(tool, input, lang, None, cancel)
 }
 
+/// Transcrit la copie d'ingestion, même si le fichier d'origine a été déplacé.
 pub fn transcribe_bytes(raw: &[u8], name: &str, lang: &str, model: Option<&str>, cancel: &CancelToken) -> VkResult<String> {
     let ext = Path::new(name)
         .extension()

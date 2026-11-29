@@ -24,6 +24,15 @@ fn vk_strip_frontmatter(text: &str) -> &str {
 
 // ------------------------------------------------------------------ md / txt
 
+fn decode_utf16(bytes: &[u8], read_unit: fn([u8; 2]) -> u16) -> Option<String> {
+    let (pairs, remainder) = bytes.as_chunks::<2>();
+    if !remainder.is_empty() {
+        return None;
+    }
+    let units = pairs.iter().copied().map(read_unit);
+    char::decode_utf16(units).collect::<Result<String, _>>().ok()
+}
+
 pub struct PlainText;
 impl Converter for PlainText {
     fn id(&self) -> &'static str {
@@ -33,7 +42,16 @@ impl Converter for PlainText {
         matches!(k, FileKind::Markdown | FileKind::Text)
     }
     fn convert(&self, name: &str, bytes: &[u8]) -> VkResult<Converted> {
-        let text = utf8(bytes);
+        let text = match bytes {
+            [0xFF, 0xFE, rest @ ..] => decode_utf16(rest, u16::from_le_bytes),
+            [0xFE, 0xFF, rest @ ..] => decode_utf16(rest, u16::from_be_bytes),
+            [0xEF, 0xBB, 0xBF, rest @ ..] => std::str::from_utf8(rest).ok().map(str::to_owned),
+            _ => Some(std::str::from_utf8(bytes).map(str::to_owned).unwrap_or_else(|_| bytes.iter().copied().map(char::from).collect())),
+        }
+        .ok_or_else(|| VkError::Other(format!("{name} : encodage du texte invalide")))?;
+        if text.chars().any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t' | '\x0c')) {
+            return Err(VkError::Other(format!("{name} : contenu binaire inattendu dans un fichier texte")));
+        }
         let title = first_heading(&text).unwrap_or_else(|| title_from_name(name));
         Ok(Converted::Docs(vec![Doc { title, text, meta: vec![] }]))
     }
@@ -771,6 +789,27 @@ impl Converter for CsvConverter {
 }
 
 pub struct JsonConverter;
+
+fn convert_ndjson(name: &str, bytes: &[u8]) -> VkResult<Converted> {
+    let text = std::str::from_utf8(bytes).map_err(|e| VkError::Other(format!("ndjson: {e}")))?;
+    let mut has_record = false;
+    for (index, line) in text.lines().enumerate() {
+        if line.trim_matches([' ', '\t', '\r']).is_empty() {
+            continue;
+        }
+        serde_json::from_str::<serde_json::Value>(line).map_err(|e| VkError::Other(format!("ndjson : ligne {} : {e}", index + 1)))?;
+        has_record = true;
+    }
+    if !has_record {
+        return Err(VkError::Other("ndjson : aucun enregistrement".into()));
+    }
+    Ok(Converted::Docs(vec![Doc {
+        title: title_from_name(name),
+        text: format!("```jsonl\n{}\n```", text.trim_end_matches(['\r', '\n'])),
+        meta: vec![("format".into(), "ndjson".into())],
+    }]))
+}
+
 impl Converter for JsonConverter {
     fn id(&self) -> &'static str {
         "json"
@@ -779,7 +818,14 @@ impl Converter for JsonConverter {
         k == FileKind::Json
     }
     fn convert(&self, name: &str, bytes: &[u8]) -> VkResult<Converted> {
-        let v: serde_json::Value = serde_json::from_slice(bytes).map_err(|e| VkError::Other(format!("json: {e}")))?;
+        let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
+        if matches!(ext(name).as_str(), "jsonl" | "ndjson") {
+            return convert_ndjson(name, bytes);
+        }
+        let v = match serde_json::from_slice(bytes) {
+            Ok(v) => v,
+            Err(e) => return convert_ndjson(name, bytes).map_err(|_| VkError::Other(format!("json: {e}"))),
+        };
         // Un export ChatGPT renommé est reconnu à sa structure.
         if looks_like_chat_export(&v) {
             return render_chat_export(&v).map(Converted::Docs);

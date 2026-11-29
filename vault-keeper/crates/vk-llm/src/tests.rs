@@ -56,6 +56,15 @@ fn select_respects_routing_policy_and_sensitivity() {
 }
 
 #[test]
+fn a_secret_job_waits_for_its_paused_local_provider() {
+    let mut p = profile("");
+    let paused = ["local".to_string()].into();
+    assert!(matches!(select(&p, LlmTask::Distill, Sensitivity::Secret, &paused), Err(VkError::Paused(_))));
+    p.providers.iter_mut().find(|x| x.id == "local").unwrap().enabled = false;
+    assert!(matches!(select(&p, LlmTask::Distill, Sensitivity::Secret, &paused), Err(VkError::Sensitivity(_))));
+}
+
+#[test]
 fn disabled_provider_is_skipped_by_policy() {
     let mut p = profile("");
     p.providers.iter_mut().find(|x| x.id == "local").unwrap().enabled = false;

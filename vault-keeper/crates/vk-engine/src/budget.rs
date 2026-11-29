@@ -4,7 +4,7 @@ use crate::Engine;
 use vk_config::BudgetMode;
 use vk_queue::{BudgetEstimate, BudgetUsage};
 use vk_types::provider::{CancelToken, Provider};
-use vk_types::{today, Event, LlmRequest, ProviderKind, Usage, VkError, VkResult};
+use vk_types::{today, Event, LlmRequest, PauseScope, ProviderKind, Usage, VkError, VkResult};
 
 impl Engine {
     pub(crate) fn call_budgeted(
@@ -50,6 +50,10 @@ impl Engine {
                     if let Err(cleanup) = self.queue.settle_budget(&reservation, None) {
                         self.hub.log("warn", format!("réservation LLM conservée jusqu'à expiration : {cleanup}"));
                     }
+                }
+                if req.job_id.is_some() && matches!(error, VkError::ProviderUnreachable { .. }) {
+                    self.set_pause(PauseScope::Provider(provider.id().to_owned()), true)?;
+                    self.hub.log("warn", self.redactor().scrub(&format!("{error}. Fournisseur mis en pause.")));
                 }
                 return Err(error);
             }

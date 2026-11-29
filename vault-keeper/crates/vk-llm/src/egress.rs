@@ -259,7 +259,11 @@ impl GuardedHttp {
                     allowed: true,
                     reason: msg.clone(),
                 });
-                return Err(VkError::Other(msg));
+                return Err(if t.kind() == ureq::ErrorKind::ConnectionFailed {
+                    VkError::ProviderUnreachable { provider: provider.into(), detail: msg }
+                } else {
+                    VkError::Other(msg)
+                });
             }
         };
         self.sink.record(EgressRecord {

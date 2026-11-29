@@ -529,9 +529,12 @@ impl Engine {
             match self.run_once()? {
                 Some(id) => {
                     n += 1;
-                    // Un job qui revient `queued` sans avancer (ex. pause) ne boucle pas indéfiniment.
-                    if !seen.insert((id.clone(), self.queue.get(&id)?.map(|j| j.stage))) {
-                        break;
+                    // Une tentative consommée est un progrès. Seul un job remis en file
+                    // sans avancer ni consommer de tentative peut faire boucler la commande.
+                    if let Some(job) = self.queue.get(&id)? {
+                        if job.state == JobState::Queued && !seen.insert((id, job.stage, job.attempts)) {
+                            break;
+                        }
                     }
                 }
                 None => break,
@@ -915,14 +918,51 @@ impl Engine {
         }
     }
 
-    /// Remet un job en file à son étape actuelle (reprise là où il s'est arrêté).
-    fn requeue_job(&self, mut j: Job) -> VkResult<()> {
-        j.state = JobState::Queued;
-        j.attempts = 0;
-        j.last_error = None;
-        let j = self.queue.update(&j)?;
-        self.emit_job(&j);
-        Ok(())
+    /// Lit au plus la taille autorisée et vérifie que la source est toujours l'original.
+    fn retry_source(j: &Job) -> Result<Vec<u8>, &'static str> {
+        use std::io::Read;
+
+        const MISSING: &str = "Source d'origine indisponible. Restaurez le fichier à son emplacement initial";
+        let path = j.source.path.as_deref().ok_or("Le job n'a plus son contenu brut ni de chemin source")?;
+        let limit = vk_ingest::MAX_INPUT as u64;
+        let metadata = std::fs::metadata(path).ok().filter(|m| m.is_file()).ok_or(MISSING)?;
+        if metadata.len() > limit {
+            return Err("La source dépasse la taille autorisée. Restaurez le fichier d'origine");
+        }
+        let mut bytes = Vec::new();
+        std::fs::File::open(path).and_then(|file| file.take(limit + 1).read_to_end(&mut bytes)).map_err(|_| MISSING)?;
+        if bytes.len() > vk_ingest::MAX_INPUT || vk_ingest::sha256_hex(&bytes) != j.source.sha256 {
+            return Err("Le contenu de la source a changé. Restaurez le fichier d'origine");
+        }
+        Ok(bytes)
+    }
+
+    /// Remet un job en file à son étape actuelle. Un original indisponible conserve son état et reçoit le motif.
+    fn requeue_job(&self, j: Job) -> VkResult<Option<&'static str>> {
+        const RETRY_REASON: &str = " · Relance impossible. ";
+        let previous = j.last_error.as_deref().unwrap_or_default();
+        let reason = previous.split_once(RETRY_REASON).map_or(previous, |(reason, _)| reason);
+        let restore = j.stage == Stage::Convert
+            && (j.state == JobState::Skipped || (j.state == JobState::Failed && reason == "contenu brut manquant"));
+        let raw = if restore && !self.queue.has_artifact(&j.id, "raw")? {
+            match Self::retry_source(&j) {
+                Ok(bytes) => Some(bytes),
+                Err(error) => {
+                    let message = format!("{reason}{RETRY_REASON}{error}");
+                    if let Some(updated) = self.queue.update_retry(&j, None, Some(&message))? {
+                        self.emit_job(&updated);
+                    }
+                    return Ok(Some(error));
+                }
+            }
+        } else {
+            None
+        };
+        let Some(updated) = self.queue.update_retry(&j, raw.as_deref(), None)? else {
+            return Ok(Some("Le job a changé entre-temps. Vérifiez son état"));
+        };
+        self.emit_job(&updated);
+        Ok(None)
     }
 
     pub fn retry(&self, job: &str) -> VkResult<()> {
@@ -930,10 +970,15 @@ impl Engine {
         if !Self::is_retriable(&j) {
             return Err(VkError::Other("seul un job échoué, annulé, bloqué ou ignoré faute d'outil peut être relancé".into()));
         }
-        if self.queue.purge_count(job)? > 0 {
+        if (j.state == JobState::Cancelled && j.last_error.as_deref().is_some_and(|m| m.starts_with("purgé")))
+            || self.queue.purge_count(job)? > 0
+        {
             return Err(VkError::Other("job purgé : son contenu a été supprimé, redéposez le fichier".into()));
         }
-        self.requeue_job(j)
+        match self.requeue_job(j)? {
+            Some(error) => Err(VkError::Other(format!("Relance impossible. {error}"))),
+            None => Ok(()),
+        }
     }
 
     /// Relance en masse : tous les jobs `Failed` et les `Skipped` faute d'outil (OCR /
@@ -942,8 +987,7 @@ impl Engine {
         let mut n = 0;
         for st in [JobState::Failed, JobState::Skipped] {
             for j in self.queue.list_all_in_state(st)? {
-                if Self::is_retriable(&j) && self.queue.purge_count(&j.id)? == 0 {
-                    self.requeue_job(j)?;
+                if Self::is_retriable(&j) && self.queue.purge_count(&j.id)? == 0 && self.requeue_job(j)?.is_none() {
                     n += 1;
                 }
             }

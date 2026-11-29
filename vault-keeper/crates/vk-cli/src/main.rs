@@ -472,6 +472,11 @@ fn main() -> Result<()> {
         Cmd::Run { max } => {
             let n = e.run_until_idle(max)?;
             println!("{n} job(s) traité(s)");
+            for scope in e.queue.paused_scopes()? {
+                if let PauseScope::Provider(id) = scope {
+                    eprintln!("Fournisseur {id} en pause. Reprise : vk resume provider:{id}");
+                }
+            }
         }
         Cmd::Capture(a) => capture::cmd_capture(&e, json, &a)?,
         Cmd::Context(a) => capture::run_context(&a, Some(&e))?,

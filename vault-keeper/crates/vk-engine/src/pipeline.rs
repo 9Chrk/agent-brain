@@ -179,6 +179,7 @@ impl Engine {
                 Ok(Flow::Stop(st, msg)) => return self.finish(&mut job, st, msg),
                 Err(VkError::Cancelled) => return self.finish(&mut job, JobState::Paused, Some("appel interrompu par la pause".into())),
                 Err(VkError::Paused(m)) => return self.finish(&mut job, JobState::Paused, Some(m)),
+                Err(e @ VkError::ProviderUnreachable { .. }) => return self.finish(&mut job, JobState::Paused, Some(e.to_string())),
                 Err(VkError::Budget(m)) => return self.finish(&mut job, JobState::WaitingBudget, Some(m)),
                 Err(
                     e @ (VkError::Jail(_)
@@ -239,10 +240,9 @@ impl Engine {
         match self.queue.update_unless_cancelled(job) {
             Ok(Some(j)) => {
                 *job = j;
+                // La conversion attend encore son outil : il faudra le brut à la relance.
                 let waiting_for_tool = st == JobState::Skipped && job.last_error.as_deref().is_some_and(vk_agents::tools::is_tool_missing);
                 if matches!(st, JobState::Applied | JobState::Skipped | JobState::Cancelled) && !waiting_for_tool {
-                    // Les originaux sont déjà archivés dans le coffre (`99-Archives/`) :
-                    // libère les gros blobs `raw`/`doc`/`redacted` de `app.db`.
                     let _ = self.queue.delete_transient_artifacts(&job.id);
                 }
                 self.emit_job(job);

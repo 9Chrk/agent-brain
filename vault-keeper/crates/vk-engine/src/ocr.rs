@@ -107,8 +107,11 @@ impl Engine {
         }
         // Transcrire les mêmes octets que ceux dont le job enregistre l'empreinte.
         let whisper_model = self.profile().app.whisper_model.clone();
-        let text = vk_agents::tools::transcribe_bytes(raw, &job.source.name, &lang, whisper_model.as_deref(), &cancel)?;
-        Ok(Ok(Doc { title, text, meta: vec![("outil".into(), tool.into())] }))
+        match vk_agents::tools::transcribe_bytes(raw, &job.source.name, &lang, whisper_model.as_deref(), &cancel) {
+            Ok(text) => Ok(Ok(Doc { title, text, meta: vec![("outil".into(), tool.into())] })),
+            Err(VkError::Other(message)) if message == vk_agents::tools::WHISPER_MISSING => Ok(Err(message)),
+            Err(e) => Err(e),
+        }
     }
 }
 
