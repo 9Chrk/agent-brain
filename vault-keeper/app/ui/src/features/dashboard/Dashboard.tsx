@@ -29,7 +29,7 @@ export function Dashboard({ go }: ScreenProps) {
   const [inspecting, setInspecting] = useState(false);
   const [feedOpen, setFeedOpen] = useState(false);
   const [notes, setNotes] = useState<number | null>(null);
-  const [realGraph, setRealGraph] = useState<CortexGraphData | null>(null);
+  const [graphResult, setGraphResult] = useState<{ vaults: string; data: CortexGraphData | null; stale: boolean } | null>(null);
   const [devMockCortex, setDevMockCortex] = useState<CortexData | null>(null);
   const [previewNote, setPreviewNote] = useState<NoteTarget | null>(null);
   const onInspector = useCallback((open: boolean) => setInspecting(open), []);
@@ -49,52 +49,89 @@ export function Dashboard({ go }: ScreenProps) {
 
   // En mode navigateur dev hors Tauri, charge le jeu de démo 3D à la demande (exclu du bundle prod).
   useEffect(() => {
-    if (isTauri() || !import.meta.env.DEV) return;
-    let alive = true;
-    import("../../ipc/mock-cortex").then((m) => {
-      if (alive) setDevMockCortex(m.MOCK_CORTEX);
-    });
-    return () => {
-      alive = false;
-    };
-  }, []);
-
-  // Données réelles dans l'app (vraies notes et wikilinks des coffres) ;
-  // debounce lors des rafales d'ingestions (`appliedTotal`) pour ne pas reconstruire WebGL en boucle.
-  const vaults = status?.vaults;
-  const vaultSig = JSON.stringify(vaults ?? []);
-  const firstGraphFetch = useRef(true);
-  useEffect(() => {
-    if (!b) return;
-    let alive = true;
-    const load = () => {
-      b.cortexGraph(260)
-        .then((g) => {
-          if (alive) setRealGraph(g.nodes.length > 0 ? g : null);
-        })
-        .catch(() => {
-          if (alive) setRealGraph(null);
-        });
-    };
-    if (firstGraphFetch.current) {
-      firstGraphFetch.current = false;
-      load();
+    if (import.meta.env.DEV && !isTauri()) {
+      let alive = true;
+      import("../../ipc/mock-cortex").then((m) => {
+        if (alive) setDevMockCortex(m.MOCK_CORTEX);
+      });
       return () => {
         alive = false;
       };
     }
-    const timer = window.setTimeout(load, 1200);
+  }, []);
+
+  const vaults = status?.vaults;
+  const vaultSig = JSON.stringify(vaults ?? []);
+  const requestGraph = useRef<((vaults: string) => void) | null>(null);
+
+  useEffect(() => {
+    if (!b) return;
+    let stopped = false;
+    let inFlight = false;
+    let first = true;
+    let timer: number | undefined;
+    let queuedVaults: string | undefined;
+
+    const load = async () => {
+      const requestedVaults = queuedVaults;
+      timer = undefined;
+      if (requestedVaults === undefined || stopped) return;
+      queuedVaults = undefined;
+      inFlight = true;
+      try {
+        const data = await b.cortexGraph(260);
+        if (!stopped) {
+          setGraphResult((old) => {
+            if (old?.vaults === requestedVaults && JSON.stringify(old.data) === JSON.stringify(data)) {
+              return old.stale ? { ...old, stale: false } : old;
+            }
+            return { vaults: requestedVaults, data, stale: false };
+          });
+        }
+      } catch {
+        if (!stopped) {
+          setGraphResult((old) => ({
+            vaults: requestedVaults,
+            data: old?.vaults === requestedVaults ? old.data : null,
+            stale: true,
+          }));
+        }
+      } finally {
+        inFlight = false;
+        if (!stopped && queuedVaults !== undefined) timer = window.setTimeout(load, 1200);
+      }
+    };
+
+    // Une seule lecture à la fois. Une rafale est fusionnée dans le prochain cycle,
+    // sans repousser l'échéance à chaque job appliqué.
+    requestGraph.current = (requestedVaults) => {
+      queuedVaults = requestedVaults;
+      if (inFlight || timer !== undefined) return;
+      if (first) {
+        first = false;
+        void load();
+      } else timer = window.setTimeout(load, 1200);
+    };
     return () => {
-      alive = false;
+      stopped = true;
+      requestGraph.current = null;
       window.clearTimeout(timer);
     };
+  }, [b]);
+
+  useEffect(() => {
+    requestGraph.current?.(vaultSig);
   }, [b, vaultSig, appliedTotal]);
 
+  // Un changement de profil ne doit pas remettre à l'écran les notes d'un coffre retiré.
+  const matchingGraph = graphResult?.vaults === vaultSig ? graphResult : null;
+  const realGraph = matchingGraph?.data ?? null;
+  const hasReal = Boolean(realGraph?.nodes.length);
+  const fallbackJobs = hasReal || devMockCortex ? null : jobs;
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const cortex = useMemo(() => (devMockCortex ?? cortexFromVaults(vaults ?? [], [])), [vaultSig, devMockCortex]);
-  const hasReal = Boolean(realGraph && realGraph.nodes.length > 0);
-  const vaultCount = hasReal ? realGraph!.vaults.length : cortex.domains.length;
-  const noteCount = hasReal ? realGraph!.total_notes : notes;
+  const cortex = useMemo(() => devMockCortex ?? cortexFromVaults(vaults ?? [], fallbackJobs ?? []), [vaultSig, devMockCortex, fallbackJobs]);
+  const vaultCount = realGraph?.vaults.length ?? cortex.domains.length;
+  const noteCount = realGraph?.total_notes ?? notes;
 
   const onOpenNote = useCallback(
     (vault: string, path: string) => {
@@ -158,6 +195,9 @@ export function Dashboard({ go }: ScreenProps) {
           {noteCount ?? "…"} notes · {vaultCount} coffre{vaultCount > 1 ? "s" : ""}
           {!hasReal && cortex.demo ? " · exemple" : ""}
         </p>
+        {matchingGraph?.stale && (
+          <p role="status">{realGraph ? "Graphe non actualisé." : "Graphe des notes indisponible."}</p>
+        )}
       </header>
 
       <nav className="hm-stats" aria-label="Aujourd'hui" data-ascii-mask data-tour="home-stats">

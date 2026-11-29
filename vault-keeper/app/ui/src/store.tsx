@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, type Backend, type Event, type Job, type Status } from "./ipc/api";
+import { subscribeWithRetry } from "./ipc/eventChannel";
 import type { SceneState } from "./ascii/engine";
 import { fxRipple } from "./ascii/bus";
 
@@ -27,6 +28,8 @@ interface Ctx {
   globalPaused: boolean;
   /** Premier chargement (statut + file) terminé : pilote le splash. */
   ready: boolean;
+  startupError: string | null;
+  retryStartup: () => void;
   /** Demande (Réglages, palette) de relancer la visite guidée : compteur incrémenté à chaque demande. */
   tourRequest: number;
   startTour: () => void;
@@ -44,6 +47,11 @@ export function VkProvider({ children }: { children: ReactNode }) {
   const [tps, setTps] = useState(0);
   const [errorAt, setErrorAt] = useState(0);
   const [ready, setReady] = useState(false);
+  const [startupError, setStartupError] = useState<string | null>(null);
+  const [startupAttempt, setStartupAttempt] = useState(0);
+  const retryStartup = useCallback(() => setStartupAttempt((n) => n + 1), []);
+  const refreshGeneration = useRef(0);
+  const jobsDuringRefresh = useRef(new Map<string, Job>());
   const [tourRequest, setTourRequest] = useState(0);
   const startTour = useCallback(() => setTourRequest((n) => n + 1), []);
   const t0 = useRef(performance.now());
@@ -55,41 +63,65 @@ export function VkProvider({ children }: { children: ReactNode }) {
     setFeed((f) => [{ at: Date.now(), text, level, action }, ...f].slice(0, 200));
   }, []);
 
-  const jobsStamp = (list: Job[]) =>
-    list.map((x) => `${x.id}:${x.state}:${x.stage}:${x.updated_at}:${x.acked_at ?? ""}:${x.last_error ?? ""}`).join("|");
-
   const refresh = useCallback(async () => {
     if (!b) return;
-    const [s, j] = await Promise.all([b.status(), b.listJobs(undefined, 300)]);
-    const nextStatusSig = JSON.stringify(s);
-    if (nextStatusSig !== statusSig.current) {
-      statusSig.current = nextStatusSig;
-      setStatus(s);
+    const request = ++refreshGeneration.current;
+    jobsDuringRefresh.current.clear();
+    try {
+      const [s, j] = await Promise.all([b.status(), b.listJobs(undefined, 300)]);
+      if (request !== refreshGeneration.current) return;
+
+      const nextStatusSig = JSON.stringify(s);
+      if (nextStatusSig !== statusSig.current) {
+        statusSig.current = nextStatusSig;
+        setStatus(s);
+      }
+      // Keep updates delivered after polling began while still reconciling other jobs.
+      const liveJobs = jobsDuringRefresh.current;
+      const nextJobs = liveJobs.size > 0
+        ? [...Array.from(liveJobs.values()).reverse(), ...j.filter((job) => !liveJobs.has(job.id))].slice(0, 300)
+        : j;
+      const nextJobsSig = JSON.stringify(nextJobs);
+      if (nextJobsSig !== jobsSig.current) {
+        jobsSig.current = nextJobsSig;
+        setJobs(nextJobs);
+      }
+      liveJobs.clear();
+      setStartupError(null);
+      setReady(true);
+    } catch (error) {
+      if (request === refreshGeneration.current) setStartupError(String(error));
     }
-    const nextJobsSig = jobsStamp(j);
-    if (nextJobsSig !== jobsSig.current) {
-      jobsSig.current = nextJobsSig;
-      setJobs(j);
-    }
-    setReady(true);
   }, [b]);
 
   useEffect(() => {
-    api().then(setB);
-  }, []);
+    let cancelled = false;
+    setStartupError(null);
+    if (b) {
+      void refresh();
+    } else {
+      api().then(
+        (backend) => { if (!cancelled) setB(backend); },
+        (error) => { if (!cancelled) setStartupError(String(error)); },
+      );
+    }
+    return () => { cancelled = true; };
+  }, [b, refresh, startupAttempt]);
 
   useEffect(() => {
     if (!b) return;
-    refresh();
-    let un: (() => void) | undefined;
-    b.onEvent((e: Event) => {
+    let warned = false;
+    const unsubscribe = subscribeWithRetry(b.onEvent, (e: Event) => {
       switch (e.type) {
         case "job_updated":
-          setJobs((js) => {
-            const next = [e.job, ...js.filter((x) => x.id !== e.job.id)].slice(0, 300);
-            jobsSig.current = jobsStamp(next);
-            return next;
-          });
+          jobsDuringRefresh.current.delete(e.job.id);
+          jobsDuringRefresh.current.set(e.job.id, e.job);
+          if (jobsDuringRefresh.current.size > 300) {
+            const oldest = jobsDuringRefresh.current.keys().next().value;
+            if (oldest !== undefined) jobsDuringRefresh.current.delete(oldest);
+          }
+          jobsSig.current = "";
+          setJobs((js) => [e.job, ...js.filter((x) => x.id !== e.job.id)].slice(0, 300));
           if (e.job.state === "queued" && e.job.stage === "detect") setPulseAt(performance.now() - t0.current);
           if (e.job.state === "failed") {
             setErrorAt(Date.now());
@@ -117,7 +149,14 @@ export function VkProvider({ children }: { children: ReactNode }) {
           toast(e.message, e.level === "error" ? "error" : e.level === "warn" ? "warn" : "info");
           break;
       }
-    }).then((u) => (un = u));
+    }, () => {
+      warned = false;
+      void refresh();
+    }, () => {
+      if (warned) return;
+      warned = true;
+      toast("Événements en direct momentanément indisponibles. Reconnexion en cours.", "warn");
+    });
     const id = setInterval(() => {
       if (typeof document === "undefined" || !document.hidden) void refresh();
     }, 5000);
@@ -126,7 +165,9 @@ export function VkProvider({ children }: { children: ReactNode }) {
     };
     document.addEventListener("visibilitychange", onVis);
     return () => {
-      un?.();
+      refreshGeneration.current++;
+      jobsDuringRefresh.current.clear();
+      unsubscribe();
       clearInterval(id);
       document.removeEventListener("visibilitychange", onVis);
       window.clearTimeout(tpsTimer.current);
@@ -152,8 +193,8 @@ export function VkProvider({ children }: { children: ReactNode }) {
   }, [globalPaused, errorAt, hover, tps, active, pulseAt]);
 
   const ctxValue = useMemo<Ctx>(
-    () => ({ b, status, jobs, feed, scene, refresh, toast, setHover, globalPaused, ready, tourRequest, startTour }),
-    [b, status, jobs, feed, scene, refresh, toast, globalPaused, ready, tourRequest, startTour],
+    () => ({ b, status, jobs, feed, scene, refresh, toast, setHover, globalPaused, ready, startupError, retryStartup, tourRequest, startTour }),
+    [b, status, jobs, feed, scene, refresh, toast, globalPaused, ready, startupError, retryStartup, tourRequest, startTour],
   );
 
   return <C.Provider value={ctxValue}>{children}</C.Provider>;

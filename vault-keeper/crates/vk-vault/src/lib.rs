@@ -33,18 +33,22 @@ pub fn sha256_hex(data: &[u8]) -> String {
 #[derive(Debug)]
 pub struct FileLock(#[allow(dead_code)] File);
 
-/// Tente d'acquérir un verrou exclusif non bloquant sur `path`.
-/// Renvoie `Ok(None)` si un autre descripteur vivant détient déjà le verrou.
-pub fn try_lock_exclusive(path: &Path) -> VkResult<Option<FileLock>> {
+fn open_lock(path: &Path) -> VkResult<File> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|e| VkError::Other(format!("verrou {}: {e}", parent.display())))?;
     }
-    let f = OpenOptions::new()
+    OpenOptions::new()
         .create(true)
         .truncate(false)
         .write(true)
         .open(path)
-        .map_err(|e| VkError::Other(format!("verrou {}: {e}", path.display())))?;
+        .map_err(|e| VkError::Other(format!("verrou {}: {e}", path.display())))
+}
+
+/// Tente d'acquérir un verrou exclusif non bloquant sur `path`.
+/// Renvoie `Ok(None)` si un autre descripteur vivant détient déjà le verrou.
+pub fn try_lock_exclusive(path: &Path) -> VkResult<Option<FileLock>> {
+    let f = open_lock(path)?;
     match f.try_lock() {
         Ok(()) => Ok(Some(FileLock(f))),
         Err(fs::TryLockError::WouldBlock) => Ok(None),
@@ -52,6 +56,17 @@ pub fn try_lock_exclusive(path: &Path) -> VkResult<Option<FileLock>> {
     }
 }
 
+pub fn lock_shared(path: &Path) -> VkResult<FileLock> {
+    let f = open_lock(path)?;
+    f.lock_shared().map_err(|e| VkError::Other(format!("verrou {}: {e}", path.display())))?;
+    Ok(FileLock(f))
+}
+
+pub fn lock_exclusive(path: &Path) -> VkResult<FileLock> {
+    let f = open_lock(path)?;
+    f.lock().map_err(|e| VkError::Other(format!("verrou {}: {e}", path.display())))?;
+    Ok(FileLock(f))
+}
 /// Indique si `path` est actuellement verrouillé par un processus actif.
 pub fn is_file_locked(path: &Path) -> bool {
     if !path.exists() {
@@ -274,15 +289,18 @@ impl Vault {
         fs::create_dir_all(dir).map_err(|e| VkError::Other(e.to_string()))?;
         let n = TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
         let tmp = dir.join(format!(".vk-{}-{n}.tmp", std::process::id()));
-        {
+        let write = || -> VkResult<()> {
             let mut f = OpenOptions::new().write(true).create_new(true).open(&tmp).map_err(|e| VkError::Other(e.to_string()))?;
             f.write_all(content).map_err(|e| VkError::Other(e.to_string()))?;
-            f.sync_all().ok();
-        }
-        fs::rename(&tmp, abs).map_err(|e| {
+            f.sync_all().map_err(|e| VkError::Other(e.to_string()))?;
+            drop(f);
+            fs::rename(&tmp, abs).map_err(|e| VkError::Other(e.to_string()))
+        };
+        if let Err(e) = write() {
             let _ = fs::remove_file(&tmp);
-            VkError::Other(e.to_string())
-        })
+            return Err(e);
+        }
+        Ok(())
     }
 
     /// Archive le fichier brut, **immuable** : `archive_dir/AAAA/MM/<sha8>-<nom>`.
@@ -427,6 +445,17 @@ impl Vault {
     /// écritures atomiques sous verrou ; en cas d'échec au milieu, les fichiers
     /// déjà écrits sont restaurés.
     pub fn apply(&self, plan: &WritePlan, today: &str) -> VkResult<ApplyReport> {
+        self.apply_with_intent(plan, today, |_| Ok(()))
+    }
+
+    /// Le journal d'intention doit être durable avant la première écriture. Il est construit
+    /// sous le même verrou que la simulation et les écritures.
+    pub fn apply_with_intent(
+        &self,
+        plan: &WritePlan,
+        today: &str,
+        persist: impl FnOnce(&ApplyReport) -> VkResult<()>,
+    ) -> VkResult<ApplyReport> {
         if plan.vault != self.id {
             return Err(VkError::Other(format!("plan pour {} appliqué à {}", plan.vault, self.id)));
         }
@@ -444,16 +473,6 @@ impl Vault {
             if before.as_deref() == Some(after.as_str()) && moved_from.is_none() {
                 continue;
             }
-            let abs = self.jail(path)?;
-            if moved_from.is_none() && before.is_none() && abs.exists() {
-                // Apparu entre la simulation et l'écriture (impossible sous verrou, sauf process externe).
-                self.rollback(&report.undo);
-                return Err(VkError::Conflict(path.clone()));
-            }
-            if let Err(e) = self.atomic_write(&abs, after.as_bytes()) {
-                self.rollback(&report.undo);
-                return Err(e);
-            }
             report.written.push(path.clone());
             report.undo.push(UndoEntry {
                 vault: self.id.clone(),
@@ -463,45 +482,115 @@ impl Vault {
                 moved_from: moved_from.clone(),
             });
         }
-        // Déplacements : supprimer la source seulement une fois la copie écrite.
-        for u in &report.undo {
-            if let Some(src) = &u.moved_from {
-                if let Ok(abs) = self.jail(src) {
-                    let _ = fs::remove_file(abs);
+        let mut moved_sources = std::collections::BTreeSet::new();
+        for src in report.undo.iter().filter_map(|entry| entry.moved_from.as_ref()) {
+            if state.contains_key(src) || !moved_sources.insert(src) {
+                return Err(VkError::Conflict(src.clone()));
+            }
+        }
+        persist(&report)?;
+        let result = (|| {
+            for entry in &report.undo {
+                if self.fingerprint(&entry.path)? != entry.before.as_ref().map(|s| sha256_hex(s.as_bytes())) {
+                    return Err(VkError::Conflict(entry.path.clone()));
+                }
+                let abs = self.jail(&entry.path)?;
+                self.atomic_write(&abs, state[&entry.path].1.as_bytes())?;
+            }
+            // Déplacements : supprimer la source seulement une fois la copie écrite.
+            for entry in &report.undo {
+                if let Some(src) = &entry.moved_from {
+                    if self.fingerprint(src)?.as_deref() != Some(entry.after_sha.as_str()) {
+                        return Err(VkError::Conflict(src.clone()));
+                    }
+                    fs::remove_file(self.jail(src)?).map_err(|e| VkError::Other(format!("{src}: {e}")))?;
                 }
             }
+            Ok(())
+        })();
+        if let Err(e) = result {
+            self.rollback_intent_unlocked(&report.undo)?;
+            return Err(e);
         }
         Ok(report)
     }
 
-    fn rollback(&self, undo: &[UndoEntry]) {
-        for u in undo.iter().rev() {
-            let _ = self.revert_unlocked(u, true);
+    /// Restaure une écriture interrompue sans écraser de modifications externes.
+    /// La reprise peut être interrompue à son tour et relancée.
+    pub fn rollback_intent(&self, report: &ApplyReport) -> VkResult<()> {
+        let _g = self.lock()?;
+        self.rollback_intent_unlocked(&report.undo)
+    }
+
+    fn rollback_intent_unlocked(&self, undo: &[UndoEntry]) -> VkResult<()> {
+        let mut applied = Vec::new();
+        // Vérifie tout avant de restaurer quoi que ce soit.
+        for entry in undo.iter().rev() {
+            if entry.vault != self.id {
+                return Err(VkError::Other("journal d'un autre coffre".into()));
+            }
+            let current = self.fingerprint(&entry.path)?;
+            let before = entry.before.as_ref().map(|s| sha256_hex(s.as_bytes()));
+            let written = current.as_deref() == Some(entry.after_sha.as_str());
+            if !written && current != before {
+                return Err(VkError::Conflict(entry.path.clone()));
+            }
+            let mut restore_source = false;
+            if let Some(src) = &entry.moved_from {
+                match self.fingerprint(src)?.as_deref() {
+                    Some(sha) if sha == entry.after_sha => {}
+                    None if written => restore_source = true,
+                    _ => return Err(VkError::Conflict(src.clone())),
+                }
+            }
+            if written {
+                applied.push((entry, restore_source));
+            }
         }
+        for (entry, restore_source) in applied {
+            let path = self.jail(&entry.path)?;
+            if self.fingerprint(&entry.path)?.as_deref() != Some(entry.after_sha.as_str()) {
+                return Err(VkError::Conflict(entry.path.clone()));
+            }
+            if let Some(src) = &entry.moved_from {
+                if restore_source {
+                    if self.fingerprint(src)?.is_some() {
+                        return Err(VkError::Conflict(src.clone()));
+                    }
+                    let bytes = fs::read(&path).map_err(|e| VkError::Other(e.to_string()))?;
+                    self.atomic_write(&self.jail(src)?, &bytes)?;
+                } else if self.fingerprint(src)?.as_deref() != Some(entry.after_sha.as_str()) {
+                    return Err(VkError::Conflict(src.clone()));
+                }
+            }
+            match &entry.before {
+                Some(before) => self.atomic_write(&path, before.as_bytes())?,
+                None => fs::remove_file(&path).map_err(|e| VkError::Other(e.to_string()))?,
+            }
+        }
+        Ok(())
     }
 
     /// Annule une op appliquée. Refuse (`Conflict`) si le fichier a été modifié depuis.
     pub fn revert(&self, u: &UndoEntry) -> VkResult<()> {
         let _g = self.lock()?;
-        self.revert_unlocked(u, false)
+        self.revert_unlocked(u)
     }
 
-    fn revert_unlocked(&self, u: &UndoEntry, force: bool) -> VkResult<()> {
+    fn revert_unlocked(&self, u: &UndoEntry) -> VkResult<()> {
         if u.vault != self.id {
             return Err(VkError::Other("mauvais coffre".into()));
         }
         let abs = self.jail(&u.path)?;
         let current = fs::read(&abs).ok();
-        if !force {
-            match &current {
-                Some(c) if sha256_hex(c) == u.after_sha => {}
-                Some(_) => return Err(VkError::Conflict(u.path.clone())),
-                None => return Ok(()), // déjà supprimé par l'utilisateur
-            }
+        match &current {
+            Some(c) if sha256_hex(c) == u.after_sha => {}
+            Some(_) => return Err(VkError::Conflict(u.path.clone())),
+            None => return Ok(()), // déjà supprimé par l'utilisateur
         }
         if let Some(src) = &u.moved_from {
             let src_abs = self.jail(src)?;
-            if !force && src_abs.exists() {
+            if src_abs.exists() {
                 return Err(VkError::Conflict(src.clone()));
             }
             if let Some(c) = &current {

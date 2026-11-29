@@ -288,9 +288,6 @@ impl Engine {
         };
         let provider = self.provider(&provider_id)?;
         let est = self.cost_of(provider.as_ref(), &req);
-        if let Some(pc) = &pcfg {
-            crate::budget::check(self, pc, est.input_tokens + est.output_tokens, est.cost_usd)?;
-        }
         self.queue.put_artifact(&id, "prompt", format!("[système]\n{}\n\n[document]\n{}", req.system, req.prompt).as_bytes())?;
         self.queue.put_json(&id, "estimate", &est)?;
         let redactor = self.redactor();

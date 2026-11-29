@@ -367,6 +367,26 @@ fn print_job(j: &Job) {
     );
 }
 
+fn import_kb_config(path: &std::path::Path, destination: Option<(&Engine, bool)>) -> Result<()> {
+    let report = vk_config::kb_import::from_kb_json_report(&std::fs::read_to_string(path)?)?;
+    if let Some((engine, force)) = destination {
+        if engine.paths.profile().exists() && !force {
+            bail!("un profil existe déjà : --force pour le remplacer");
+        }
+        engine.set_profile(report.profile)?;
+        println!("✓ profil importé depuis {}", path.display());
+    } else {
+        println!("{}", report.profile.to_toml()?);
+    }
+    for note in report.notes {
+        println!("ℹ {note}");
+    }
+    for warning in report.warnings {
+        println!("⚠ {warning}");
+    }
+    Ok(())
+}
+
 fn main() -> Result<()> {
     // `vk guard` passe avant clap : une dérive de drapeaux ne doit jamais renvoyer 2
     // (= bloquer tous les appels d'outils). Il ne lit que stdin.
@@ -397,6 +417,9 @@ fn main() -> Result<()> {
         // Appel depuis un agent lancé par Vault Keeper lui-même : pas de boucle.
         return Ok(());
     }
+    if let Cmd::ImportKbConfig { path, dry_run: true, .. } = &cli.cmd {
+        return import_kb_config(path, None);
+    }
     let e = engine()?;
     match cli.cmd {
         Cmd::Init { answers, force } => cmd_init(&e, answers, force)?,
@@ -425,12 +448,19 @@ fn main() -> Result<()> {
             });
         }
         Cmd::Add { files, vault } => {
+            let mut failed = 0;
             for f in files {
                 match e.submit_file(&f, SourceKind::Cli, vault.as_deref()) {
                     Ok((j, true)) => println!("+ {} {}", j.id, f.display()),
                     Ok((j, false)) => println!("= {} déjà en file ({})", j.id, f.display()),
-                    Err(err) => eprintln!("✗ {} : {err}", f.display()),
+                    Err(err) => {
+                        failed += 1;
+                        eprintln!("✗ {} : {err}", f.display());
+                    }
                 }
+            }
+            if failed > 0 {
+                bail!("{failed} fichier(s) n'ont pas été ajoutés");
             }
         }
         Cmd::Text { title, vault, pipeline } => {
@@ -647,23 +677,8 @@ fn main() -> Result<()> {
             let d = e.route_test(&name, &content, None)?;
             out(json, &d, || println!("{d:?}"));
         }
-        Cmd::ImportKbConfig { path, force, dry_run } => {
-            let r = vk_config::kb_import::from_kb_json_report(&std::fs::read_to_string(&path)?)?;
-            if dry_run {
-                println!("{}", r.profile.to_toml()?);
-            } else {
-                if e.paths.profile().exists() && !force {
-                    bail!("un profil existe déjà : --force pour le remplacer");
-                }
-                e.set_profile(r.profile)?;
-                println!("✓ profil importé depuis {}", path.display());
-            }
-            for n in r.notes {
-                println!("ℹ {n}");
-            }
-            for w in r.warnings {
-                println!("⚠ {w}");
-            }
+        Cmd::ImportKbConfig { path, force, .. } => {
+            import_kb_config(&path, Some((&e, force)))?;
         }
         Cmd::Profile { action } => match action {
             ProfileCmd::Show => println!("{}", e.profile().to_toml()?),
@@ -745,6 +760,7 @@ fn doctor(e: &Engine, bundle: bool) -> Result<()> {
             "vaults": p.vaults_health(),
             "providers": status.providers,
             "tools": vk_agents::tools::available(),
+            "agent_sandbox": vk_agents::agent_sandbox_label(),
             "ocr": { "tesseract": ocr.tesseract, "fra": ocr.fra },
             "legacy_coexistence": detect_legacy_coexistence(),
             "recent_logs": recent_logs,
@@ -773,10 +789,14 @@ fn doctor(e: &Engine, bundle: bool) -> Result<()> {
     for pc in &p.providers {
         match pc.kind {
             ProviderKind::Api => line(e.secrets().has(&pc.id), format!("{} : clé dans le trousseau", pc.id)),
-            ProviderKind::Agent => line(
-                vk_agents::which(pc.command.as_deref().unwrap_or("")).is_some(),
-                format!("{} : commande « {} » trouvée", pc.id, pc.command.clone().unwrap_or_default()),
-            ),
+            ProviderKind::Agent => {
+                let command = pc.command.as_deref().unwrap_or("");
+                let sandbox = vk_agents::agent_sandbox_label();
+                line(
+                    vk_agents::which(command).is_some() && sandbox.is_some(),
+                    format!("{} : commande « {command} », confinement {}", pc.id, sandbox.unwrap_or("indisponible")),
+                );
+            }
             ProviderKind::Local => line(
                 true,
                 format!("{} : local ({}) — testez avec `vk test-provider {}`", pc.id, pc.base_url.clone().unwrap_or_default(), pc.id),

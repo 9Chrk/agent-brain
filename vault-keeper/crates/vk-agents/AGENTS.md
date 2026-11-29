@@ -9,7 +9,7 @@
 
 **Rôle** : agents CLI comme fournisseurs (`AgentProvider` + `adapters` : claude-code, codex, gemini, générique), outils locaux optionnels (`tools` : tesseract, whisper-cli), snapshot `git` local (`git`).
 
-**Bac à sable (`run_sandboxed`)** : `cwd` = dossier temporaire vide supprimé ensuite, environnement **vidé** puis liste blanche (+ variables d'auth propres à l'adaptateur), `VK_CHILD=1` (anti-boucle des hooks), groupe de processus tué entièrement au timeout / à l'annulation, sorties bornées. Claude Code est lancé avec `--tools ""` (aucun outil). L'agent ne reçoit jamais le chemin du coffre.
+**Fournisseurs agents CLI** : Vault Keeper exige `sandbox-exec` sous macOS ou Bubblewrap avec namespaces sous Linux. Ces mécanismes masquent les chemins configurés. Le processus reçoit un répertoire de travail temporaire et une liste limitée de variables d'environnement. Le délai couvre l'exécution et la lecture des sorties. Claude Code reçoit `--tools ""`.
 
 **Limite assumée** : le réseau de l'agent n'est pas filtrable par l'app (affiché dans l'UI). Contenu `secret` refusé.
 

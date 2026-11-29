@@ -13,7 +13,7 @@ App desktop (macOS, Windows, Linux) et CLI `vk` qui **centralisent l'ingestion v
 - **Onboarding par QCM** (≈ 3 min) → un `profile.toml` lisible et partageable pour recréer ton setup.
 
 ## Sécurité en une phrase
-L'app n'ouvre **aucune connexion** sauf vers les fournisseurs que tu déclares ; tes clés vont au trousseau de l'OS ; les secrets sont masqués avant tout envoi ; les dossiers « secret » ne quittent jamais la machine ; un document piégé ne peut rien écrire hors du coffre. Détails et preuves : [SECURITY.md](SECURITY.md).
+Le client HTTP vérifie les fournisseurs déclarés. Les clés restent dans le trousseau de l'OS et les contenus marqués `secret` sont réservés aux fournisseurs locaux. La capture d'URL, les agents CLI et la sauvegarde Git distante ont leurs propres règles réseau. [Détails dans SECURITY.md](SECURITY.md).
 
 ## Démarrer
 ```bash

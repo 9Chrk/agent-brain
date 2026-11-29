@@ -1,7 +1,7 @@
 //! Convertisseurs intégrés. Chacun est pur : octets → texte.
 
 use crate::*;
-use std::io::Read;
+use std::io::{Read, Seek};
 
 fn utf8(bytes: &[u8]) -> String {
     let b = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
@@ -66,14 +66,18 @@ pub struct OfficeConverter;
 
 fn read_zip_entry(bytes: &[u8], entry: &str) -> VkResult<String> {
     let mut z = zip::ZipArchive::new(std::io::Cursor::new(bytes)).map_err(|e| VkError::Other(format!("zip: {e}")))?;
-    let f = z.by_name(entry).map_err(|e| VkError::Other(format!("{entry}: {e}")))?;
-    if f.size() > MAX_UNZIPPED {
+    read_archive_text(&mut z, entry, MAX_UNZIPPED)
+}
+
+fn read_archive_text<R: Read + Seek>(archive: &mut zip::ZipArchive<R>, entry: &str, max_bytes: u64) -> VkResult<String> {
+    let f = archive.by_name(entry).map_err(|e| VkError::Other(format!("{entry}: {e}")))?;
+    if f.size() > max_bytes {
         return Err(VkError::Other(format!("{entry} : trop gros une fois décompressé")));
     }
     let mut s = String::new();
     // Limite dure même si l'en-tête ment sur la taille (bombe de décompression).
-    f.take(MAX_UNZIPPED + 1).read_to_string(&mut s).map_err(|e| VkError::Other(e.to_string()))?;
-    if s.len() as u64 > MAX_UNZIPPED {
+    f.take(max_bytes + 1).read_to_string(&mut s).map_err(|e| VkError::Other(e.to_string()))?;
+    if s.len() as u64 > max_bytes {
         return Err(VkError::Other(format!("{entry} : bombe de décompression ?")));
     }
     Ok(s)
@@ -208,15 +212,30 @@ impl Converter for OfficeConverter {
 
 // ------------------------------------------------------------------ pptx / odp
 
-fn list_zip_entries(bytes: &[u8], prefix: &str, suffix: &str) -> VkResult<Vec<String>> {
-    let z = zip::ZipArchive::new(std::io::Cursor::new(bytes)).map_err(|e| VkError::Other(format!("zip: {e}")))?;
+fn list_zip_entries<R: Read + Seek>(archive: &zip::ZipArchive<R>, prefix: &str, suffix: &str) -> Vec<String> {
     let mut names: Vec<String> =
-        z.file_names().flatten().filter(|n| n.starts_with(prefix) && n.ends_with(suffix)).map(|n| n.into_owned()).collect();
+        archive.file_names().flatten().filter(|n| n.starts_with(prefix) && n.ends_with(suffix)).map(|n| n.into_owned()).collect();
     names.sort_by_key(|n| {
         let digits: String = n.chars().filter(|c| c.is_ascii_digit()).collect();
         (digits.parse::<u64>().unwrap_or(u64::MAX), n.clone())
     });
-    Ok(names)
+    names
+}
+
+fn read_office_part<R: Read + Seek>(archive: &mut zip::ZipArchive<R>, entry: &str, remaining: &mut u64) -> VkResult<String> {
+    let text = read_archive_text(archive, entry, MAX_UNZIPPED.min(*remaining))?;
+    *remaining -= text.len() as u64;
+    Ok(text)
+}
+
+const OFFICE_OUTPUT_BYTES: usize = MAX_TEXT * 4;
+
+fn append_office_text(out: &mut String, text: &str) -> VkResult<()> {
+    if text.len() > OFFICE_OUTPUT_BYTES.saturating_sub(out.len()) {
+        return Err(VkError::Other("document Office : taille de texte cumulée dépassée".into()));
+    }
+    out.push_str(text);
+    Ok(())
 }
 
 pub struct PresentationConverter;
@@ -232,26 +251,32 @@ impl Converter for PresentationConverter {
             let xml = read_zip_entry(bytes, "content.xml")?;
             office_xml_to_text(&xml, &["p", "h"], &["p", "h", "span"])?
         } else {
-            let slides = list_zip_entries(bytes, "ppt/slides/slide", ".xml")?;
+            let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).map_err(|e| VkError::Other(format!("pptx : {e}")))?;
+            let slides = list_zip_entries(&archive, "ppt/slides/slide", ".xml");
+            if slides.len() > 400 {
+                return Err(VkError::Other("présentation : plus de 400 diapositives".into()));
+            }
             let mut out = String::new();
-            for (idx, slide_entry) in slides.iter().take(400).enumerate() {
-                let xml = read_zip_entry(bytes, slide_entry)?;
+            let mut remaining = MAX_INPUT as u64;
+            for (idx, slide_entry) in slides.iter().enumerate() {
+                let xml = read_office_part(&mut archive, slide_entry, &mut remaining)?;
                 let slide_text = office_xml_to_text(&xml, &["p"], &["t"])?;
                 if slide_text.trim().is_empty() {
                     continue;
                 }
                 let num = idx + 1;
-                out.push_str(&format!("## Diapositive {num}\n\n{}\n", slide_text.trim()));
+                append_office_text(&mut out, &format!("## Diapositive {num}\n\n{}\n", slide_text.trim()))?;
                 let notes_entry = format!("ppt/notesSlides/notesSlide{num}.xml");
-                if let Ok(notes_xml) = read_zip_entry(bytes, &notes_entry) {
+                if archive.index_for_name(&notes_entry).is_some() {
+                    let notes_xml = read_office_part(&mut archive, &notes_entry, &mut remaining)?;
                     if let Ok(notes_text) = office_xml_to_text(&notes_xml, &["p"], &["t"]) {
                         let cleaned = notes_text.trim();
                         if !cleaned.is_empty() {
-                            out.push_str(&format!("\n> **Notes présentateur :** {cleaned}\n"));
+                            append_office_text(&mut out, &format!("\n> **Notes présentateur :** {cleaned}\n"))?;
                         }
                     }
                 }
-                out.push('\n');
+                append_office_text(&mut out, "\n")?;
             }
             out
         };
@@ -298,7 +323,7 @@ fn parse_xlsx_shared_strings(xml: &str) -> Vec<String> {
     out
 }
 
-fn xlsx_sheet_to_md(xml: &str, shared: &[String]) -> String {
+fn xlsx_sheet_to_md(xml: &str, shared: &[String]) -> VkResult<String> {
     use quick_xml::events::Event;
     let mut r = quick_xml::Reader::from_str(xml);
     let mut rows: Vec<Vec<String>> = vec![];
@@ -306,6 +331,7 @@ fn xlsx_sheet_to_md(xml: &str, shared: &[String]) -> String {
     let mut cell_type = String::new();
     let mut cur_val = String::new();
     let mut in_val = false;
+    let mut available = OFFICE_OUTPUT_BYTES;
     loop {
         match r.read_event() {
             Ok(Event::Start(e)) => match e.local_name().as_ref() {
@@ -326,10 +352,14 @@ fn xlsx_sheet_to_md(xml: &str, shared: &[String]) -> String {
                 "v" | "t" => in_val = false,
                 "c" => {
                     let resolved = if cell_type == "s" {
-                        cur_val.trim().parse::<usize>().ok().and_then(|i| shared.get(i)).cloned().unwrap_or_default()
+                        cur_val.trim().parse::<usize>().ok().and_then(|i| shared.get(i)).map_or("", String::as_str)
                     } else {
-                        cur_val.trim().to_string()
+                        cur_val.trim()
                     };
+                    let escaped_bytes = resolved.len() + resolved.bytes().filter(|b| *b == b'|').count() + 3;
+                    available = available
+                        .checked_sub(escaped_bytes)
+                        .ok_or_else(|| VkError::Other("classeur : taille de texte cumulée dépassée".into()))?;
                     cur_row.push(resolved.replace('|', "\\|").replace(['\n', '\r'], " "));
                     cur_val.clear();
                 }
@@ -351,7 +381,7 @@ fn xlsx_sheet_to_md(xml: &str, shared: &[String]) -> String {
     rows_to_md_table(&rows)
 }
 
-fn ods_to_md(xml: &str) -> String {
+fn ods_to_md(xml: &str) -> VkResult<String> {
     use quick_xml::events::Event;
     let mut r = quick_xml::Reader::from_str(xml);
     let mut out = String::new();
@@ -390,10 +420,10 @@ fn ods_to_md(xml: &str) -> String {
                 }
                 "table" if !rows.is_empty() => {
                     if !sheet_name.is_empty() {
-                        out.push_str(&format!("## {sheet_name}\n\n"));
+                        append_office_text(&mut out, &format!("## {sheet_name}\n\n"))?;
                     }
-                    out.push_str(&rows_to_md_table(&rows));
-                    out.push_str("\n\n");
+                    append_office_text(&mut out, &rows_to_md_table(&rows)?)?;
+                    append_office_text(&mut out, "\n\n")?;
                 }
                 _ => {}
             },
@@ -402,24 +432,33 @@ fn ods_to_md(xml: &str) -> String {
             _ => {}
         }
     }
-    out
+    Ok(out)
 }
 
-fn rows_to_md_table(rows: &[Vec<String>]) -> String {
+fn rows_to_md_table(rows: &[Vec<String>]) -> VkResult<String> {
     if rows.is_empty() {
-        return String::new();
+        return Ok(String::new());
     }
     let cols = rows.iter().map(|r| r.len()).max().unwrap_or(1).max(1);
-    let mut lines = Vec::with_capacity(rows.len() + 1);
+    let mut out = String::new();
     for (i, r) in rows.iter().enumerate() {
-        let mut padded = r.clone();
-        padded.resize(cols, String::new());
-        lines.push(format!("| {} |", padded.join(" | ")));
+        if i > 0 {
+            append_office_text(&mut out, "\n")?;
+        }
+        append_office_text(&mut out, "|")?;
+        for col in 0..cols {
+            append_office_text(&mut out, " ")?;
+            append_office_text(&mut out, r.get(col).map_or("", String::as_str))?;
+            append_office_text(&mut out, " |")?;
+        }
         if i == 0 {
-            lines.push(format!("|{}|", vec!["---"; cols].join("|")));
+            append_office_text(&mut out, "\n|")?;
+            for _ in 0..cols {
+                append_office_text(&mut out, "---|")?;
+            }
         }
     }
-    lines.join("\n")
+    Ok(out)
 }
 
 pub struct SpreadsheetConverter;
@@ -433,16 +472,26 @@ impl Converter for SpreadsheetConverter {
     fn convert(&self, name: &str, bytes: &[u8]) -> VkResult<Converted> {
         let text = if ext(name) == "ods" {
             let xml = read_zip_entry(bytes, "content.xml")?;
-            ods_to_md(&xml)
+            ods_to_md(&xml)?
         } else {
-            let shared = read_zip_entry(bytes, "xl/sharedStrings.xml").map(|x| parse_xlsx_shared_strings(&x)).unwrap_or_default();
-            let sheets = list_zip_entries(bytes, "xl/worksheets/sheet", ".xml")?;
+            let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).map_err(|e| VkError::Other(format!("xlsx : {e}")))?;
+            let mut remaining = MAX_INPUT as u64;
+            let shared_path = "xl/sharedStrings.xml";
+            let shared = if archive.index_for_name(shared_path).is_some() {
+                parse_xlsx_shared_strings(&read_office_part(&mut archive, shared_path, &mut remaining)?)
+            } else {
+                Vec::new()
+            };
+            let sheets = list_zip_entries(&archive, "xl/worksheets/sheet", ".xml");
+            if sheets.len() > 40 {
+                return Err(VkError::Other("classeur : plus de 40 feuilles".into()));
+            }
             let mut out = String::new();
-            for (idx, s) in sheets.iter().take(40).enumerate() {
-                let xml = read_zip_entry(bytes, s)?;
-                let md = xlsx_sheet_to_md(&xml, &shared);
+            for (idx, s) in sheets.iter().enumerate() {
+                let xml = read_office_part(&mut archive, s, &mut remaining)?;
+                let md = xlsx_sheet_to_md(&xml, &shared)?;
                 if !md.is_empty() {
-                    out.push_str(&format!("## Feuille {}\n\n{md}\n\n", idx + 1));
+                    append_office_text(&mut out, &format!("## Feuille {}\n\n{md}\n\n", idx + 1))?;
                 }
             }
             out
@@ -733,7 +782,7 @@ impl Converter for JsonConverter {
         let v: serde_json::Value = serde_json::from_slice(bytes).map_err(|e| VkError::Other(format!("json: {e}")))?;
         // Un export ChatGPT renommé est reconnu à sa structure.
         if looks_like_chat_export(&v) {
-            return ChatExportConverter.convert(name, bytes);
+            return render_chat_export(&v).map(Converted::Docs);
         }
         let pretty = serde_json::to_string_pretty(&v).unwrap_or_default();
         Ok(Converted::Docs(vec![Doc { title: title_from_name(name), text: format!("```json\n{pretty}\n```"), meta: vec![] }]))
@@ -747,7 +796,7 @@ fn looks_like_chat_export(v: &serde_json::Value) -> bool {
 }
 
 /// Port de `kb/importers/chatgpt.py` : une note par conversation.
-/// Formats : ChatGPT (`mapping`) et Claude (`chat_messages`).
+/// Formats : ChatGPT (`mapping`, JSON ou ZIP) et Claude (`chat_messages`).
 pub struct ChatExportConverter;
 impl Converter for ChatExportConverter {
     fn id(&self) -> &'static str {
@@ -756,55 +805,93 @@ impl Converter for ChatExportConverter {
     fn accepts(&self, k: FileKind) -> bool {
         k == FileKind::ChatExport
     }
-    fn convert(&self, _name: &str, bytes: &[u8]) -> VkResult<Converted> {
-        let v: serde_json::Value = serde_json::from_slice(bytes).map_err(|e| VkError::Other(format!("export: {e}")))?;
-        let arr = v.as_array().ok_or_else(|| VkError::Other("export : tableau attendu".into()))?;
-        let mut docs = vec![];
-        for conv in arr.iter().take(1000) {
-            let title = conv.get("title").or_else(|| conv.get("name")).and_then(|t| t.as_str()).unwrap_or("Conversation").to_string();
-            let mut turns: Vec<(f64, String, String)> = vec![];
-            if let Some(map) = conv.get("mapping").and_then(|m| m.as_object()) {
-                for node in map.values() {
-                    let Some(msg) = node.get("message") else { continue };
-                    let role = msg.pointer("/author/role").and_then(|r| r.as_str()).unwrap_or("");
-                    if role != "user" && role != "assistant" {
-                        continue;
-                    }
-                    let parts = msg.pointer("/content/parts").and_then(|p| p.as_array());
-                    let text: String =
-                        parts.map(|ps| ps.iter().filter_map(|p| p.as_str()).collect::<Vec<_>>().join("\n")).unwrap_or_default();
-                    if text.trim().is_empty() {
-                        continue;
-                    }
-                    let t = msg.get("create_time").and_then(|x| x.as_f64()).unwrap_or(0.0);
-                    turns.push((t, role.to_string(), text));
-                }
-            } else if let Some(msgs) = conv.get("chat_messages").and_then(|m| m.as_array()) {
-                for (i, m) in msgs.iter().enumerate() {
-                    let role = match m.get("sender").and_then(|s| s.as_str()) {
-                        Some("human") => "user",
-                        Some("assistant") => "assistant",
-                        _ => continue,
-                    };
-                    let text = m.get("text").and_then(|t| t.as_str()).unwrap_or("").to_string();
-                    if !text.trim().is_empty() {
-                        turns.push((i as f64, role.into(), text));
-                    }
-                }
-            }
-            if turns.is_empty() {
-                continue;
-            }
-            turns.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
-            let text = turns
-                .iter()
-                .map(|(_, r, t)| format!("**{}** : {}", if r == "user" { "Moi" } else { "IA" }, t.trim()))
-                .collect::<Vec<_>>()
-                .join("\n\n");
-            docs.push(Doc { title, text, meta: vec![("format".into(), "chat-export".into())] });
-        }
+    fn convert(&self, name: &str, bytes: &[u8]) -> VkResult<Converted> {
+        let docs = if ext(name) == "zip" {
+            read_chat_zip(bytes)?
+        } else {
+            let v = serde_json::from_slice(bytes).map_err(|e| VkError::Other(format!("export: {e}")))?;
+            render_chat_export(&v)?
+        };
         Ok(Converted::Docs(docs))
     }
+}
+
+fn read_chat_zip(bytes: &[u8]) -> VkResult<Vec<Doc>> {
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).map_err(|e| VkError::Other(format!("export ZIP : {e}")))?;
+    let mut entries: Vec<String> = archive
+        .file_names()
+        .flatten()
+        .filter(|path| {
+            let name = path.rsplit('/').next().unwrap_or(path);
+            name == "conversations.json"
+                || name
+                    .strip_prefix("conversations-")
+                    .and_then(|name| name.strip_suffix(".json"))
+                    .is_some_and(|part| !part.is_empty() && part.bytes().all(|c| c.is_ascii_digit()))
+        })
+        .map(|name| name.into_owned())
+        .collect();
+    if entries.is_empty() {
+        return Err(VkError::Other("export ZIP : conversations.json introuvable".into()));
+    }
+    entries.sort();
+    let mut remaining = MAX_INPUT as u64;
+    let mut docs = vec![];
+    for entry in entries {
+        let json = read_archive_text(&mut archive, &entry, remaining)?;
+        remaining -= json.len() as u64;
+        let value = serde_json::from_str(&json).map_err(|e| VkError::Other(format!("export {entry} : {e}")))?;
+        docs.extend(render_chat_export(&value)?);
+    }
+    Ok(docs)
+}
+
+fn render_chat_export(v: &serde_json::Value) -> VkResult<Vec<Doc>> {
+    let arr = v.as_array().ok_or_else(|| VkError::Other("export : tableau attendu".into()))?;
+    let mut docs = vec![];
+    for conv in arr {
+        let title = conv.get("title").or_else(|| conv.get("name")).and_then(|t| t.as_str()).unwrap_or("Conversation").to_string();
+        let mut turns: Vec<(f64, String, String)> = vec![];
+        if let Some(map) = conv.get("mapping").and_then(|m| m.as_object()) {
+            for node in map.values() {
+                let Some(msg) = node.get("message") else { continue };
+                let role = msg.pointer("/author/role").and_then(|r| r.as_str()).unwrap_or("");
+                if role != "user" && role != "assistant" {
+                    continue;
+                }
+                let parts = msg.pointer("/content/parts").and_then(|p| p.as_array());
+                let text: String = parts.map(|ps| ps.iter().filter_map(|p| p.as_str()).collect::<Vec<_>>().join("\n")).unwrap_or_default();
+                if text.trim().is_empty() {
+                    continue;
+                }
+                let t = msg.get("create_time").and_then(|x| x.as_f64()).unwrap_or(0.0);
+                turns.push((t, role.to_string(), text));
+            }
+        } else if let Some(msgs) = conv.get("chat_messages").and_then(|m| m.as_array()) {
+            for (i, m) in msgs.iter().enumerate() {
+                let role = match m.get("sender").and_then(|s| s.as_str()) {
+                    Some("human") => "user",
+                    Some("assistant") => "assistant",
+                    _ => continue,
+                };
+                let text = m.get("text").and_then(|t| t.as_str()).unwrap_or("").to_string();
+                if !text.trim().is_empty() {
+                    turns.push((i as f64, role.into(), text));
+                }
+            }
+        }
+        if turns.is_empty() {
+            continue;
+        }
+        turns.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+        let text = turns
+            .iter()
+            .map(|(_, r, t)| format!("**{}** : {}", if r == "user" { "Moi" } else { "IA" }, t.trim()))
+            .collect::<Vec<_>>()
+            .join("\n\n");
+        docs.push(Doc { title, text, meta: vec![("format".into(), "chat-export".into())] });
+    }
+    Ok(docs)
 }
 
 // ------------------------------------------------------------------ images / audio

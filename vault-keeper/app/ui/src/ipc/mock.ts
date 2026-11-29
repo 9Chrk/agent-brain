@@ -177,6 +177,12 @@ export function mockBackend(): Backend {
     ],
     planOf: async (id) => ({ job_id: id, vault: "etude", ops: [], confidence: 0.72, rationale: "Cours de mathématiques (chapitre 3).", provider_usage: [], base: [] }),
     promptOf: async () => "[système]\nTu es l'assistant de classement…\n\n[document]\nChapitre 3 — Groupes…",
+    reviewSnapshot: async (id) => {
+      const plan = await b.planOf(id);
+      if (!plan) throw new Error("Plan introuvable pour ce job.");
+      const [preview, prompt] = await Promise.all([b.preview(id), b.promptOf(id)]);
+      return [preview, plan, prompt, JSON.stringify(plan)];
+    },
     approve: async (id) => {
       const j = jobs.find((x) => x.id === id)!;
       j.state = "applied";

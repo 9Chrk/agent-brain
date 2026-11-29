@@ -172,6 +172,16 @@ impl Queue {
         Ok(removed)
     }
 
+    /// Drop the derived data of a vault without touching its jobs or undo journal.
+    pub fn purge_search_vault(&self, vault: &str) -> VkResult<()> {
+        let mut conn = self.c();
+        let tx = conn.transaction().map_err(e)?;
+        tx.execute("DELETE FROM notes_fts WHERE vault = ?1", [vault]).map_err(e)?;
+        tx.execute("DELETE FROM notes_fts_meta WHERE vault = ?1", [vault]).map_err(e)?;
+        tx.execute("DELETE FROM note_embeddings WHERE vault = ?1", [vault]).map_err(e)?;
+        tx.commit().map_err(e)
+    }
+
     /// Nombre de notes indexées (tous coffres, ou un seul).
     pub fn indexed_count(&self, vault: Option<&str>) -> VkResult<usize> {
         let n: i64 = self
@@ -337,6 +347,23 @@ fn parse_search_query(query: &str) -> ParsedQuery {
     ParsedQuery { fts_expr, folders }
 }
 
+fn search_scope_json(vaults: Option<&[String]>) -> VkResult<Option<String>> {
+    vaults.map(serde_json::to_string).transpose().map_err(|error| vk_types::VkError::Other(error.to_string()))
+}
+
+fn matches_folders(path: &str, folders: &[String]) -> bool {
+    if folders.is_empty() {
+        return true;
+    }
+    let path = path.to_lowercase();
+    folders.iter().all(|folder| path.starts_with(folder) || path.contains(&format!("/{folder}")))
+}
+
+/// Explicit operators keep the exact filtering semantics of FTS.
+pub fn supports_semantic_search(query: &str) -> bool {
+    !query.contains('"') && !query.split_whitespace().any(|token| token == "OR" || token.contains(':') || token.starts_with(['#', '-']))
+}
+
 fn pick_snippet(body: String, title: String, tags: String) -> String {
     if body.contains(">>> ") {
         body
@@ -353,11 +380,24 @@ impl Queue {
     /// Recherche plein texte (BM25, titre pondéré, extraits en contexte, facettes `tag:`/`#tag`/`folder:`,
     /// phrases `"..."`, `OR`, `-exclusion`). Une saisie vide ou sans terme exploitable renvoie une liste vide.
     pub fn search(&self, query: &str, vault: Option<&str>, limit: usize) -> VkResult<Vec<SearchHit>> {
+        self.search_scoped(query, vault, None, limit)
+    }
+
+    pub fn search_scoped(
+        &self,
+        query: &str,
+        vault: Option<&str>,
+        active_vaults: Option<&[String]>,
+        limit: usize,
+    ) -> VkResult<Vec<SearchHit>> {
         let parsed = parse_search_query(query);
-        if parsed.fts_expr.is_none() && parsed.folders.is_empty() {
+        if limit == 0 || (parsed.fts_expr.is_none() && parsed.folders.is_empty()) {
             return Ok(vec![]);
         }
+        let folders: Vec<String> = parsed.folders.iter().map(|folder| folder.to_lowercase()).collect();
+        let active = search_scope_json(active_vaults)?;
         let c = self.c();
+        let mut hits = Vec::new();
         if let Some(fts) = parsed.fts_expr {
             let sql = format!(
                 "SELECT vault, path, title,
@@ -367,59 +407,55 @@ impl Queue {
                         bm25(notes_fts, {BM25_WEIGHTS}) AS rank
                  FROM notes_fts
                  WHERE notes_fts MATCH ?1 AND (?2 IS NULL OR vault = ?2)
-                 ORDER BY rank LIMIT ?3"
+                   AND (?3 IS NULL OR vault IN (SELECT value FROM json_each(?3)))
+                 ORDER BY rank LIMIT ?4"
             );
-            let fetch_limit = if parsed.folders.is_empty() { limit } else { limit.saturating_mul(6).max(60) };
+            // Apply the Unicode-aware folder filter before counting towards the
+            // result limit. A fixed prefetch can exhaust its candidates outside the folder.
+            let sql_limit = if folders.is_empty() { limit.min(i64::MAX as usize) as i64 } else { -1 };
             let mut st = c.prepare(&sql).map_err(e)?;
-            let rows = st
-                .query_map(params![fts, vault, fetch_limit as i64], |r| {
-                    let body_snip: String = r.get(3)?;
-                    let title_snip: String = r.get(4)?;
-                    let tags_snip: String = r.get(5)?;
-                    Ok(SearchHit {
-                        vault: r.get(0)?,
-                        path: r.get(1)?,
-                        title: r.get(2)?,
-                        snippet: pick_snippet(body_snip, title_snip, tags_snip),
-                        score: -r.get::<_, f64>(6)?,
-                    })
-                })
-                .map_err(e)?;
-            let mut hits: Vec<SearchHit> = rows.collect::<Result<_, _>>().map_err(e)?;
-            if !parsed.folders.is_empty() {
-                hits.retain(|h| {
-                    let lp = h.path.to_lowercase();
-                    parsed.folders.iter().all(|f| {
-                        let lf = f.to_lowercase();
-                        lp.starts_with(&lf) || lp.contains(&format!("/{lf}"))
-                    })
+            let mut rows = st.query(params![fts, vault, active, sql_limit]).map_err(e)?;
+            while let Some(row) = rows.next().map_err(e)? {
+                let path: String = row.get(1).map_err(e)?;
+                if !matches_folders(&path, &folders) {
+                    continue;
+                }
+                hits.push(SearchHit {
+                    vault: row.get(0).map_err(e)?,
+                    path,
+                    title: row.get(2).map_err(e)?,
+                    snippet: pick_snippet(row.get(3).map_err(e)?, row.get(4).map_err(e)?, row.get(5).map_err(e)?),
+                    score: -row.get::<_, f64>(6).map_err(e)?,
                 });
-                hits.truncate(limit);
+                if hits.len() == limit {
+                    break;
+                }
             }
             return Ok(hits);
         }
 
-        // Requête purement par dossier (`folder:01-Cours`).
         let mut st = c
-            .prepare("SELECT vault, path, title, substr(body, 1, 180) FROM notes_fts WHERE (?1 IS NULL OR vault = ?1) ORDER BY path ASC")
+            .prepare(
+                "SELECT vault, path, title, substr(body, 1, 180) FROM notes_fts
+             WHERE (?1 IS NULL OR vault = ?1) AND (?2 IS NULL OR vault IN (SELECT value FROM json_each(?2)))
+             ORDER BY path ASC",
+            )
             .map_err(e)?;
-        let rows = st
-            .query_map(params![vault], |r| {
-                Ok(SearchHit { vault: r.get(0)?, path: r.get(1)?, title: r.get(2)?, snippet: r.get(3)?, score: 1.0 })
-            })
-            .map_err(e)?;
-        let mut hits = vec![];
-        for hit in rows {
-            let h = hit.map_err(e)?;
-            let lp = h.path.to_lowercase();
-            if parsed.folders.iter().all(|f| {
-                let lf = f.to_lowercase();
-                lp.starts_with(&lf) || lp.contains(&format!("/{lf}"))
-            }) {
-                hits.push(h);
-                if hits.len() >= limit {
-                    break;
-                }
+        let mut rows = st.query(params![vault, active]).map_err(e)?;
+        while let Some(row) = rows.next().map_err(e)? {
+            let path: String = row.get(1).map_err(e)?;
+            if !matches_folders(&path, &folders) {
+                continue;
+            }
+            hits.push(SearchHit {
+                vault: row.get(0).map_err(e)?,
+                path,
+                title: row.get(2).map_err(e)?,
+                snippet: row.get(3).map_err(e)?,
+                score: 1.0,
+            });
+            if hits.len() == limit {
+                break;
             }
         }
         Ok(hits)
@@ -467,6 +503,17 @@ impl Queue {
 
     /// Recherche sémantique par similarité cosinus sur les embeddings locaux stockés.
     pub fn semantic_search(&self, query_vec: &[f32], model: &str, vault: Option<&str>, limit: usize) -> VkResult<Vec<SearchHit>> {
+        self.semantic_search_scoped(query_vec, model, vault, None, limit)
+    }
+
+    pub fn semantic_search_scoped(
+        &self,
+        query_vec: &[f32],
+        model: &str,
+        vault: Option<&str>,
+        active_vaults: Option<&[String]>,
+        limit: usize,
+    ) -> VkResult<Vec<SearchHit>> {
         if query_vec.is_empty() || limit == 0 {
             return Ok(vec![]);
         }
@@ -474,17 +521,19 @@ impl Queue {
         if q_norm <= f64::EPSILON {
             return Ok(vec![]);
         }
+        let active = search_scope_json(active_vaults)?;
         let c = self.c();
         let mut st = c
             .prepare(
                 "SELECT e.vault, e.path, e.vec, COALESCE(f.title, e.path), COALESCE(substr(f.body, 1, 180), '')
                  FROM note_embeddings e
                  LEFT JOIN notes_fts f ON f.vault = e.vault AND f.path = e.path
-                 WHERE e.model = ?1 AND e.dims = ?2 AND (?3 IS NULL OR e.vault = ?3)",
+                 WHERE e.model = ?1 AND e.dims = ?2 AND (?3 IS NULL OR e.vault = ?3)
+                   AND (?4 IS NULL OR e.vault IN (SELECT value FROM json_each(?4)))",
             )
             .map_err(e)?;
         let rows = st
-            .query_map(params![model, query_vec.len() as i64, vault], |r| {
+            .query_map(params![model, query_vec.len() as i64, vault, active], |r| {
                 let v: String = r.get(0)?;
                 let p: String = r.get(1)?;
                 let blob: Vec<u8> = r.get(2)?;
@@ -564,6 +613,22 @@ mod tests {
     fn add(q: &Queue, vault: &str, path: &str, title: &str, tags: &[&str], body: &str, fp: &str) -> bool {
         let tags: Vec<String> = tags.iter().map(|t| t.to_string()).collect();
         q.index_note(&NoteDoc { vault, path, title, tags: &tags, body, fingerprint: fp }).unwrap()
+    }
+
+    #[test]
+    fn filters_folder_and_active_vaults_before_limiting() {
+        let q = Queue::open_in_memory().unwrap();
+        for i in 0..70 {
+            add(&q, "active", &format!("Autre/{i}"), "Rust", &[], "rust rust rust", "first");
+        }
+        add(&q, "retire", "Études/Ancien", "Rust", &[], "rust", "previous");
+        add(&q, "active", "Études/Cible", "Cours", &[], "rust", "current");
+        let active = vec!["active".to_string()];
+        let hits = q.search_scoped("rust folder:études", None, Some(&active), 1).unwrap();
+        assert_eq!(hits[0].path, "Études/Cible");
+        assert!(q.search_scoped("folder:études", Some("retire"), Some(&active), 10).unwrap().is_empty());
+        q.purge_search_vault("retire").unwrap();
+        assert_eq!(q.indexed_count(Some("retire")).unwrap(), 0);
     }
 
     #[test]

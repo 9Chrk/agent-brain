@@ -1,6 +1,8 @@
 # Installation
 
 ## Utilisateur final
+Les installateurs et leurs sommes SHA-256 sont disponibles après publication d'une release. Si aucune release n'est publiée, utiliser le parcours depuis les sources ci-dessous.
+
 1. Télécharger l'installeur de ta plateforme dans les Releases GitHub : `.dmg` (macOS), `.msi` (Windows), `.AppImage` / `.deb` / `.rpm` (Linux). Vérifier le `SHA256SUMS` publié à côté.
 2. Lancer l'app → le questionnaire s'ouvre (≈ 3 min) → c'est prêt.
 3. Si tu as choisi une API : écran **LLM** → saisir la clé (elle va au trousseau de l'OS), renseigner les identifiants de modèles.
@@ -10,7 +12,7 @@
 
 ## Depuis les sources (macOS, Windows, Linux)
 Prérequis :
-- Rust stable (`rustup`), Node.js ≥ 20, [`just`](https://github.com/casey/just).
+- Rust stable (`rustup`), Node.js 24 LTS (24.15.0 ou plus récent), [`just`](https://github.com/casey/just).
 - macOS : Xcode Command Line Tools.
 - Windows : Visual Studio Build Tools (C++), WebView2 (déjà présent sur Windows 11).
 - Linux (Debian/Ubuntu) : `sudo apt install libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev build-essential libdbus-1-dev`.
@@ -59,10 +61,11 @@ vk import-kb-config ~/.agents/legacy/kb/config.json --dry-run   # profil TOML + 
 vk import-kb-config ~/.agents/legacy/kb/config.json             # coffres, dossiers, couleurs, graphe, note_types,
                                                          # règles, Ollama, motifs secrets, seuils de capture
 ```
-Puis désactiver les jobs launchd de `kb` (`launchctl list | grep obsidian`, puis
-`launchctl bootout gui/$UID/<label>`) : l'app ou `vk daemon` les remplace. Pour retrouver
-la sauvegarde git horaire, mettre `git_backup = true` (et `git_push = true` pour pousser)
-sur les coffres concernés et planifier `vk backup` (ou laisser l'app le faire).
+Avant de désactiver les jobs launchd de `kb`, vérifier l'ingestion et la restauration sur une copie du coffre.
+Pour désactiver les jobs, utiliser `launchctl list | grep obsidian`, puis `launchctl bootout gui/$UID/<label>`.
+Avec `git_backup = true`, l'app et `vk daemon` vérifient la sauvegarde Git locale toutes les dix minutes.
+Pour retrouver l'envoi distant depuis `kb`, activer aussi `git_push = true` sur les coffres concernés
+et planifier explicitement `vk backup`.
 Correspondance complète : [`docs/architecture/MIGRATION-KB.md`](docs/architecture/MIGRATION-KB.md).
 
 ## Hooks Claude Code

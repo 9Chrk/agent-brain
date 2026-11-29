@@ -37,9 +37,18 @@ for tool in node npm; do
   if command -v "$tool" >/dev/null 2>&1; then
     printf '✓ %s : %s\n' "$tool" "$("$tool" --version | head -n 1)"
   else
-    err "$tool introuvable dans le PATH." "Installez Node 22 LTS (https://nodejs.org ou nvm/fnm) puis rouvrez le terminal."
+    err "$tool introuvable dans le PATH." "Installez Node 24 LTS (https://nodejs.org ou nvm/fnm) puis rouvrez le terminal."
   fi
 done
+
+if command -v node >/dev/null 2>&1 && ! node -e '
+  const [major, minor, patch] = process.versions.node.split(".").map(Number);
+  const supported = (major === 22 && (minor > 22 || (minor === 22 && patch >= 2)))
+    || (major === 24 && minor >= 15) || major >= 26;
+  if (!supported) process.exit(1);
+'; then
+  err "Version de Node incompatible avec les dépendances verrouillées." "Installez Node 24 LTS (24.15.0 minimum)."
+fi
 
 if [ "$os" = "Darwin" ]; then
   if xcode-select -p >/dev/null 2>&1; then

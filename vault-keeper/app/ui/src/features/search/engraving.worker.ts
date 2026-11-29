@@ -212,7 +212,14 @@ self.onmessage = (e: MessageEvent<EngravingMsg>) => {
     case "visibility":
       visible = m.visible;
       reduced = m.reduced;
-      if (reduced || visible) draw(performance.now());
+      if (!visible || reduced) {
+        cancelAnimationFrame(raf);
+        raf = 0;
+      }
+      if (!visible) {
+        tIn = false;
+        lamp = 0;
+      } else draw(performance.now());
       wake();
       break;
   }

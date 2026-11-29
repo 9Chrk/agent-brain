@@ -138,28 +138,10 @@ impl Engine {
             local: self.local_hints_for(pid),
         };
         let provider = self.provider(pid)?;
-        let est = self.cost_of(provider.as_ref(), &req);
-        crate::budget::check(self, &pcfg, est.input_tokens + est.output_tokens, est.cost_usd)?;
-        let (v, u) = provider.call_json(&req, &ClassifyOutput::json_schema(), &self.cancel_token_for_job(&job.id, pid))?;
-        self.record_usage_of(&job.id, std::slice::from_ref(&u))?;
+        let cancel = self.cancel_token_for_job(&job.id, pid);
+        let (v, _) = self.call_budgeted(provider.as_ref(), &req, &ClassifyOutput::json_schema(), &cancel)?;
         let out: ClassifyOutput = serde_json::from_value(v).map_err(|e| VkError::InvalidOutput(e.to_string()))?;
         out.validate()?;
         Ok(out)
-    }
-
-    /// Enregistre des usages (base + événement) et les ajoute à l'artefact `usage` du job.
-    pub(crate) fn record_usage_of(&self, job: &str, us: &[Usage]) -> VkResult<()> {
-        let mut all: Vec<Usage> = self.queue.get_json(job, "usage")?.unwrap_or_default();
-        let profile = self.profile();
-        for u in us {
-            let mut u = u.clone();
-            if u.cost_estimate == 0.0 && profile.provider(&u.provider).map(|p| p.kind != ProviderKind::Local).unwrap_or(false) {
-                u.cost_estimate = self.pricing.cost(&u.model, u.input_tokens, u.output_tokens, u.cached_tokens);
-            }
-            self.queue.record_usage(&u)?;
-            self.hub.emit(Event::UsageRecorded { usage: u.clone() });
-            all.push(u);
-        }
-        self.queue.put_json(job, "usage", &all)
     }
 }

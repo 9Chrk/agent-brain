@@ -4,6 +4,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useVk, type FeedItem } from "../../store";
 import type { Event } from "../../ipc/api";
+import { subscribeWithRetry } from "../../ipc/eventChannel";
 import {
   coalesce, dropToast, isNewFailure, pruneToasts, type Toast,
 } from "./burst";
@@ -152,35 +153,24 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
   // --- fusion des événements
   useEffect(() => {
     if (!b) return;
-    let un: (() => void) | undefined;
-    let dead = false;
-    void b
-      .onEvent((e: Event) => {
-        if (e.type !== "job_updated") return;
-        const next = e.job as MaybeAcked;
-        const prev = lastJobs.current.get(next.id);
-        lastJobs.current.set(next.id, next);
-        const cur = noticesRef.current;
-        if (isOpenFailure(next)) {
-          const n = toNotice(next);
-          const i = cur.findIndex((x) => x.id === n.id);
-          commit(i < 0 ? [n, ...cur].sort((a, c) => c.at - a.at) : cur.map((x, k) => (k === i ? n : x)));
-          if (isNewFailure(prev, next) && !centerRef.current) {
-            setToasts((t) => coalesce(t, [n], Date.now()));
-          }
-        } else if (cur.some((x) => x.id === next.id)) {
-          commit(cur.filter((x) => x.id !== next.id));
+    return subscribeWithRetry(b.onEvent, (e: Event) => {
+      if (e.type !== "job_updated") return;
+      const next = e.job as MaybeAcked;
+      const prev = lastJobs.current.get(next.id);
+      lastJobs.current.set(next.id, next);
+      const cur = noticesRef.current;
+      if (isOpenFailure(next)) {
+        const n = toNotice(next);
+        const i = cur.findIndex((x) => x.id === n.id);
+        commit(i < 0 ? [n, ...cur].sort((a, c) => c.at - a.at) : cur.map((x, k) => (k === i ? n : x)));
+        if (isNewFailure(prev, next) && !centerRef.current) {
+          setToasts((t) => coalesce(t, [n], Date.now()));
         }
-      })
-      .then((u) => {
-        if (dead) u();
-        else un = u;
-      });
-    return () => {
-      dead = true;
-      un?.();
-    };
-  }, [b, commit]);
+      } else if (cur.some((x) => x.id === next.id)) {
+        commit(cur.filter((x) => x.id !== next.id));
+      }
+    }, () => void load());
+  }, [b, commit, load]);
 
   // --- réconciliation avec le compteur serveur
   useEffect(() => {

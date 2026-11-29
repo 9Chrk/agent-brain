@@ -99,6 +99,7 @@ pub fn detect(name: &str, bytes: &[u8]) -> FileKind {
         "eml" => FileKind::Eml,
         "html" | "htm" | "xhtml" => FileKind::Html,
         "csv" | "tsv" => FileKind::Csv,
+        "zip" if is_zip => FileKind::ChatExport,
         "json" if lname.ends_with("conversations.json") => FileKind::ChatExport,
         "json" => FileKind::Json,
         "png" | "jpg" | "jpeg" | "gif" | "webp" | "heic" | "tif" | "tiff" => FileKind::Image,

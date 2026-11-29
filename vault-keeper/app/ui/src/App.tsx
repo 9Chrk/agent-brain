@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Component, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { AsciiBackground } from "./ascii/AsciiBackground";
 import { fxRipple, fxSweep } from "./ascii/bus";
 import { useVk } from "./store";
@@ -31,9 +31,27 @@ export function App() {
   );
 }
 
+class ScreenBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  render() {
+    if (!this.state.failed) return this.props.children;
+    return (
+      <div className="page" role="alert">
+        <p>Impossible de charger cet écran.</p>
+        <button type="button" className="btn" onClick={() => window.location.reload()}>Recharger l’application</button>
+      </div>
+    );
+  }
+}
+
 function Shell() {
   const notif = useNotifications();
-  const { status, scene, b, globalPaused, jobs, tourRequest, toast, setHover } = useVk();
+  const { status, scene, b, globalPaused, jobs, tourRequest, toast, setHover, startupError, retryStartup, ready } = useVk();
   const [screen, setScreen] = useState<ScreenId>(() => {
     const s = readPref("vk.screen", "home");
     return PAGES.some((p) => p.id === s) ? s : "home";
@@ -328,41 +346,58 @@ function Shell() {
         </nav>
 
         <main className="content">
-          <Suspense fallback={null}>
-            {firstRun && screen !== "onboarding" ? (
-              <Onboarding go={go} ascii={ascii} setAscii={setAscii} liquidGlass={liquidGlass} setLiquidGlass={setLiquidGlass} />
-            ) : (
-              <div className="page" key={page.id}>
-                {page.id !== "home" && page.id !== "search" && page.id !== "onboarding" && (
-                  <header className={`page-head${tabs.length ? " has-tabs" : ""}`} data-tour="page-head">
-                    <div>
-                      {(section.label || section.foot) && <span className="page-eyebrow">{section.label || "Système"}</span>}
-                      <h1>{head.label}</h1>
-                      <p>{page.blurb}</p>
-                    </div>
-                    {tabs.length > 0 && (
-                      <div className="page-tabs" role="tablist" aria-label={`Sections de ${head.label}`}>
-                        {tabs.map((t) => (
-                          <button key={t.id} role="tab" aria-selected={t.id === page.id} className={`page-tab${t.id === page.id ? " on" : ""}`} onClick={() => go(t.id)}>
-                            {t.tab ?? t.label}
-                          </button>
-                        ))}
-                      </div>
+          {startupError && (
+            <div className="callout warn" role="alert">
+              <p>{ready ? "Actualisation impossible" : "Démarrage impossible"} — {startupError}</p>
+              <button type="button" className="btn btn-sm" onClick={retryStartup}>Réessayer</button>
+            </div>
+          )}
+          {status && status.profile_errors.length > 0 && (
+            <ul className="callout warn" role="alert">
+              {status.profile_errors.map((message, index) => <li key={index}>{message}</li>)}
+            </ul>
+          )}
+          {(!startupError || ready) && (
+            <ScreenBoundary key={firstRun ? "onboarding" : page.id}>
+              <Suspense fallback={<p className="empty" role="status">Chargement de l’écran…</p>}>
+                {firstRun && screen !== "onboarding" ? (
+                  <div className="page" data-screen-ready="onboarding">
+                    <Onboarding go={go} ascii={ascii} setAscii={setAscii} liquidGlass={liquidGlass} setLiquidGlass={setLiquidGlass} />
+                  </div>
+                ) : (
+                  <div className="page" key={page.id} data-screen-ready={page.id}>
+                    {page.id !== "home" && page.id !== "search" && page.id !== "onboarding" && (
+                      <header className={`page-head${tabs.length ? " has-tabs" : ""}`} data-tour="page-head">
+                        <div>
+                          {(section.label || section.foot) && <span className="page-eyebrow">{section.label || "Système"}</span>}
+                          <h1>{head.label}</h1>
+                          <p>{page.blurb}</p>
+                        </div>
+                        {tabs.length > 0 && (
+                          <div className="page-tabs" role="tablist" aria-label={`Sections de ${head.label}`}>
+                            {tabs.map((t) => (
+                              <button key={t.id} role="tab" aria-selected={t.id === page.id} className={`page-tab${t.id === page.id ? " on" : ""}`} onClick={() => go(t.id)}>
+                                {t.tab ?? t.label}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </header>
                     )}
-                  </header>
+                    <Current
+                      go={go}
+                      ascii={ascii}
+                      setAscii={setAscii}
+                      liquidGlass={liquidGlass}
+                      setLiquidGlass={setLiquidGlass}
+                      focusJobId={focusJobId}
+                      clearFocusJob={clearFocusJob}
+                    />
+                  </div>
                 )}
-                <Current
-                  go={go}
-                  ascii={ascii}
-                  setAscii={setAscii}
-                  liquidGlass={liquidGlass}
-                  setLiquidGlass={setLiquidGlass}
-                  focusJobId={focusJobId}
-                  clearFocusJob={clearFocusJob}
-                />
-              </div>
-            )}
-          </Suspense>
+              </Suspense>
+            </ScreenBoundary>
+          )}
         </main>
         <div className="frame-marks" aria-hidden="true" />
         <Ticker />

@@ -12,6 +12,11 @@ import { edgeStates, ghostHubs, hopsFrom, labelNeighbors, placeLabels, type Cort
 
 export type CortexMode = "cortex" | "graphe" | "isolation";
 
+export interface CortexView {
+  position: [number, number, number];
+  target: [number, number, number];
+}
+
 export interface Overlay {
   crosshair: SVGGElement;
   chLeft: SVGLineElement;
@@ -32,6 +37,9 @@ export interface Overlay {
 
 export interface CortexOptions {
   reducedMotion: boolean;
+  view?: CortexView;
+  focus?: number;
+  settings?: { mode: CortexMode; crosshair: boolean; rotate: boolean };
   /** Le nœud focal a changé (clic sur un nœud ou une étiquette). */
   onFocus: (index: number) => void;
   /** Clic sur le nœud déjà focal : ouvrir / fermer l'inspecteur. */
@@ -50,6 +58,7 @@ export interface CortexEngine {
   impulse(index?: number, soft?: boolean): void;
   setCrosshair(on: boolean): void;
   setAutoRotate(on: boolean): void;
+  getView(): CortexView;
   resetView(): void;
   setReducedMotion(on: boolean): void;
   /** Redemande une image (ex. : réserves de l'hôte modifiées). */
@@ -59,6 +68,12 @@ export interface CortexEngine {
 
 const FRAME_MS = 1000 / 30;
 const MAX_DPR = 1.5;
+
+function modeMix(mode: CortexMode) {
+  if (mode === "graphe") return { brain: 0.36, graph: 1, iso: 0 };
+  if (mode === "isolation") return { brain: 0.24, graph: 0.4, iso: 1 };
+  return { brain: 1, graph: 0, iso: 0 };
+}
 
 const dustVS = /* glsl */ `
   attribute vec3 aNormal; attribute float aFold; attribute float aSize; attribute float aKind;
@@ -257,14 +272,16 @@ function buildOccluders(group: THREE.Group) {
 export function createCortex(host: HTMLElement, graph: CortexGraph, dust: DustCloud, ov: Overlay, opts: CortexOptions): CortexEngine {
   const rng = mulberry32(7);
   let reduced = opts.reducedMotion;
+  const mode = opts.settings?.mode ?? "cortex";
+  const target = modeMix(mode);
   const st = {
-    mode: "cortex" as CortexMode,
-    target: { brain: 1, graph: 0, iso: 0 },
-    cur: { brain: 1, graph: 0, iso: 0 },
+    mode,
+    target,
+    cur: { ...target },
     occlusion: 0.82,
-    autoRotate: !reduced,
-    crosshair: true,
-    focus: graph.focus,
+    autoRotate: opts.settings?.rotate ?? !reduced,
+    crosshair: opts.settings?.crosshair ?? true,
+    focus: opts.focus ?? graph.focus,
     hovered: -1,
     ripple: { on: false, radius: 0, strength: 0, max: 1, origin: new THREE.Vector3() },
   };
@@ -277,6 +294,7 @@ export function createCortex(host: HTMLElement, graph: CortexGraph, dust: DustCl
   const HOME_POS = new THREE.Vector3(2.85, 0.82, 3.35);
   const HOME_TARGET = new THREE.Vector3(0, -0.1, 0.04);
   camera.position.copy(HOME_POS);
+  if (opts.view) camera.position.fromArray(opts.view.position);
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: "low-power" });
   const dpr = () => Math.min(window.devicePixelRatio || 1, MAX_DPR);
   renderer.setClearColor(0x000000, 0);
@@ -294,6 +312,7 @@ export function createCortex(host: HTMLElement, graph: CortexGraph, dust: DustCl
   controls.minDistance = 1.65;
   controls.maxDistance = 7.8;
   controls.target.copy(HOME_TARGET);
+  if (opts.view) controls.target.fromArray(opts.view.target);
   controls.autoRotateSpeed = 0.35;
 
   const spring = { on: false, pos: HOME_POS.clone(), target: HOME_TARGET.clone(), vPos: new THREE.Vector3(), vTarget: new THREE.Vector3() };
@@ -497,7 +516,7 @@ export function createCortex(host: HTMLElement, graph: CortexGraph, dust: DustCl
   };
 
   const primarySize = { w: 210, h: 30 };
-  const cvRect = { left: 0, top: 0, w: 0, h: 0 };
+  const cvSize = { w: 0, h: 0 };
   let hoverVisible = false;
   const proj = nodes.map(() => ({ x: 0, y: 0, visible: false, camDist: 99 }));
   const tmp = new THREE.Vector3();
@@ -510,8 +529,8 @@ export function createCortex(host: HTMLElement, graph: CortexGraph, dust: DustCl
   };
 
   const updateOverlay = () => {
-    const W = cvRect.w || renderer.domElement.clientWidth;
-    const H = cvRect.h || renderer.domElement.clientHeight;
+    const W = cvSize.w || renderer.domElement.clientWidth;
+    const H = cvSize.h || renderer.domElement.clientHeight;
     brain.updateMatrixWorld(false);
     nodes.forEach((n, i) => {
       tmp.set(n.pos.x, n.pos.y, n.pos.z).applyMatrix4(brain.matrixWorld);
@@ -614,15 +633,9 @@ export function createCortex(host: HTMLElement, graph: CortexGraph, dust: DustCl
 
   // --- sélection 3D → 2D ---
   const pick = (clientX: number, clientY: number, radius: number) => {
-    if (!cvRect.w) {
-      const r = renderer.domElement.getBoundingClientRect();
-      cvRect.left = r.left;
-      cvRect.top = r.top;
-      cvRect.w = r.width;
-      cvRect.h = r.height;
-    }
-    const mx = clientX - cvRect.left;
-    const my = clientY - cvRect.top;
+    const rect = renderer.domElement.getBoundingClientRect();
+    const mx = clientX - rect.left;
+    const my = clientY - rect.top;
     let best = -1;
     let score = Infinity;
     proj.forEach((p, i) => {
@@ -637,16 +650,15 @@ export function createCortex(host: HTMLElement, graph: CortexGraph, dust: DustCl
   };
   let downX = 0;
   let downY = 0;
-  let moveQueued = false;
+  let moveFrame = 0;
   let lastPointerX = 0;
   let lastPointerY = 0;
   const onMove = (e: PointerEvent) => {
     lastPointerX = e.clientX;
     lastPointerY = e.clientY;
-    if (moveQueued) return;
-    moveQueued = true;
-    requestAnimationFrame(() => {
-      moveQueued = false;
+    if (moveFrame) return;
+    moveFrame = requestAnimationFrame(() => {
+      moveFrame = 0;
       if (disposed) return;
       const hit = dragging ? -1 : pick(lastPointerX, lastPointerY, 14);
       if (hit !== st.hovered) {
@@ -657,7 +669,10 @@ export function createCortex(host: HTMLElement, graph: CortexGraph, dust: DustCl
     });
   };
   const onLeave = () => {
+    cancelAnimationFrame(moveFrame);
+    moveFrame = 0;
     st.hovered = -1;
+    renderer.domElement.style.cursor = "grab";
     kick();
   };
   const onDown = (e: PointerEvent) => {
@@ -709,7 +724,7 @@ export function createCortex(host: HTMLElement, graph: CortexGraph, dust: DustCl
   // quand l'inspecteur s'ouvre). Le cerveau occupe ~0,86 × la hauteur en largeur à zoom 1.
   const fit = { ox: 0, zoom: 1, lastW: 0, lastH: 0, lastOx: NaN, lastZoom: NaN };
   const reframe = (dt: number): boolean => {
-    const W = cvRect.w || host.clientWidth, H = cvRect.h || host.clientHeight;
+    const W = cvSize.w || host.clientWidth, H = cvSize.h || host.clientHeight;
     if (!W || !H) return false;
     const L = opts.leftInset?.() ?? 0, R = opts.rightInset();
     const free = Math.max(1, W - L - R);
@@ -842,10 +857,8 @@ export function createCortex(host: HTMLElement, graph: CortexGraph, dust: DustCl
     const w = Math.round(r.width) || host.clientWidth;
     const h = Math.round(r.height) || host.clientHeight;
     if (!w || !h) return;
-    cvRect.left = r.left;
-    cvRect.top = r.top;
-    cvRect.w = w;
-    cvRect.h = h;
+    cvSize.w = w;
+    cvSize.h = h;
     const pr = ov.primaryTag.getBoundingClientRect();
     if (pr.width) primarySize.w = pr.width;
     if (pr.height) primarySize.h = pr.height;
@@ -895,7 +908,7 @@ export function createCortex(host: HTMLElement, graph: CortexGraph, dust: DustCl
     },
     setMode(mode) {
       st.mode = mode;
-      st.target = mode === "cortex" ? { brain: 1, graph: 0, iso: 0 } : mode === "graphe" ? { brain: 0.36, graph: 1, iso: 0 } : { brain: 0.24, graph: 0.4, iso: 1 };
+      st.target = modeMix(mode);
       kick();
     },
     impulse(index = st.focus, soft = false) {
@@ -924,6 +937,12 @@ export function createCortex(host: HTMLElement, graph: CortexGraph, dust: DustCl
       st.autoRotate = on;
       kick();
     },
+    getView() {
+      return {
+        position: [camera.position.x, camera.position.y, camera.position.z],
+        target: [controls.target.x, controls.target.y, controls.target.z],
+      };
+    },
     resetView() {
       spring.pos.copy(HOME_POS);
       spring.target.copy(HOME_TARGET);
@@ -941,6 +960,7 @@ export function createCortex(host: HTMLElement, graph: CortexGraph, dust: DustCl
     dispose() {
       disposed = true;
       cancelAnimationFrame(raf);
+      cancelAnimationFrame(moveFrame);
       ro.disconnect();
       io.disconnect();
       document.removeEventListener("visibilitychange", onVis);

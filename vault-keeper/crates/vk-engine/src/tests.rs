@@ -276,6 +276,7 @@ fn secrets_are_masked_before_sending() {
     let r = &cloud.seen.lock().unwrap()[0];
     assert!(!r.prompt.contains("sk-ant-api03") && !r.prompt.contains("ghp_"));
     assert!(r.prompt.contains("[secret masqué]"));
+    assert!(!all_files(&env.vault).iter().any(|f| f.starts_with("99-Archives/") && f.ends_with("cours.md")));
     // l'audit et l'usage ne contiennent pas le texte
     let dump = format!("{:?}", env.e.queue.recent_usage(10).unwrap());
     assert!(!dump.contains("sk-ant"));
@@ -422,6 +423,66 @@ fn crash_recovery_resumes_from_persisted_stage() {
     assert_eq!(e2.queue.get(&j.id).unwrap().unwrap().state, JobState::Queued);
     e2.run_until_idle(10).unwrap();
     assert_eq!(e2.queue.get(&j.id).unwrap().unwrap().state, JobState::Applied);
+}
+
+#[test]
+fn opening_another_engine_does_not_recover_a_live_running_job() {
+    let env = env("auto", "");
+    let j = drop_file(&env, "owned.md", "job en cours");
+    let lease = vk_vault::lock_shared(&env.e.lock_dir.join("jobs.lock")).unwrap();
+    env.e.queue.claim_next_runnable(&[]).unwrap().unwrap();
+    let e2 = Engine::open(env.e.paths.clone(), presets(), Arc::new(vk_secrets::MemoryStore::default())).unwrap();
+    assert_eq!(e2.queue.get(&j.id).unwrap().unwrap().state, JobState::Running);
+    drop(lease);
+    e2.recover_abandoned_jobs().unwrap();
+    assert_eq!(e2.queue.get(&j.id).unwrap().unwrap().state, JobState::Queued);
+}
+
+#[test]
+fn interrupted_vault_write_is_reconciled_before_the_job_runs_again() {
+    let env = env("review", "");
+    env.e.set_provider_override("cloud", Mock::new("cloud", ProviderKind::Api, distill_reply("01-Cours")));
+    let job = drop_file(&env, "interruption.md", "un document");
+    env.e.run_until_idle(10).unwrap();
+    let (preview, plan, _, _) = env.e.review_snapshot(&job.id).unwrap();
+    let original = env.e.queue.get_artifact(&job.id, "plan").unwrap().unwrap();
+    env.e.queue.claim_for_apply(&job.id, &original, None).unwrap();
+    let vault = env.e.open_vault(&plan.vault).unwrap();
+    let report = vault
+        .apply_with_intent(&plan, &today(), |report| {
+            env.e.queue.begin_vault_write(&job.id, &serde_json::json!({ "vault": plan.vault, "report": report }))
+        })
+        .unwrap();
+    assert!(!report.written.is_empty());
+    assert!(vault.exists(&report.written[0]));
+    assert!(env.e.queue.undo_for_job(&job.id).unwrap().is_empty());
+
+    let e2 = Engine::open(env.e.paths.clone(), presets(), Arc::new(vk_secrets::MemoryStore::default())).unwrap();
+    assert_eq!(vault.read(&preview[0].path).unwrap(), preview[0].before);
+    assert!(e2.queue.pending_write_jobs().unwrap().is_empty());
+    e2.run_until_idle(10).unwrap();
+    assert_eq!(e2.queue.get(&job.id).unwrap().unwrap().state, JobState::Applied);
+    assert!(!e2.queue.undo_for_job(&job.id).unwrap().is_empty());
+}
+
+#[test]
+fn approval_rejects_old_revision_and_losing_review_cannot_change_the_plan() {
+    let env = env("review", "");
+    env.e.set_provider_override("cloud", Mock::new("cloud", ProviderKind::Api, distill_reply("01-Cours")));
+    let job = drop_file(&env, "revision.md", "un document");
+    env.e.run_until_idle(10).unwrap();
+    let (_, mut latest, _, old_revision) = env.e.review_snapshot(&job.id).unwrap();
+    latest.rationale = "nouvelle révision".into();
+    env.e.queue.put_json(&job.id, "plan", &latest).unwrap();
+    assert!(matches!(env.e.approve_review(&job.id, None, Some(&old_revision)), Err(VkError::Conflict(_))));
+
+    let original = env.e.queue.get_artifact(&job.id, "plan").unwrap().unwrap();
+    env.e.queue.claim_for_apply(&job.id, &original, None).unwrap();
+    let mut losing = latest.clone();
+    losing.rationale = "approbation perdante".into();
+    assert!(env.e.queue.claim_for_apply(&job.id, &original, Some(&losing)).is_err());
+    assert!(env.e.reject(&job.id).is_err());
+    assert_eq!(env.e.plan_of(&job.id).unwrap(), Some(latest));
 }
 
 #[test]
@@ -1144,7 +1205,7 @@ fn ack_jobs_status_counts_and_refail_renotifies() {
 /// Avec tesseract : texte OCR page par page ; sans : job `Skipped` avec le message actionnable.
 #[test]
 fn scanned_pdf_is_rasterized_not_passed_raw_to_tesseract() {
-    let env = env("auto", "");
+    let env = env("review", "");
     env.e.set_provider_override("cloud", Mock::new("cloud", ProviderKind::Api, distill_reply("01-Cours")));
     let src = concat!(env!("CARGO_MANIFEST_DIR"), "/../vk-ingest/tests/fixtures/pdf/scanne.pdf");
     let p = env.inbox.join("scanne.pdf");
@@ -1157,6 +1218,7 @@ fn scanned_pdf_is_rasterized_not_passed_raw_to_tesseract() {
     let err = after.last_error.clone().unwrap_or_default();
     assert!(!err.contains("Leptonica") && !err.contains("Pdf reading"), "{err}");
     if vk_agents::which("tesseract").is_some() {
+        assert_eq!(after.state, JobState::NeedsReview, "{err}");
         let d: vk_ingest::Doc = env.e.queue.get_json(&j.id, "doc").unwrap().expect("doc OCR");
         let t = d.text.to_lowercase();
         assert!(t.contains("[page 1]") && t.contains("pythagore") && t.contains("riemann"), "{}", d.text);
@@ -1375,6 +1437,29 @@ fn cross_vault_route_relocates_archive_and_purge_cleans_target() {
     let rep = env.e.purge(&j.id).unwrap();
     assert!(rep.archive_removed, "purge supprime bien l'archive dans le coffre routé");
     assert!(!all_files(&v_sec).iter().any(|f| f.starts_with("99-Archives/")));
+}
+
+#[test]
+fn cross_vault_archive_cannot_lower_source_sensitivity() {
+    let d = tempfile::tempdir().unwrap();
+    let public = d.path().join("public");
+    std::fs::create_dir(&public).unwrap();
+    let extra = format!(
+        "[[vaults]]\nid = \"public\"\npath = '{}'\nsensitivity = \"public\"\n\n[[routing.rules]]\npattern = \"source-critique\"\non = \"name\"\naction = \"archive_only\"\nvault = \"public\"\n",
+        public.display()
+    );
+    let env = env("never_llm", &extra);
+    let mut profile = env.e.profile();
+    profile.vaults[0].sensitivity = Sensitivity::Secret;
+    env.e.set_profile(profile).unwrap();
+    let queued = drop_file(&env, "source-critique.md", "# Source\nTexte clairement confidentiel.");
+    env.e.run_until_idle(8).unwrap();
+    let job = job(&env, &queued.id);
+    assert_eq!(job.state, JobState::Failed);
+    assert!(job.last_error.unwrap_or_default().contains("moins protégé"));
+    for vault in [&env.vault, &public] {
+        assert!(!all_files(vault).iter().any(|f| f.starts_with("99-Archives/")));
+    }
 }
 
 #[test]

@@ -96,6 +96,32 @@ fn chatgpt_export() {
 }
 
 #[test]
+fn chatgpt_zip_imports_all_numbered_parts() {
+    let sample = |name: &str| {
+        serde_json::json!([{
+            "title": name,
+            "mapping": {"a": {"message": {"author": {"role": "user"}, "content": {"parts": ["Bonjour"]}}}}
+        }])
+        .to_string()
+    };
+    let first = sample("Première");
+    let second = sample("Seconde");
+    let archive =
+        make_zip(&[("dossier/conversations-002.json", &second), ("dossier/conversations-001.json", &first), ("index.html", "ignore")]);
+    let (kind, converted) = Registry::default().convert("export.zip", &archive).unwrap();
+    assert_eq!(kind, FileKind::ChatExport);
+    assert_eq!(docs(converted).into_iter().map(|doc| doc.title).collect::<Vec<_>>(), ["Première", "Seconde"]);
+    assert!(Registry::default().convert("wrong.zip", &make_zip(&[("index.html", "ignore")])).is_err());
+}
+
+#[test]
+fn chat_export_does_not_stop_at_one_thousand_conversations() {
+    let item = serde_json::json!({"name": "Conversation", "chat_messages": [{"sender": "human", "text": "Bonjour"}]});
+    let export = serde_json::to_vec(&vec![item; 1001]).unwrap();
+    assert_eq!(docs(Registry::default().convert("conversations.json", &export).unwrap().1).len(), 1001);
+}
+
+#[test]
 fn claude_export_via_json() {
     let j = r#"[{"name":"C","chat_messages":[{"sender":"human","text":"hi"},{"sender":"assistant","text":"yo"}]}]"#;
     let d = docs(Registry::default().convert("export.json", j.as_bytes()).unwrap().1);

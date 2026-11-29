@@ -439,6 +439,21 @@ function realActivitySpark(timestamps: string[], now: number): number[] {
   return buckets.map((b) => (b === 0 ? 0.06 : 0.14 + (b / max) * 0.84));
 }
 
+/** L'activité de l'inspecteur se met à jour indépendamment de la scène WebGL. */
+export function cortexActivity(
+  data: CortexGraphData,
+  node: CortexNode,
+  jobs: Pick<Job, "vault" | "updated_at">[],
+  now = Date.now(),
+): number[] {
+  if (!node.real) return node.spark;
+  const dates = data.nodes.flatMap((note) =>
+    note.vault === node.vaultId && note.folder === node.folder && note.updated_at ? [note.updated_at] : [],
+  );
+  for (const job of jobs) if (job.vault === node.vaultId) dates.push(job.updated_at);
+  return realActivitySpark(dates, now);
+}
+
 /**
  * Construit le graphe Option A depuis le vrai graphe des coffres (`Engine::cortex_graph`) :
  * - conserve une représentation cérébrale riche et symétrique (hémisphères gauche/droit + cervelet),

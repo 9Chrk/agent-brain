@@ -148,8 +148,14 @@ pub fn run_sandboxed_with(spec: RunSpec<'_>, fixed_env: &[(&str, &str)], cancel:
         let _ = (&mut err).take(64 * 1024).read_to_end(&mut b);
         b
     });
+    let mut status = None;
     let status = loop {
-        if let Some(st) = child.try_wait().map_err(|e| VkError::Other(e.to_string()))? {
+        if status.is_none() {
+            status = child.try_wait().map_err(|e| VkError::Other(e.to_string()))?;
+        }
+        // Des descendants peuvent conserver les pipes après la sortie du fils.
+        // La lecture des deux sorties reste soumise au même délai.
+        if let Some(st) = status.filter(|_| t_out.is_finished() && t_err.is_finished()) {
             break st.code();
         }
         if cancel.is_cancelled() {
@@ -207,68 +213,107 @@ pub fn detect_agents() -> Vec<(String, PathBuf)> {
     ["claude", "codex", "gemini", "qwen"].iter().filter_map(|n| which(n).map(|p| (n.to_string(), p))).collect()
 }
 
-/// Enveloppe OS optionnelle masquant les dossiers sensibles (`denied_paths`, ex. coffres Obsidian)
-/// lorsque `sandbox-exec` (macOS) ou `bwrap` (Linux avec namespaces actifs) est disponible.
-fn wrap_os_sandbox(program: &Path, args: Vec<String>, denied_paths: &[PathBuf]) -> (PathBuf, Vec<String>) {
-    let existing: Vec<PathBuf> = denied_paths
-        .iter()
-        .filter_map(|p| p.canonicalize().ok().or_else(|| p.exists().then(|| p.clone())))
-        .filter(|p| p.is_dir())
-        .collect();
-    if existing.is_empty() {
-        return (program.to_path_buf(), args);
+#[cfg(target_os = "macos")]
+fn sandbox_binary() -> Option<(&'static str, PathBuf)> {
+    let sb = PathBuf::from("/usr/bin/sandbox-exec");
+    sb.is_file().then_some(("sandbox-exec", sb))
+}
+
+#[cfg(target_os = "linux")]
+fn sandbox_binary() -> Option<(&'static str, PathBuf)> {
+    use std::sync::OnceLock;
+    static BWRAP: OnceLock<Option<PathBuf>> = OnceLock::new();
+    let bw = BWRAP.get_or_init(|| {
+        let bin = which("bwrap")?;
+        let args = bwrap_args();
+        let ok = run_sandboxed(
+            RunSpec {
+                program: &bin,
+                args: args.into_iter().chain(["--".into(), "/bin/true".into()]).collect(),
+                stdin: None,
+                extra_env: &[],
+                timeout: Duration::from_secs(2),
+                cwd: None,
+            },
+            &CancelToken::new(),
+        )
+        .is_ok_and(|out| out.status == Some(0));
+        ok.then_some(bin)
+    });
+    bw.as_ref().map(|bin| ("bwrap", bin.clone()))
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+fn sandbox_binary() -> Option<(&'static str, PathBuf)> {
+    None
+}
+
+#[cfg(target_os = "linux")]
+fn bwrap_args() -> Vec<String> {
+    ["--unshare-pid", "--bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--die-with-parent", "--new-session"]
+        .into_iter()
+        .map(String::from)
+        .collect()
+}
+
+/// Mécanisme de protection des chemins disponible pour les fournisseurs agent.
+pub fn agent_sandbox_label() -> Option<&'static str> {
+    sandbox_binary().map(|(label, _)| label)
+}
+
+/// Refuse l'exécution réelle si le confinement des chemins est indisponible.
+fn wrap_os_sandbox(program: &Path, args: Vec<String>, denied_paths: &[PathBuf]) -> VkResult<(PathBuf, Vec<String>)> {
+    // Les doubles de test ne lisent pas le système hôte.
+    #[cfg(test)]
+    if denied_paths.is_empty() {
+        return Ok((program.to_path_buf(), args));
+    }
+
+    let (_label, sandbox) = sandbox_binary()
+        .ok_or_else(|| VkError::Config("agent CLI désactivé : sandbox-exec (macOS) ou bubblewrap avec namespaces (Linux) requis".into()))?;
+    let mut paths = Vec::new();
+    for path in denied_paths {
+        let canonical = match path.canonicalize() {
+            Ok(path) => path,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(VkError::Config(format!("chemin à protéger {} : {error}", path.display()))),
+        };
+        let path = canonical.to_str().ok_or_else(|| VkError::Config("chemin à protéger non UTF-8".into()))?;
+        paths.push(path.to_owned());
+    }
+    paths.sort_unstable();
+    let mut roots: Vec<String> = Vec::new();
+    for path in paths {
+        if !roots.iter().any(|root| Path::new(&path).starts_with(root)) {
+            roots.push(path);
+        }
     }
     #[cfg(target_os = "macos")]
-    {
-        let sb = PathBuf::from("/usr/bin/sandbox-exec");
-        if sb.is_file() {
-            let mut prof = String::from("(version 1)(allow default)");
-            for p in &existing {
-                let escaped = p.display().to_string().replace('\\', "\\\\").replace('"', "\\\"");
-                prof.push_str(&format!("(deny file-read* file-write* (subpath \"{escaped}\"))"));
-            }
-            let mut wrapped = vec!["-p".to_string(), prof, program.display().to_string()];
-            wrapped.extend(args);
-            return (sb, wrapped);
+    let mut wrapped = {
+        let mut profile = String::from("(version 1)(allow default)");
+        for path in &roots {
+            let escaped = path.replace('\\', "\\\\").replace('"', "\\\"");
+            profile.push_str(&format!("(deny file-read* file-write* (subpath \"{escaped}\"))"));
         }
-    }
+        vec!["-p".into(), profile]
+    };
     #[cfg(target_os = "linux")]
-    {
-        use std::sync::OnceLock;
-        static BWRAP: OnceLock<Option<PathBuf>> = OnceLock::new();
-        let bw = BWRAP.get_or_init(|| {
-            let bin = which("bwrap")?;
-            let ok = Command::new(&bin)
-                .args(["--bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--", "true"])
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .status()
-                .map(|s| s.success())
-                .unwrap_or(false);
-            ok.then_some(bin)
-        });
-        if let Some(bin) = bw {
-            let mut wrapped = vec![
-                "--bind".into(),
-                "/".into(),
-                "/".into(),
-                "--dev".into(),
-                "/dev".into(),
-                "--proc".into(),
-                "/proc".into(),
-                "--die-with-parent".into(),
-            ];
-            for p in &existing {
-                wrapped.push("--tmpfs".into());
-                wrapped.push(p.display().to_string());
+    let mut wrapped = {
+        let mut flags = bwrap_args();
+        for path in roots {
+            if !Path::new(&path).is_dir() {
+                return Err(VkError::Config(format!("chemin à protéger : {path} n'est pas un dossier")));
             }
-            wrapped.push("--".into());
-            wrapped.push(program.display().to_string());
-            wrapped.extend(args);
-            return (bin.clone(), wrapped);
+            flags.extend(["--tmpfs".into(), path]);
         }
-    }
-    (program.to_path_buf(), args)
+        flags.push("--".into());
+        flags
+    };
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    let mut wrapped: Vec<String> = Vec::new();
+    wrapped.push(program.to_str().ok_or_else(|| VkError::Config("chemin d'agent CLI non UTF-8".into()))?.to_owned());
+    wrapped.extend(args);
+    Ok((sandbox, wrapped))
 }
 
 /// Agent CLI comme fournisseur LLM.
@@ -350,7 +395,7 @@ impl Provider for AgentProvider {
             _ => self.model_smart.as_ref().or(self.model_fast.as_ref()),
         });
         let inv = self.adapter.invocation(req, schema, explicit_model.map(String::as_str));
-        let (prog, args) = wrap_os_sandbox(&self.program, inv.args, &self.denied_paths);
+        let (prog, args) = wrap_os_sandbox(&self.program, inv.args, &self.denied_paths)?;
         let out = run_sandboxed(
             RunSpec {
                 program: &prog,

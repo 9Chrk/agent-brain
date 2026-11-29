@@ -7,7 +7,7 @@ import { ALIEN, EMPTY_FX, alienGlyph, fxActive, fxAt, pruneRipples, pushTrail, t
 import { buildMask, type Rect } from "./mask";
 
 type Msg =
-  | { type: "init"; canvas: OffscreenCanvas; width: number; height: number; dpr: number; color: string; hot: string; hot2: string; font: string }
+  | { type: "init"; canvas: OffscreenCanvas; width: number; height: number; dpr: number; color: string; hot: string; hot2: string; font: string; visible: boolean; reducedMotion: boolean }
   | { type: "resize"; width: number; height: number; dpr: number }
   | { type: "state"; state: Partial<SceneState> }
   | { type: "theme"; color: string; hot: string; hot2: string }
@@ -188,10 +188,10 @@ self.onmessage = (e: MessageEvent<Msg>) => {
     case "init":
       canvas = m.canvas;
       ({ color, hot, hot2, font } = m);
+      visible = m.visible;
+      reduced = m.reducedMotion;
       ctx = canvas.getContext("2d");
       size(m.width, m.height, m.dpr);
-      redraw();
-      wake();
       break;
     case "resize":
       size(m.width, m.height, m.dpr);
@@ -219,6 +219,14 @@ self.onmessage = (e: MessageEvent<Msg>) => {
       if (visible) {
         redraw();
         wake();
+      } else {
+        cancelAnimationFrame(raf);
+        raf = 0;
+        fx.trail = [];
+        fx.ripples = [];
+        fx.focus = null;
+        fx.sweepAt = EMPTY_FX.sweepAt;
+        fxWasLive = false;
       }
       break;
     case "pointer":

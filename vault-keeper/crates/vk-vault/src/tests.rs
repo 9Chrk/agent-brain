@@ -123,6 +123,37 @@ fn move_to_inbox_and_undo() {
 }
 
 #[test]
+fn rollback_of_interrupted_move_is_idempotent_during_copy_and_after_source_removal() {
+    let (_d, vault) = setup();
+    let source = "01-Cours/M.md";
+    let destination = "00-Inbox/M.md";
+    let body = "# note";
+    let report = ApplyReport {
+        written: vec![destination.into()],
+        undo: vec![UndoEntry {
+            vault: vault.id.clone(),
+            path: destination.into(),
+            before: None,
+            after_sha: sha256_hex(body.as_bytes()),
+            moved_from: Some(source.into()),
+        }],
+        ..ApplyReport::default()
+    };
+
+    vault.atomic_write(&vault.jail(source).unwrap(), body.as_bytes()).unwrap();
+    for source_removed in [false, true] {
+        vault.atomic_write(&vault.jail(destination).unwrap(), body.as_bytes()).unwrap();
+        if source_removed {
+            fs::remove_file(vault.jail(source).unwrap()).unwrap();
+        }
+        vault.rollback_intent(&report).unwrap();
+        vault.rollback_intent(&report).unwrap();
+        assert_eq!(vault.read(source).unwrap().as_deref(), Some(body));
+        assert!(!vault.exists(destination));
+    }
+}
+
+#[test]
 fn archive_is_immutable_and_idempotent() {
     let (_d, v) = setup();
     let a = v.archive_raw(b"brut", "../../cours.pdf", ("2026", "11")).unwrap();

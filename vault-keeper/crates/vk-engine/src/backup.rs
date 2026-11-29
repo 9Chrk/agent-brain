@@ -7,7 +7,7 @@
 
 use crate::Engine;
 use serde::Serialize;
-use vk_types::{now_iso, EgressRecord, VkError, VkResult};
+use vk_types::{now_iso, EgressRecord, Sensitivity, VkError, VkResult};
 
 /// Résultat de la sauvegarde d'un coffre.
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -67,7 +67,16 @@ impl Engine {
                 Err(e) => r.error = Some(e.to_string()),
             }
             if push && cfg.git_push && r.error.is_none() && !r.skipped_no_repo {
-                let res = vk_agents::git::sync_remote(&root);
+                let secret_scope = cfg.sensitivity == Sensitivity::Secret
+                    || cfg.folders.values().any(|folder| folder.sensitivity == Some(Sensitivity::Secret))
+                    || profile.watchers.iter().any(|watcher| watcher.vault == cfg.id && watcher.sensitivity == Some(Sensitivity::Secret));
+                let res = if secret_scope {
+                    // Le push publie l'historique complet. Un filtre sur les seuls fichiers courants
+                    // ne protégerait ni les anciennes révisions ni les contenus déjà indexés.
+                    Err(VkError::Sensitivity("sauvegarde distante refusée : coffre, dossier ou source marqué secret".into()))
+                } else {
+                    vk_agents::git::sync_remote(&root)
+                };
                 let (allowed, reason) = match &res {
                     Ok(s) if s.skipped_no_origin => (true, "git : pas de remote origin, rien poussé".to_string()),
                     Ok(s) => (true, format!("git push origin {} ({})", s.branch, cfg.id)),

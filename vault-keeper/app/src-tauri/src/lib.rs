@@ -21,9 +21,15 @@ mod tray;
 
 struct AppState {
     engine: Arc<Engine>,
-    daemon: Mutex<Option<vk_engine::vk_watch_handle::Handle>>,
+    daemon: Mutex<DaemonState>,
     /// Fil d'échantillonnage thermique : arrêté à la destruction de l'état de l'app.
     _thermal: vk_engine::thermal::ThermalHandle,
+}
+
+#[derive(Default)]
+struct DaemonState {
+    handle: Option<vk_engine::vk_watch_handle::Handle>,
+    error: Option<String>,
 }
 
 type R<T> = Result<T, String>;
@@ -33,22 +39,27 @@ fn e<E: std::fmt::Display>(x: E) -> String {
 }
 
 fn restart_daemon(s: &AppState) -> R<()> {
-    let mut d = s.daemon.lock().map_err(e)?;
-    if let Some(handle) = d.as_mut() {
-        // Rechargement à chaud des watchers uniquement : ne bloque pas l'IPC sur un job en cours.
-        return handle.reload_watchers().map_err(e);
-    }
-    if !s.engine.profile().vaults.is_empty() {
-        *d = Some(s.engine.spawn_daemon().map_err(e)?);
-    }
-    Ok(())
+    let mut daemon = s.daemon.lock().map_err(e)?;
+    let result = if let Some(handle) = daemon.handle.as_mut() {
+        handle.reload_watchers()
+    } else if !s.engine.profile().vaults.is_empty() {
+        s.engine.spawn_daemon().map(|handle| daemon.handle = Some(handle))
+    } else {
+        Ok(())
+    };
+    daemon.error = result.as_ref().err().map(|error| format!("démon d'ingestion : {error}"));
+    result.map_err(e)
 }
 
 // ------------------------------------------------------------------ commandes
 
 #[tauri::command]
 fn status(s: State<'_, AppState>) -> R<Status> {
-    s.engine.status().map_err(e)
+    let mut status = s.engine.status().map_err(e)?;
+    if let Some(error) = &s.daemon.lock().map_err(e)?.error {
+        status.profile_errors.push(error.clone());
+    }
+    Ok(status)
 }
 
 #[tauri::command]
@@ -102,9 +113,15 @@ fn prompt_of(s: State<'_, AppState>, job: String) -> R<Option<String>> {
 }
 
 #[tauri::command]
-async fn approve(s: State<'_, AppState>, job: String, plan: Option<WritePlan>) -> R<Job> {
+async fn review_snapshot(s: State<'_, AppState>, job: String) -> R<vk_engine::ReviewSnapshot> {
     let eng = s.engine.clone();
-    tauri::async_runtime::spawn_blocking(move || eng.approve(&job, plan)).await.map_err(e)?.map_err(e)
+    tauri::async_runtime::spawn_blocking(move || eng.review_snapshot(&job)).await.map_err(e)?.map_err(e)
+}
+
+#[tauri::command]
+async fn approve(s: State<'_, AppState>, job: String, plan: Option<WritePlan>, expected_revision: Option<String>) -> R<Job> {
+    let eng = s.engine.clone();
+    tauri::async_runtime::spawn_blocking(move || eng.approve_review(&job, plan, expected_revision.as_deref())).await.map_err(e)?.map_err(e)
 }
 
 #[tauri::command]
@@ -113,8 +130,9 @@ fn reject(s: State<'_, AppState>, job: String) -> R<()> {
 }
 
 #[tauri::command]
-fn send_to_inbox(s: State<'_, AppState>, job: String) -> R<Job> {
-    s.engine.send_to_inbox(&job).map_err(e)
+async fn send_to_inbox(s: State<'_, AppState>, job: String, expected_revision: Option<String>) -> R<Job> {
+    let eng = s.engine.clone();
+    tauri::async_runtime::spawn_blocking(move || eng.send_review_to_inbox(&job, expected_revision.as_deref())).await.map_err(e)?.map_err(e)
 }
 
 #[tauri::command]
@@ -564,7 +582,17 @@ pub fn run() {
             let engine = Engine::open(paths, presets_dir(app.handle()), secrets)?;
             let refresh = tray::install(app.handle(), engine.clone())?;
             bridge_events(app.handle().clone(), engine.clone(), refresh);
-            let daemon = if engine.profile().vaults.is_empty() { None } else { engine.spawn_daemon().ok() };
+            let mut daemon = DaemonState::default();
+            if !engine.profile().vaults.is_empty() {
+                match engine.spawn_daemon() {
+                    Ok(handle) => daemon.handle = Some(handle),
+                    Err(error) => {
+                        let error = format!("démon d'ingestion indisponible : {error}");
+                        engine.hub.log("error", &error);
+                        daemon.error = Some(error);
+                    }
+                }
+            }
             let thermal = engine.spawn_thermal(Box::new(vk_system::OsProbe::new()));
             let app_cfg = engine.profile().app;
             app.manage(AppState { engine: engine.clone(), daemon: Mutex::new(daemon), _thermal: thermal });
@@ -592,6 +620,7 @@ pub fn run() {
             preview,
             plan_of,
             prompt_of,
+            review_snapshot,
             approve,
             reject,
             send_to_inbox,

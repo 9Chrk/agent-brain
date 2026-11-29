@@ -99,20 +99,16 @@ impl Engine {
             })?;
             return Ok(Ok(Doc { title, text, meta: vec![("outil".into(), "ocr".into())] }));
         }
-        // Autres outils (transcription) : fichier source nécessaire.
-        let path = job
-            .source
-            .path
-            .clone()
-            .filter(|p| Path::new(p).is_file())
-            .ok_or_else(|| VkError::Other(format!("outil {tool} : fichier source introuvable")))?;
-        let whisper_model = self.profile().app.whisper_model.clone();
-        match vk_agents::tools::run_with_model(tool, Path::new(&path), &lang, whisper_model.as_deref(), &cancel) {
-            Ok(text) => Ok(Ok(Doc { title, text, meta: vec![("outil".into(), tool.into())] })),
-            // Outil optionnel absent : job ignoré proprement (pas de réessai en boucle).
-            Err(e) if vk_agents::which("whisper-cli").is_none() => Ok(Err(e.to_string())),
-            Err(e) => Err(e),
+        if tool != "transcribe" {
+            return Err(VkError::Other(format!("outil inconnu : {tool}")));
         }
+        if vk_agents::which("whisper-cli").is_none() {
+            return Ok(Err(vk_agents::tools::WHISPER_MISSING.into()));
+        }
+        // Transcrire les mêmes octets que ceux dont le job enregistre l'empreinte.
+        let whisper_model = self.profile().app.whisper_model.clone();
+        let text = vk_agents::tools::transcribe_bytes(raw, &job.source.name, &lang, whisper_model.as_deref(), &cancel)?;
+        Ok(Ok(Doc { title, text, meta: vec![("outil".into(), tool.into())] }))
     }
 }
 

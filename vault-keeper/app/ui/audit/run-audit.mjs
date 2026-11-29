@@ -9,7 +9,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const OUT = path.resolve(HERE, "../../../docs/audits/ui-2026-11");
+const OUT = process.env.AUDIT_OUT ? path.resolve(process.env.AUDIT_OUT) : path.resolve(HERE, "../../../docs/audits/ui-2026-11");
 const SHOTS = path.join(OUT, "screens");
 const DATA = path.join(OUT, "data");
 fs.mkdirSync(SHOTS, { recursive: true });
@@ -648,6 +648,36 @@ const IN_PAGE_AVALANCHE = () => {
 
 // ---------- PARTIE 5 : mesures ----------
 const median = (a) => { const s = [...a].sort((x, y) => x - y); return s.length ? s[Math.floor(s.length / 2)] : null; };
+
+const navButtons = 'nav[aria-label="Écrans"] button.nav';
+
+async function measureScreenChange(page, buttons, label, screen) {
+  return page.evaluate(({ buttons, label, screen }) => {
+    const button = [...document.querySelectorAll(buttons)].find((el) =>
+      el.textContent.trim().startsWith(label) || (el.getAttribute("aria-label") ?? "").startsWith(label),
+    );
+    if (!button) throw new Error(`Bouton introuvable : ${label}`);
+    const selector = `[data-screen-ready="${CSS.escape(screen)}"]`;
+    const start = performance.now();
+    return new Promise((resolve, reject) => {
+      const observer = new MutationObserver(check);
+      const timeout = window.setTimeout(() => {
+        observer.disconnect();
+        reject(new Error(`Écran non chargé : ${screen}`));
+      }, 10000);
+      function check() {
+        if (!document.querySelector(selector)?.getClientRects().length) return;
+        observer.disconnect();
+        window.clearTimeout(timeout);
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve(Math.round(performance.now() - start))));
+      }
+      observer.observe(document.querySelector("main.content"), { childList: true, subtree: true, attributes: true });
+      button.click();
+      check();
+    });
+  }, { buttons, label, screen });
+}
+
 async function part5(browser) {
   log("Partie 5 : mesures");
   const M = { splash_ms: [], accueil_ms: [], cortex_ms: [], fcp_ms: [] };
@@ -667,35 +697,37 @@ async function part5(browser) {
     await S.close();
   }
   M.mediane = { splash_ms: median(M.splash_ms), accueil_ms: median(M.accueil_ms), cortex_canvas_ms: median(M.cortex_ms), fcp_ms: median(M.fcp_ms) };
-  // temps de bascule d'écran (clic nav -> 2 rAF) : normal et many
-  const navOf = (label) => `(() => { const b=[...document.querySelectorAll('nav[aria-label="Écrans"] button.nav')].find(x=>x.innerText.trim().startsWith(${JSON.stringify(label)})||(x.getAttribute('aria-label')||'').startsWith(${JSON.stringify(label)})); return b; })()`;
+  // Temps de bascule après montage et affichage de l'écran demandé.
   M.bascule_ecran_ms = {};
   for (const sc of ["normal", "many"]) {
     const S = await newSession(browser, { reduced: true, screen: "home", scenario: sc });
     await load(S, "home", sc, "", { settle: 1200 });
     M.bascule_ecran_ms[sc] = {};
     for (const [id, label] of SCREEN_LIST.filter(([i]) => !["machine", "audit", "onboarding", "home"].includes(i))) {
-      const times = [];
+      const cold = await measureScreenChange(S.page, navButtons, label, id);
+      const warm = [];
       for (let r = 0; r < 3; r++) {
-        // retour accueil puis mesure
-        await S.page.evaluate(`${navOf("Accueil")}?.click()`); await sleep(500);
-        const t = await S.page.evaluate(`(async()=>{const b=${navOf(label)}; if(!b) return -1; const t0=performance.now(); b.click(); await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))); return Math.round(performance.now()-t0);})()`);
-        times.push(t);
-        await sleep(200);
+        await measureScreenChange(S.page, navButtons, "Accueil", "home");
+        warm.push(await measureScreenChange(S.page, navButtons, label, id));
       }
       const nodes = await S.page.evaluate(() => document.querySelectorAll("*").length);
-      M.bascule_ecran_ms[sc][id] = { essais: times, mediane: median(times), nodes };
-      if (id === "queue" || id === "history") E(id).mesures[`render_${sc}_ms`] = median(times);
-      E(id).mesures[`bascule_${sc}_ms`] = median(times);
+      M.bascule_ecran_ms[sc][id] = { froid_ms: cold, essais: warm, mediane: median(warm), nodes };
+      if (id === "queue" || id === "history") E(id).mesures[`render_${sc}_ms`] = median(warm);
+      E(id).mesures[`bascule_${sc}_froid_ms`] = cold;
+      E(id).mesures[`bascule_${sc}_ms`] = median(warm);
       E(id).mesures[`nodes_${sc}`] = nodes;
     }
     // Machine / Sécurité via onglets
     for (const [id, label] of [["machine", "Machine"], ["audit", "Sécurité"]]) {
-      await S.page.evaluate(`${navOf("Réglages")}?.click()`); await sleep(500);
-      const t = await S.page.evaluate(`(async()=>{const b=[...document.querySelectorAll('[role=tab]')].find(x=>x.innerText.trim().startsWith(${JSON.stringify(label)})); if(!b) return -1; const t0=performance.now(); b.click(); await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))); return Math.round(performance.now()-t0);})()`);
+      await measureScreenChange(S.page, navButtons, "Réglages", "settings");
+      const cold = await measureScreenChange(S.page, '[role="tab"]', label, id);
+      await measureScreenChange(S.page, navButtons, "Réglages", "settings");
+      const warm = await measureScreenChange(S.page, '[role="tab"]', label, id);
       const nodes = await S.page.evaluate(() => document.querySelectorAll("*").length);
-      M.bascule_ecran_ms[sc][id] = { essais: [t], mediane: t, nodes };
-      E(id).mesures[`bascule_${sc}_ms`] = t; E(id).mesures[`nodes_${sc}`] = nodes;
+      M.bascule_ecran_ms[sc][id] = { froid_ms: cold, essais: [warm], mediane: warm, nodes };
+      E(id).mesures[`bascule_${sc}_froid_ms`] = cold;
+      E(id).mesures[`bascule_${sc}_ms`] = warm;
+      E(id).mesures[`nodes_${sc}`] = nodes;
     }
     await S.close();
   }
@@ -744,7 +776,8 @@ function writeResume() {
     const ovfU = ovf.filter((x) => !seen.has(x) && seen.add(x));
     L.push(`- Débordements/troncatures (${ovfU.length}) : ${ovfU.slice(0, 8).join(" | ") || "aucun"}`);
     const me = e.mesures || {};
-    L.push(`- Mesures : nœuds DOM normal 1440 = ${e.normal["1440x900"]?.nodes ?? "?"}, 1024 = ${e.normal["1024x700"]?.nodes ?? "?"}; many = ${e.scenarios.many?.nodes ?? "?"}; bascule normal/many = ${me.bascule_normal_ms ?? "?"}/${me.bascule_many_ms ?? "?"} ms`);
+    L.push(`- Nœuds DOM en normal : ${e.normal["1440x900"]?.nodes ?? "?"} (1440 px), ${e.normal["1024x700"]?.nodes ?? "?"} (1024 px). En many : ${e.scenarios.many?.nodes ?? "?"}.`);
+    L.push(`- Bascule normal/many à froid (${me.bascule_normal_froid_ms ?? "?"}/${me.bascule_many_froid_ms ?? "?"} ms) et à chaud (${me.bascule_normal_ms ?? "?"}/${me.bascule_many_ms ?? "?"} ms).`);
     L.push("");
   }
   if (k) {
@@ -776,7 +809,7 @@ function writeResume() {
 }
 
 // ---------- main ----------
-const browser = await chromium.launch({ headless: true, args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] });
+const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROMIUM_PATH, args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] });
 try {
   if (PARTS.has("1")) await part1(browser);
   if (PARTS.has("2")) await part2(browser);

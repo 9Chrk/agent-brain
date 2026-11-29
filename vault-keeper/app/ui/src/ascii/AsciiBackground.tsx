@@ -24,9 +24,9 @@ const maxDpr = () => Math.min(window.devicePixelRatio || 1, 1.5);
 export function AsciiBackground({ state, enabled, suspended = false }: { state: Partial<SceneState>; enabled: boolean; suspended?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   const worker = useRef<Worker | null>(null);
+  const syncVisibility = useRef<(() => void) | null>(null);
   const suspendedRef = useRef(suspended);
   suspendedRef.current = suspended;
-  const batteryRef = useRef(false);
 
   useEffect(() => {
     const host = ref.current;
@@ -45,6 +45,8 @@ export function AsciiBackground({ state, enabled, suspended = false }: { state: 
       };
     };
     const off = el.transferControlToOffscreen();
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const dark = window.matchMedia("(prefers-color-scheme: dark)");
     w.postMessage(
       {
         type: "init",
@@ -52,47 +54,59 @@ export function AsciiBackground({ state, enabled, suspended = false }: { state: 
         width: window.innerWidth,
         height: window.innerHeight,
         dpr: maxDpr(),
+        visible: !document.hidden && !suspendedRef.current,
+        reducedMotion: reduced.matches,
         ...colors(),
         font: getComputedStyle(document.documentElement).getPropertyValue("--font-mono").trim() || "monospace",
       },
       [off],
     );
-    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const dark = window.matchMedia("(prefers-color-scheme: dark)");
-    const vis = () =>
+    let onBattery = false;
+    let disposed = false;
+    let removeBatteryListener: (() => void) | undefined;
+    const vis = () => {
+      const visible = !document.hidden && !suspendedRef.current;
+      if (visible) mask();
+      else {
+        focused = null;
+        cancelAnimationFrame(pointerFrame);
+        pointerFrame = 0;
+      }
       w.postMessage({
         type: "visibility",
-        visible: !document.hidden && !suspendedRef.current,
+        visible,
         reducedMotion: reduced.matches,
-        onBattery: batteryRef.current,
+        onBattery,
       });
+    };
     const resize = () => {
       w.postMessage({ type: "resize", width: window.innerWidth, height: window.innerHeight, dpr: maxDpr() });
       mask();
     };
     const theme = () => w.postMessage({ type: "theme", ...colors() });
     // Mode économie sur batterie (API disponible selon la plateforme).
-    const nav = navigator as Navigator & { getBattery?: () => Promise<{ charging: boolean; addEventListener: (e: string, f: () => void) => void }> };
+    const nav = navigator as Navigator & { getBattery?: () => Promise<EventTarget & { charging: boolean }> };
     nav.getBattery?.().then((b) => {
+      if (disposed) return;
       const upd = () => {
-        batteryRef.current = !b.charging;
+        onBattery = !b.charging;
         vis();
       };
       b.addEventListener("chargingchange", upd);
+      removeBatteryListener = () => b.removeEventListener("chargingchange", upd);
       upd();
-    });
+    }).catch(() => {}); // cette sonde est optionnelle
 
     // pointeur → sillage (regroupé : au plus un message par image)
-    let px = -1, py = -1, queued = false;
+    let px = -1, py = -1, pointerFrame = 0;
     const move = (e: PointerEvent) => {
-      if (suspendedRef.current) return;
+      if (suspendedRef.current || document.hidden) return;
       px = e.clientX;
       py = e.clientY;
-      if (queued) return;
-      queued = true;
-      requestAnimationFrame(() => {
-        queued = false;
-        if (!suspendedRef.current) w.postMessage({ type: "pointer", x: px, y: py });
+      if (pointerFrame) return;
+      pointerFrame = requestAnimationFrame(() => {
+        pointerFrame = 0;
+        if (!suspendedRef.current && !document.hidden) w.postMessage({ type: "pointer", x: px, y: py });
       });
     };
     const down = (e: PointerEvent) => {
@@ -109,6 +123,8 @@ export function AsciiBackground({ state, enabled, suspended = false }: { state: 
       w.postMessage({ type: "focus", rect: { x0: r.left, y0: r.top, x1: r.right, y1: r.bottom } });
     };
     const leave = () => {
+      cancelAnimationFrame(pointerFrame);
+      pointerFrame = 0;
       focused = null;
       if (!suspendedRef.current) w.postMessage({ type: "focus", rect: null });
     };
@@ -120,10 +136,10 @@ export function AsciiBackground({ state, enabled, suspended = false }: { state: 
     // masque de lisibilité : rectangles du contenu, recalculés au plus une fois par image et
     // envoyés seulement s'ils ont changé.
     let sent: Rect[] = [];
-    let maskQueued = false;
+    let maskFrame = 0;
     const sendMask = () => {
-      maskQueued = false;
-      if (suspendedRef.current) return;
+      maskFrame = 0;
+      if (suspendedRef.current || document.hidden) return;
       const vw = window.innerWidth, vh = window.innerHeight;
       const raw: Rect[] = [];
       const add = (el: Element) => {
@@ -145,14 +161,15 @@ export function AsciiBackground({ state, enabled, suspended = false }: { state: 
       w.postMessage({ type: "mask", rects });
     };
     const mask = () => {
-      if (maskQueued || suspendedRef.current) return;
-      maskQueued = true;
-      requestAnimationFrame(sendMask);
+      if (maskFrame || suspendedRef.current || document.hidden) return;
+      maskFrame = requestAnimationFrame(sendMask);
     };
     const mo = new MutationObserver(mask);
     mo.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden", "aria-expanded", "data-collapsed"] });
     const ro = new ResizeObserver(mask);
     ro.observe(document.body);
+    const content = document.querySelector(".content");
+    if (content) ro.observe(content);
     document.addEventListener("animationend", mask, true);
     mask();
 
@@ -188,8 +205,13 @@ export function AsciiBackground({ state, enabled, suspended = false }: { state: 
         w.addEventListener("message", h);
         w.postMessage({ type: "stats" });
       });
-    vis();
+    syncVisibility.current = vis;
     return () => {
+      disposed = true;
+      syncVisibility.current = null;
+      removeBatteryListener?.();
+      cancelAnimationFrame(pointerFrame);
+      cancelAnimationFrame(maskFrame);
       delete win.__vkAsciiStats;
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerdown", down);
@@ -212,16 +234,8 @@ export function AsciiBackground({ state, enabled, suspended = false }: { state: 
   }, [enabled]);
 
   useEffect(() => {
-    const w = worker.current;
-    if (!w) return;
-    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    w.postMessage({
-      type: "visibility",
-      visible: !document.hidden && !suspended,
-      reducedMotion: reduced,
-      onBattery: batteryRef.current,
-    });
-  }, [suspended]);
+    syncVisibility.current?.();
+  }, [enabled, suspended]);
 
   useEffect(() => {
     worker.current?.postMessage({ type: "state", state });

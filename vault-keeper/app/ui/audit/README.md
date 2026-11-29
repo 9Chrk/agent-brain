@@ -33,8 +33,16 @@ npx playwright install chromium   # une seule fois, si le navigateur manque
 | `MAX_CLICKS` / `MAX_SHOTS_CLICK` | `70` / `10` | Plafonds du parcours de clics |
 | `FRESH` | - | `1` : repart d'un `parcours.json` vide (sinon fusion avec l'existant) |
 | `CWEBP`, `WEBP_Q` | `/opt/homebrew/bin/cwebp`, `82` | Encodeur et qualité WebP |
+| `AUDIT_OUT` | `docs/audits/ui-2026-11` | Dossier de sortie pour isoler un nouvel essai |
+| `CHROMIUM_PATH` | Chromium de Playwright | Chemin de Chromium si le navigateur système est utilisé |
 
 Exemple, n'ajouter que le scénario avalanche : `PARTS=4 SCENARIOS=avalanche node run-audit.mjs` puis `PARTS=6 node run-audit.mjs`.
+
+La partie 5 distingue le premier chargement d'un écran des retours suivants. Le
+chronomètre s'arrête après le montage et l'affichage de l'écran demandé. Ces
+mesures sont réalisées dans Chromium avec le backend de démo. Les performances
+du binaire Tauri et du rendu Cortex (cible 30 images/s) se vérifient sur les
+plateformes visées.
 
 ## Sorties
 

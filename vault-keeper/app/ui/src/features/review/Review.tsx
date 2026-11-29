@@ -17,6 +17,10 @@ interface OpEdit {
 
 type ViewTab = "diff" | "preview" | "edit";
 
+type ReviewLoad =
+  | { key: string; preview: OpPreview[]; plan: WritePlan; prompt: string | null; revision: string }
+  | { key: string; error: string };
+
 function sanitizeSlug(title: string): string {
   return title.replace(/[\\/:*?"<>|#^[\]]/g, " ").replace(/\s+/g, " ").trim() || "note";
 }
@@ -31,9 +35,8 @@ export function Review({ go, focusJobId, clearFocusJob }: ScreenProps) {
   const [profile, setProfile] = useState<ProfileJson | null>(null);
   const pending = useMemo(() => jobs.filter((j) => j.state === "needs_review"), [jobs]);
   const [sel, setSel] = useState<string | null>(focusJobId ?? null);
-  const [pv, setPv] = useState<OpPreview[]>([]);
-  const [plan, setPlan] = useState<WritePlan | null>(null);
-  const [prompt, setPrompt] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState<ReviewLoad | null>(null);
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [showPrompt, setShowPrompt] = useState(false);
   const [tab, setTab] = useState<ViewTab>("diff");
   const [edits, setEdits] = useState<Record<number, OpEdit>>({});
@@ -53,6 +56,13 @@ export function Review({ go, focusJobId, clearFocusJob }: ScreenProps) {
 
   const current = (sel && pending.some((j) => j.id === sel) ? sel : null) ?? pending[0]?.id ?? null;
   const currentJob = pending.find((j) => j.id === current) ?? null;
+  const reviewKey = JSON.stringify([current, currentJob?.updated_at, currentJob?.last_error, loadAttempt]);
+  const selectedLoad = loaded?.key === reviewKey ? loaded : null;
+  const loadError = selectedLoad && "error" in selectedLoad ? selectedLoad.error : null;
+  const preview = selectedLoad && "preview" in selectedLoad ? selectedLoad : null;
+  const pv = preview?.preview ?? [];
+  const prompt = preview?.prompt ?? null;
+  const plan = preview?.plan ?? null;
 
   const allowedFolders = useMemo(() => {
     if (!plan || !profile) return [];
@@ -64,17 +74,23 @@ export function Review({ go, focusJobId, clearFocusJob }: ScreenProps) {
 
   useEffect(() => {
     if (!b || !current) return;
+    let cancelled = false;
+    setLoaded(null);
     setShowPrompt(false);
     setEdits({});
     setTab("diff");
-    Promise.all([b.preview(current), b.planOf(current), b.promptOf(current)])
-      .then(([p, pl, pr]) => {
-        setPv(p);
-        setPlan(pl);
-        setPrompt(pr);
+    b.reviewSnapshot(current)
+      .then(([preview, plan, prompt, revision]) => {
+        if (cancelled) return;
+        setLoaded(plan?.job_id === current
+          ? { key: reviewKey, preview, plan, prompt, revision }
+          : { key: reviewKey, error: "Plan introuvable pour ce job." });
       })
-      .catch((e) => toast(String(e), "error"));
-  }, [b, current, toast]);
+      .catch((error) => {
+        if (!cancelled) setLoaded({ key: reviewKey, error: String(error) });
+      });
+    return () => { cancelled = true; };
+  }, [b, current, reviewKey]);
 
   const editedPlan = useCallback((): WritePlan | undefined => {
     if (!plan || Object.keys(edits).length === 0) return undefined;
@@ -156,9 +172,9 @@ export function Review({ go, focusJobId, clearFocusJob }: ScreenProps) {
     let skipped = 0;
     try {
       for (const j of pending) {
-        const pl = await b.planOf(j.id).catch(() => null);
-        if (pl && pl.confidence >= 0.85) {
-          await b.approve(j.id);
+        const snapshot = await b.reviewSnapshot(j.id).catch(() => null);
+        if (snapshot && snapshot[1].confidence >= 0.85) {
+          await b.approve(j.id, undefined, snapshot[3]);
           ok++;
         } else {
           skipped++;
@@ -196,23 +212,23 @@ export function Review({ go, focusJobId, clearFocusJob }: ScreenProps) {
       } else if (key === "k" && idx > 0) {
         e.preventDefault();
         setSel(pending[idx - 1].id);
-      } else if (key === "a") {
+      } else if (key === "a" && preview) {
         e.preventDefault();
-        void act(() => b.approve(current, editedPlan()), "Plan appliqué", current);
-      } else if (key === "i") {
+        void act(() => b.approve(current, editedPlan(), preview.revision), "Plan appliqué", current);
+      } else if (key === "i" && plan) {
         e.preventDefault();
         void act(() => b.sendToInbox(current), "Envoyé en Inbox", current);
       } else if (key === "r") {
         e.preventDefault();
         void act(() => b.reject(current), "Rejeté");
-      } else if (key === "e") {
+      } else if (key === "e" && plan) {
         e.preventDefault();
         setTab((t) => (t === "edit" ? "preview" : "edit"));
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [current, b, pending, act, editedPlan]);
+  }, [current, b, pending, act, editedPlan, plan, preview]);
 
   const setEdit = (idx: number, patch: Partial<OpEdit>) =>
     setEdits((prev) => ({ ...prev, [idx]: { ...prev[idx], ...patch } }));
@@ -273,6 +289,7 @@ export function Review({ go, focusJobId, clearFocusJob }: ScreenProps) {
                     key={id}
                     role="tab"
                     aria-selected={tab === id}
+                    disabled={!plan}
                     className={`chip ${tab === id ? "on" : ""}`}
                     onClick={() => setTab(id)}
                   >
@@ -280,10 +297,10 @@ export function Review({ go, focusJobId, clearFocusJob }: ScreenProps) {
                   </button>
                 ))}
               </div>
-              <button className="btn btn-primary" onClick={() => act(() => b!.approve(current, editedPlan()), "Plan appliqué", current)}>
+              <button className="btn btn-primary" disabled={!preview} onClick={() => preview && act(() => b!.approve(current, editedPlan(), preview.revision), "Plan appliqué", current)}>
                 {hasEdits ? "Accepter (modifié)" : "Accepter"}
               </button>
-              <button className="btn" onClick={() => act(() => b!.sendToInbox(current), "Envoyé en Inbox", current)}>
+              <button className="btn" disabled={!plan} onClick={() => act(() => b!.sendToInbox(current), "Envoyé en Inbox", current)}>
                 Envoyer en Inbox
               </button>
               <button className="btn btn-danger" onClick={() => act(() => b!.reject(current), "Rejeté")}>
@@ -293,6 +310,13 @@ export function Review({ go, focusJobId, clearFocusJob }: ScreenProps) {
           )
         }
       >
+        {current && !selectedLoad && <p className="empty" role="status">Chargement du plan…</p>}
+        {loadError && (
+          <div className="callout warn" role="alert">
+            <p>{loadError}</p>
+            <button type="button" className="btn btn-sm" onClick={() => setLoadAttempt((attempt) => attempt + 1)}>Réessayer</button>
+          </div>
+        )}
         {currentJob?.last_error && (
           <p className="callout warn" role="alert">
             {currentJob.last_error}

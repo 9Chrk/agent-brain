@@ -8,6 +8,7 @@
 // Exception de frontière : ce crate écrit la base interne.
 #![allow(clippy::disallowed_methods)]
 
+mod budget;
 mod meta;
 
 use rusqlite::{params, Connection, OptionalExtension};
@@ -58,6 +59,10 @@ CREATE TABLE IF NOT EXISTS usage (
   cost REAL NOT NULL, measured INTEGER NOT NULL, job_id TEXT, at TEXT NOT NULL, latency_ms INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS usage_at ON usage(provider, at);
+CREATE TABLE IF NOT EXISTS usage_reservations (
+  id TEXT PRIMARY KEY, provider TEXT NOT NULL, cloud INTEGER NOT NULL,
+  tokens INTEGER NOT NULL, cost REAL NOT NULL, expires_at INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS undo (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   job_id TEXT NOT NULL, vault TEXT NOT NULL, entry TEXT NOT NULL,
@@ -77,6 +82,7 @@ CREATE TABLE IF NOT EXISTS purges (
 "#;
 
 pub mod search;
+pub use budget::{BudgetEstimate, BudgetUsage};
 pub use search::{sanitize_fts_query, NoteDoc, SearchHit};
 
 pub const SCHEMA_VERSION: i64 = 2;
@@ -160,6 +166,15 @@ impl Queue {
 
     fn c(&self) -> std::sync::MutexGuard<'_, Connection> {
         self.conn.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    fn durable<T>(&self, operation: impl FnOnce(&mut Connection) -> VkResult<T>) -> VkResult<T> {
+        let mut c = self.c();
+        c.pragma_update(None, "synchronous", "FULL").map_err(e)?;
+        let result = operation(&mut c);
+        // Un échec de restauration conserve le niveau de durabilité le plus fort.
+        let _ = c.pragma_update(None, "synchronous", "NORMAL");
+        result
     }
 
     /// `PRAGMA data_version` : s'incrémente quand un autre processus (`vk` CLI) modifie la base SQLite.
@@ -443,8 +458,9 @@ impl Queue {
         Ok(Some(job))
     }
 
-    /// Réclame atomiquement un job `needs_review` pour `Stage::Apply` (empêche tout vol par un worker).
-    pub fn claim_for_apply(&self, id: &str) -> VkResult<Job> {
+    /// Accepte et réclame une révision précise du plan dans la même transaction.
+    pub fn claim_for_apply(&self, id: &str, expected_plan: &[u8], edited: Option<&WritePlan>) -> VkResult<Job> {
+        let edited = edited.map(serde_json::to_vec).transpose().map_err(|x| VkError::Other(x.to_string()))?;
         let mut c = self.c();
         let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(e)?;
         let mut job = tx
@@ -455,6 +471,16 @@ impl Queue {
         if job.state != JobState::NeedsReview {
             return Err(VkError::Other(format!("job {id} n'est pas en revue ({})", job.state.as_str())));
         }
+        let actual: Option<Vec<u8>> =
+            tx.query_row("SELECT value FROM artifacts WHERE job_id=?1 AND key='plan'", [id], |r| r.get(0)).optional().map_err(e)?;
+        if actual.as_deref() != Some(expected_plan) {
+            return Err(VkError::Conflict(format!("le plan du job {id} a changé")));
+        }
+        if let Some(bytes) = edited {
+            tx.execute("UPDATE artifacts SET value=?2 WHERE job_id=?1 AND key='plan'", params![id, bytes]).map_err(e)?;
+        }
+        tx.execute("INSERT OR REPLACE INTO artifacts(job_id,key,value) VALUES(?1,'approved',?2)", params![id, b"true".as_slice()])
+            .map_err(e)?;
         let now = now_iso();
         tx.execute(
             "UPDATE jobs SET state='running', stage='apply', updated_at=?1, acked_at=NULL WHERE id=?2 AND state='needs_review'",
@@ -467,6 +493,28 @@ impl Queue {
         job.updated_at = now;
         job.acked_at = None;
         Ok(job)
+    }
+
+    pub fn reject_review(&self, id: &str) -> VkResult<Job> {
+        self.c()
+            .query_row(
+                "UPDATE jobs SET state='cancelled', last_error='rejeté en revue', acked_at=NULL, updated_at=?2
+                 WHERE id=?1 AND state='needs_review' RETURNING *",
+                params![id, now_iso()],
+                row_to_job,
+            )
+            .optional()
+            .map_err(e)?
+            .ok_or_else(|| VkError::Other(format!("job {id} n'est plus en revue")))
+    }
+
+    /// Met à jour la priorité sans réécrire une étape ou un état potentiellement obsolète.
+    pub fn set_priority(&self, id: &str, priority: i32) -> VkResult<Job> {
+        self.c()
+            .query_row("UPDATE jobs SET priority=?2, updated_at=?3 WHERE id=?1 RETURNING *", params![id, priority, now_iso()], row_to_job)
+            .optional()
+            .map_err(e)?
+            .ok_or_else(|| VkError::Other("job inconnu".into()))
     }
 
     /// Jobs d'un état donné (sans limite), du plus ancien au plus récent.
@@ -493,16 +541,25 @@ impl Queue {
     /// pendant qu'il tournait) : le pipeline ne peut pas écraser une annulation.
     /// `None` si le job est annulé (ou inconnu).
     pub fn update_unless_cancelled(&self, job: &Job) -> VkResult<Option<Job>> {
-        let mut j = job.clone();
-        j.updated_at = now_iso();
-        let n = self
-            .c()
-            .execute(
-                "UPDATE jobs SET state=?2, stage=?3, attempts=?4, priority=?5, est_tokens=?6, vault=?7, last_error=?8, updated_at=?9, pipeline=?10, acked_at=CASE WHEN ?2 = 'failed' THEN acked_at ELSE NULL END WHERE id=?1 AND state != 'cancelled'",
-                params![j.id, j.state.as_str(), j.stage.as_str(), j.attempts, j.priority, j.est_tokens as i64, j.vault, j.last_error, j.updated_at, j.pipeline],
+        self.c()
+            .query_row(
+                "UPDATE jobs SET state=?2, stage=?3, attempts=?4, est_tokens=?5, vault=?6, last_error=?7, updated_at=?8, pipeline=?9,
+                 acked_at=CASE WHEN ?2='failed' THEN acked_at ELSE NULL END WHERE id=?1 AND state != 'cancelled' RETURNING *",
+                params![
+                    job.id,
+                    job.state.as_str(),
+                    job.stage.as_str(),
+                    job.attempts,
+                    job.est_tokens as i64,
+                    job.vault,
+                    job.last_error,
+                    now_iso(),
+                    job.pipeline
+                ],
+                row_to_job,
             )
-            .map_err(e)?;
-        Ok((n > 0).then_some(j))
+            .optional()
+            .map_err(e)
     }
 
     /// Supprime tous les artefacts d'un job (contenu brut, converti, prompt, plan…).
@@ -555,10 +612,15 @@ impl Queue {
     }
 
     pub fn set_state(&self, id: &str, state: JobState, err: Option<&str>) -> VkResult<Option<Job>> {
-        let Some(mut j) = self.get(id)? else { return Ok(None) };
-        j.state = state;
-        j.last_error = err.map(String::from);
-        Ok(Some(self.update(&j)?))
+        self.c()
+            .query_row(
+                "UPDATE jobs SET state=?2, last_error=?3, updated_at=?4,
+                 acked_at=CASE WHEN ?2='failed' THEN acked_at ELSE NULL END WHERE id=?1 RETURNING *",
+                params![id, state.as_str(), err, now_iso()],
+                row_to_job,
+            )
+            .optional()
+            .map_err(e)
     }
 
     /// Reprise après crash : un job resté `running` repart en `queued`
@@ -607,6 +669,54 @@ impl Queue {
         }
     }
 
+    pub fn begin_vault_write<T: serde::Serialize>(&self, job: &str, intent: &T) -> VkResult<()> {
+        let bytes = serde_json::to_vec(intent).map_err(|x| VkError::Other(x.to_string()))?;
+        self.durable(|c| {
+            c.execute("INSERT INTO artifacts(job_id,key,value) VALUES(?1,'write_intent',?2)", params![job, bytes]).map_err(e)?;
+            Ok(())
+        })
+    }
+
+    pub fn pending_write_jobs(&self) -> VkResult<Vec<String>> {
+        let c = self.c();
+        let mut st = c.prepare("SELECT job_id FROM artifacts WHERE key='write_intent' ORDER BY job_id").map_err(e)?;
+        let rows = st.query_map([], |r| r.get(0)).map_err(e)?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(e)
+    }
+
+    pub fn discard_write_intent(&self, job: &str) -> VkResult<()> {
+        self.durable(|c| {
+            c.execute("DELETE FROM artifacts WHERE job_id=?1 AND key='write_intent'", [job]).map_err(e)?;
+            Ok(())
+        })
+    }
+
+    /// Rend le journal d'annulation et le point de reprise visibles ensemble.
+    pub fn commit_vault_write<T: serde::Serialize>(
+        &self,
+        job: &str,
+        vault: &str,
+        checkpoint: &str,
+        written: &[String],
+        undo: &[T],
+    ) -> VkResult<()> {
+        let bytes = serde_json::to_vec(written).map_err(|x| VkError::Other(x.to_string()))?;
+        self.durable(|c| {
+            let tx = c.transaction().map_err(e)?;
+            let now = now_iso();
+            for entry in undo {
+                tx.execute(
+                    "INSERT INTO undo(job_id,vault,entry,applied_at) VALUES(?1,?2,?3,?4)",
+                    params![job, vault, serde_json::to_string(entry).map_err(|x| VkError::Other(x.to_string()))?, now],
+                )
+                .map_err(e)?;
+            }
+            tx.execute("INSERT INTO artifacts(job_id,key,value) VALUES(?1,?2,?3)", params![job, checkpoint, bytes]).map_err(e)?;
+            tx.execute("DELETE FROM artifacts WHERE job_id=?1 AND key='write_intent'", [job]).map_err(e)?;
+            tx.commit().map_err(e)
+        })
+    }
+
     // ------------------------------------------------------------ pauses
 
     pub fn set_pause(&self, scope: &PauseScope, paused: bool) -> VkResult<()> {
@@ -633,24 +743,7 @@ impl Queue {
     // ------------------------------------------------------------ usage
 
     pub fn record_usage(&self, u: &Usage) -> VkResult<()> {
-        self.c()
-            .execute(
-                "INSERT INTO usage(provider,model,input_tokens,output_tokens,cached_tokens,cost,measured,job_id,at,latency_ms) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",
-                params![
-                    u.provider,
-                    u.model,
-                    u.input_tokens as i64,
-                    u.output_tokens as i64,
-                    u.cached_tokens as i64,
-                    u.cost_estimate,
-                    u.measured as i64,
-                    u.job_id,
-                    u.at,
-                    u.latency_ms as i64
-                ],
-            )
-            .map_err(e)?;
-        Ok(())
+        budget::insert_usage(&self.c(), u)
     }
 
     /// Totaux d'un fournisseur depuis un préfixe de date ISO (`2026-11-20` = jour, `2026-11` = mois).

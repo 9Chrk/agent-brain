@@ -7,13 +7,36 @@
 use crate::Engine;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::OnceLock;
 use std::time::UNIX_EPOCH;
 use vk_types::{Sensitivity, VkResult};
 use vk_vault::render::{extract_meta, split_frontmatter};
 
 const SKIP_PREFIXES: &[&str] = &["00-Index/QUALITE", "00-Index/AUTO-INDEX"];
+
+fn sample_notes(notes: Vec<String>, limit: usize) -> Vec<String> {
+    if notes.len() <= limit {
+        return notes;
+    }
+    let mut folders = BTreeMap::<String, VecDeque<String>>::new();
+    for note in notes {
+        let folder = note.split_once('/').map_or("", |(folder, _)| folder);
+        folders.entry(folder.to_owned()).or_default().push_back(note);
+    }
+    let mut pending: VecDeque<_> = folders.into_values().collect();
+    let mut sample = Vec::with_capacity(limit);
+    while sample.len() < limit {
+        let Some(mut folder) = pending.pop_front() else { break };
+        if let Some(note) = folder.pop_front() {
+            sample.push(note);
+        }
+        if !folder.is_empty() {
+            pending.push_back(folder);
+        }
+    }
+    sample
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
@@ -139,6 +162,8 @@ impl Engine {
         let mut vaults_info = Vec::new();
         let mut raw_nodes: Vec<(CortexNoteNode, Vec<String>)> = Vec::new();
         let mut total_notes = 0usize;
+        let read_budget = (cap * 2).max(400);
+        let per_vault_scan = read_budget.div_ceil(profile.vaults.len().max(1));
 
         for vcfg in &profile.vaults {
             let root = vcfg.root();
@@ -155,9 +180,9 @@ impl Engine {
             total_notes += count;
             vaults_info.push(CortexVaultInfo { id: vcfg.id.clone(), name: vname, path: vcfg.path.clone(), note_count: count });
 
-            // Plafond de lecture raisonnable par coffre pour rester sous < 150 ms même sur 5 000 notes.
-            let per_vault_scan = (cap * 2).max(400);
-            for rel in notes.into_iter().take(per_vault_scan) {
+            // Distribuer les lectures entre coffres et dossiers pour inclure
+            // les petits dossiers même après un gros préfixe alphabétique.
+            for rel in sample_notes(notes, per_vault_scan) {
                 let file = format!("{rel}.md");
                 let Ok(Some(text)) = v.read(&file) else { continue };
                 let meta = extract_meta(&rel, &text);
@@ -286,6 +311,15 @@ mod tests {
     use std::sync::Arc;
     use vk_config::{AppPaths, FolderCfg, Profile, VaultCfg};
     use vk_secrets::MemoryStore;
+
+    #[test]
+    fn sampled_graph_includes_small_folders_after_large_folders() {
+        let mut notes: Vec<_> = (0..500).map(|i| format!("A/{i:03}")).collect();
+        notes.push("Z/note".into());
+        let sample = sample_notes(notes, 100);
+        assert_eq!(sample.len(), 100);
+        assert!(sample.iter().any(|note| note == "Z/note"));
+    }
 
     #[test]
     fn cortex_graph_extracts_real_links_and_masks_secrets() {

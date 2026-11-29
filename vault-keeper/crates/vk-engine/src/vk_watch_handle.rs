@@ -5,28 +5,26 @@
 use crate::thermal::sleep_unless_stopped;
 use crate::Engine;
 use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 use vk_types::{SourceKind, VkError, VkResult};
 
-enum QueuedWatch {
-    Initial(vk_watch::WatchEvent),
-    Live(vk_watch::WatchEvent),
-}
+const WATCH_QUEUE_CAPACITY: usize = 512;
+type QueuedWatch = (Arc<AtomicBool>, vk_watch::WatchEvent);
 
 struct WatcherRig {
     stop: Arc<AtomicBool>,
     _watch: vk_watch::WatchHandle,
-    fwd: Option<JoinHandle<()>>,
+    scan: Option<JoinHandle<()>>,
 }
 
 impl Drop for WatcherRig {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::SeqCst);
-        if let Some(h) = self.fwd.take() {
+        if let Some(h) = self.scan.take() {
             if h.thread().id() != std::thread::current().id() {
                 let _ = h.join();
             }
@@ -37,7 +35,7 @@ impl Drop for WatcherRig {
 pub struct Handle {
     engine: Arc<Engine>,
     stop: Arc<AtomicBool>,
-    tx: mpsc::Sender<QueuedWatch>,
+    tx: mpsc::SyncSender<QueuedWatch>,
     rig: Option<WatcherRig>,
     workers: Vec<JoinHandle<()>>,
     _daemon_lock: Option<vk_vault::FileLock>,
@@ -53,9 +51,9 @@ impl Handle {
     /// Recharge uniquement les watchers à chaud selon le profil courant, sans interrompre le worker
     /// ni bloquer l'appelant sur un job LLM/OCR en vol.
     pub fn reload_watchers(&mut self) -> VkResult<()> {
-        let prev = self.active_watchers.clone();
-        self.rig = None; // coupe uniquement l'ancien WatcherRig (≤ 250 ms)
-        let (rig, active) = start_rig(&self.engine, &self.tx, Some(&prev))?;
+        // Les filtres peuvent changer à id et chemin constants. Refaire le scan,
+        // et conserver l'ancien rig si le nouveau ne peut pas démarrer.
+        let (rig, active) = start_rig(&self.engine, &self.tx, None)?;
         self.rig = Some(rig);
         self.active_watchers = active;
         Ok(())
@@ -76,54 +74,70 @@ impl Drop for Handle {
     }
 }
 
-/// Attend brièvement que la taille / date de modification d'un fichier créé à chaud se stabilise
-/// (téléchargement ou copie lente). `false` si le fichier disparaît ou si l'arrêt est demandé.
-fn wait_until_stable(path: &Path, stop: &AtomicBool) -> bool {
-    let snap = |p: &Path| std::fs::metadata(p).ok().map(|m| (m.len(), m.modified().ok()));
-    let Some(mut prev) = snap(path) else { return false };
-    for _ in 0..4 {
-        sleep_unless_stopped(Duration::from_millis(100), stop);
-        if stop.load(Ordering::SeqCst) {
-            return false;
-        }
-        let Some(cur) = snap(path) else { return false };
-        if cur == prev {
-            return true;
-        }
-        prev = cur;
-    }
-    true
-}
-
 fn start_rig(
-    engine: &Engine,
-    tx: &mpsc::Sender<QueuedWatch>,
+    engine: &Arc<Engine>,
+    tx: &mpsc::SyncSender<QueuedWatch>,
     known: Option<&BTreeSet<(String, PathBuf)>>,
 ) -> VkResult<(WatcherRig, BTreeSet<(String, PathBuf)>)> {
     let profile = engine.profile();
+    for w in profile.watchers.iter().filter(|w| !w.paused && !w.root().is_dir()) {
+        engine.hub.log("warn", format!("watcher {} : dossier indisponible", w.id));
+    }
     let watchers: Vec<_> = profile.watchers.iter().filter(|w| !w.paused && w.root().is_dir()).cloned().collect();
     let active_watchers: BTreeSet<(String, PathBuf)> = watchers.iter().map(|w| (w.id.clone(), w.root())).collect();
-    let (live_tx, live_rx) = mpsc::channel::<vk_watch::WatchEvent>();
-    let watch = vk_watch::start(&watchers, live_tx)?;
-    for w in &watchers {
-        let key = (w.id.clone(), w.root());
-        if known.is_some_and(|k| k.contains(&key)) {
-            continue;
-        }
-        for p in vk_watch::initial_scan(w, 5000) {
-            let _ = tx.send(QueuedWatch::Initial(vk_watch::WatchEvent { watcher_id: w.id.clone(), path: p }));
-        }
-    }
     let rstop = Arc::new(AtomicBool::new(false));
-    let (tx_fwd, s_fwd) = (tx.clone(), rstop.clone());
-    let fwd = std::thread::spawn(move || {
-        while !s_fwd.load(Ordering::SeqCst) {
-            if let Ok(ev) = live_rx.recv_timeout(Duration::from_millis(200)) {
-                let _ = tx_fwd.send(QueuedWatch::Live(ev));
-            }
+    let overflow = Arc::new(AtomicBool::new(false));
+    let (tx_live, s_live, overflow_live) = (tx.clone(), rstop.clone(), overflow.clone());
+    let watch = vk_watch::start_with_handler(&watchers, move |ev| {
+        if !s_live.load(Ordering::SeqCst) && matches!(tx_live.try_send((s_live.clone(), ev)), Err(mpsc::TrySendError::Full(_))) {
+            overflow_live.store(true, Ordering::SeqCst);
         }
+    })
+    .inspect_err(|_| rstop.store(true, Ordering::SeqCst))?;
+    let (tx_scan, s_scan, e_scan) = (tx.clone(), rstop.clone(), engine.clone());
+    let mut known = known.cloned();
+    let scan = std::thread::spawn(move || loop {
+        for w in &watchers {
+            if known.as_ref().is_some_and(|k| k.contains(&(w.id.clone(), w.root()))) {
+                continue;
+            }
+            let mut queued = 0;
+            vk_watch::visit_existing(
+                w,
+                || s_scan.load(Ordering::SeqCst),
+                |path| {
+                    let mut item = (s_scan.clone(), vk_watch::WatchEvent { watcher_id: w.id.clone(), path });
+                    while !s_scan.load(Ordering::SeqCst) {
+                        match tx_scan.try_send(item) {
+                            Ok(()) => {
+                                queued += 1;
+                                return true;
+                            }
+                            Err(mpsc::TrySendError::Full(retry)) => {
+                                item = retry;
+                                sleep_unless_stopped(Duration::from_millis(20), &s_scan);
+                            }
+                            Err(mpsc::TrySendError::Disconnected(_)) => return false,
+                        }
+                    }
+                    false
+                },
+            );
+            if s_scan.load(Ordering::SeqCst) {
+                return;
+            }
+            e_scan.hub.log("info", format!("watcher {} : {queued} fichier(s) transmis au contrôle d'ingestion", w.id));
+        }
+        known = None;
+        while !overflow.swap(false, Ordering::SeqCst) {
+            if s_scan.load(Ordering::SeqCst) {
+                return;
+            }
+            sleep_unless_stopped(Duration::from_millis(200), &s_scan);
+        }
+        e_scan.hub.log("warn", "file des watchers saturée : nouveau scan des dossiers");
     });
-    Ok((WatcherRig { stop: rstop, _watch: watch, fwd: Some(fwd) }, active_watchers))
+    Ok((WatcherRig { stop: rstop, _watch: watch, scan: Some(scan) }, active_watchers))
 }
 
 pub fn spawn(engine: Arc<Engine>) -> VkResult<Handle> {
@@ -140,18 +154,14 @@ fn spawn_with_known(engine: Arc<Engine>, known: Option<&BTreeSet<(String, PathBu
     let Some(daemon_lock) = vk_vault::try_lock_exclusive(&lock_path)? else {
         return Err(VkError::Other("un autre démon Vault Keeper est déjà actif sur ce profil".into()));
     };
-    let (tx, rx) = mpsc::channel::<QueuedWatch>();
+    let (tx, rx) = mpsc::sync_channel::<QueuedWatch>(WATCH_QUEUE_CAPACITY);
     let (rig, active_watchers) = start_rig(&engine, &tx, known)?;
     let stop = Arc::new(AtomicBool::new(false));
     let (e1, s1) = (engine.clone(), stop.clone());
     let w_ingest = std::thread::spawn(move || {
         while !s1.load(Ordering::SeqCst) {
-            if let Ok(item) = rx.recv_timeout(Duration::from_millis(250)) {
-                let (ev, is_live) = match item {
-                    QueuedWatch::Initial(ev) => (ev, false),
-                    QueuedWatch::Live(ev) => (ev, true),
-                };
-                if is_live && !wait_until_stable(&ev.path, &s1) {
+            if let Ok((rig_stop, ev)) = rx.recv_timeout(Duration::from_millis(250)) {
+                if rig_stop.load(Ordering::SeqCst) {
                     continue;
                 }
                 if let Err(err) = e1.submit_file(&ev.path, SourceKind::Watcher { id: ev.watcher_id.clone() }, None) {
@@ -174,14 +184,10 @@ fn spawn_with_known(engine: Arc<Engine>, known: Option<&BTreeSet<(String, PathBu
             let batch = if t.cooldown_ms > 0 { 1 } else { 50 };
             match e2.run_until_idle_unless(batch, &s2) {
                 Ok(0) | Err(_) => {
-                    // Maintenance de fond à froid (toutes les 10 min) : réindexation incrémentale
-                    // et sauvegarde Git locale pour les coffres ayant `git_snapshot = true`.
+                    // Réindexation incrémentale à froid (toutes les 10 min).
                     if last_maint.elapsed() >= maint_every {
                         last_maint = Instant::now();
                         let _ = e2.reindex(None);
-                        if e2.profile().vaults.iter().any(|v| v.git_snapshot) {
-                            let _ = e2.backup(None, false);
-                        }
                     }
                     sleep_unless_stopped(Duration::from_millis(500), &s2);
                 }
@@ -207,12 +213,35 @@ fn spawn_with_known(engine: Arc<Engine>, known: Option<&BTreeSet<(String, PathBu
             }
         }
     });
+    // La sauvegarde locale tourne aussi lorsque la file ne se vide pas. Le push
+    // reste réservé à `vk backup` avec `git_push` explicitement activé.
+    let (e4, s4) = (engine.clone(), stop.clone());
+    let w_backup = std::thread::spawn(move || {
+        while !s4.load(Ordering::SeqCst) {
+            sleep_unless_stopped(Duration::from_secs(600), &s4);
+            if s4.load(Ordering::SeqCst) {
+                break;
+            }
+            match e4.backup(None, false) {
+                Ok(reports) => {
+                    for report in reports.into_iter().filter(|r| r.error.is_none()) {
+                        if report.skipped_no_repo {
+                            e4.hub.log("warn", format!("sauvegarde locale {} : dépôt Git absent", report.vault));
+                        } else {
+                            e4.hub.log("info", format!("sauvegarde locale {} : vérifiée ({} fichier(s))", report.vault, report.files));
+                        }
+                    }
+                }
+                Err(err) => e4.hub.log("warn", format!("sauvegarde locale : {err}")),
+            }
+        }
+    });
     Ok(Handle {
         engine,
         stop,
         tx,
         rig: Some(rig),
-        workers: vec![w_ingest, w_run, w_run_2],
+        workers: vec![w_ingest, w_run, w_run_2, w_backup],
         _daemon_lock: Some(daemon_lock),
         active_watchers,
     })

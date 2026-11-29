@@ -5,7 +5,7 @@
 //! transforme en jobs. Les fichiers cachés, temporaires et en cours d'écriture
 //! (taille instable) sont ignorés.
 
-use notify_debouncer_mini::{new_debouncer, notify::RecursiveMode, DebounceEventResult, Debouncer};
+use notify_debouncer_mini::{new_debouncer, notify::RecursiveMode, DebounceEventResult, DebouncedEventKind, Debouncer};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Sender;
 use std::time::Duration;
@@ -82,13 +82,32 @@ pub fn mirror_dir(cfg: &WatcherCfg, path: &Path) -> Option<String> {
 
 /// Fichiers déjà présents (scan initial au démarrage d'un watcher).
 pub fn initial_scan(cfg: &WatcherCfg, max: usize) -> Vec<PathBuf> {
+    let mut out = vec![];
+    if max > 0 {
+        visit_existing(
+            cfg,
+            || false,
+            |path| {
+                out.push(path);
+                out.len() < max
+            },
+        );
+    }
+    out.sort();
+    out
+}
+
+/// Parcourt sans matérialiser tous les chemins. `visit` renvoie `false` pour interrompre le scan.
+pub fn visit_existing(cfg: &WatcherCfg, stopped: impl Fn() -> bool, mut visit: impl FnMut(PathBuf) -> bool) {
     let root = cfg.root();
     let matcher = cfg.compile_matcher();
-    let mut out = vec![];
     let mut stack = vec![root.clone()];
     while let Some(d) = stack.pop() {
         let Ok(rd) = std::fs::read_dir(&d) else { continue };
         for e in rd.flatten() {
+            if stopped() {
+                return;
+            }
             let p = e.path();
             let Ok(ft) = e.file_type() else { continue };
             if ft.is_symlink() || is_noise(p.strip_prefix(&root).unwrap_or(&p)) {
@@ -96,16 +115,11 @@ pub fn initial_scan(cfg: &WatcherCfg, max: usize) -> Vec<PathBuf> {
             }
             if ft.is_dir() {
                 stack.push(p);
-            } else if accepts_compiled(&matcher, &root, &p) {
-                out.push(p);
-                if out.len() >= max {
-                    return out;
-                }
+            } else if accepts_compiled(&matcher, &root, &p) && !visit(p) {
+                return;
             }
         }
     }
-    out.sort();
-    out
 }
 
 /// Garde vivant(s) le(s) watcher(s) ; les arrêter = le `drop`.
@@ -116,6 +130,13 @@ pub struct WatchHandle {
 /// Démarre un watcher par config non en pause. Debounce de 1,5 s : un fichier
 /// en cours de copie n'est remonté qu'une fois stable.
 pub fn start(cfgs: &[WatcherCfg], tx: Sender<WatchEvent>) -> VkResult<WatchHandle> {
+    start_with_handler(cfgs, move |ev| {
+        let _ = tx.send(ev);
+    })
+}
+
+/// Variante permettant à l'appelant de borner sa file d'événements.
+pub fn start_with_handler(cfgs: &[WatcherCfg], on_event: impl Fn(WatchEvent) + Clone + Send + 'static) -> VkResult<WatchHandle> {
     let mut ds = vec![];
     for cfg in cfgs.iter().filter(|c| !c.paused) {
         // Racine canonique : FSEvents rapporte des chemins résolus (/private/var/… sur macOS).
@@ -125,13 +146,16 @@ pub fn start(cfgs: &[WatcherCfg], tx: Sender<WatchEvent>) -> VkResult<WatchHandl
             return Err(VkError::Config(format!("watcher {} : {} n'est pas un dossier", cfg.id, root.display())));
         }
         let matcher = cfg.compile_matcher();
-        let (id, r, t) = (cfg.id.clone(), root.clone(), tx.clone());
+        let (id, r, notify) = (cfg.id.clone(), root.clone(), on_event.clone());
         let mut deb = new_debouncer(Duration::from_millis(1500), move |res: DebounceEventResult| {
             if let Ok(events) = res {
                 for ev in events {
+                    if ev.kind == DebouncedEventKind::AnyContinuous {
+                        continue; // attendre l'événement final après stabilisation
+                    }
                     let p = vk_canon(&ev.path).unwrap_or(ev.path);
                     if accepts_compiled(&matcher, &r, &p) {
-                        let _ = t.send(WatchEvent { watcher_id: id.clone(), path: p });
+                        notify(WatchEvent { watcher_id: id.clone(), path: p });
                     }
                 }
             }
@@ -200,6 +224,25 @@ mod tests {
             .map(|p| p.strip_prefix(d.path()).unwrap().to_string_lossy().replace('\\', "/"))
             .collect();
         assert_eq!(got, vec!["a.md", "sub/b.pdf"]);
+    }
+
+    #[test]
+    fn visit_existing_can_be_cancelled_without_materializing_the_scan() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("first.md"), "x").unwrap();
+        std::fs::write(dir.path().join("second.md"), "x").unwrap();
+        let cfg = cfg(dir.path());
+        let mut visited = 0;
+        visit_existing(
+            &cfg,
+            || false,
+            |_| {
+                visited += 1;
+                false
+            },
+        );
+        assert_eq!(visited, 1);
+        visit_existing(&cfg, || true, |_| panic!("le parcours est déjà terminé"));
     }
 
     #[test]

@@ -21,6 +21,17 @@ fn vk(home: &Path, args: &[&str], stdin: Option<&str>) -> (bool, String) {
 }
 
 #[test]
+fn kb_import_dry_run_leaves_data_directory_absent() {
+    let directory = tempfile::tempdir().unwrap();
+    let home = directory.path().join("not-created");
+    let source = directory.path().join("kb.json");
+    std::fs::write(&source, "{}").unwrap();
+    let (ok, output) = vk(&home, &["import-kb-config", source.to_str().unwrap(), "--dry-run"], None);
+    assert!(ok, "{output}");
+    assert!(!home.exists());
+}
+
+#[test]
 fn onboarding_drop_review_undo() {
     let d = tempfile::tempdir().unwrap();
     let home = d.path().join("home");

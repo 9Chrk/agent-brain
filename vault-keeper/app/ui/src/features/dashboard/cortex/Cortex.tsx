@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import type { CortexGraphData, Job } from "../../../ipc/api";
 import { buildDust, type DustCloud } from "./anatomy";
-import { buildGraph, buildGraphFromReal, nodeForJob, snapshot, sparkPaths, sparks, type CortexData } from "./graph";
-import { createCortex, type CortexEngine, type CortexMode, type Overlay } from "./engine";
+import { buildGraph, buildGraphFromReal, cortexActivity, nodeForJob, snapshot, sparkPaths, sparks, type CortexData } from "./graph";
+import { createCortex, type CortexEngine, type CortexMode, type CortexView, type Overlay } from "./engine";
 import "./cortex.css";
 
 // Le nuage (~15 000 points) ne dépend de rien : calculé une fois par session.
@@ -77,7 +77,12 @@ export function Cortex({
   };
   const rings = useRef<SVGCircleElement[]>([]);
   const engine = useRef<CortexEngine | null>(null);
-  const [focus, setFocus] = useState(graph.focus);
+  const view = useRef<CortexView | undefined>(undefined);
+  const [focusId, setFocusId] = useState<string | undefined>(undefined);
+  const selectedNode = graph.nodes.find((node) => node.id === focusId) ?? graph.nodes[graph.focus];
+  const selectedIndex = useRef(graph.focus);
+  selectedIndex.current = selectedNode?.index ?? graph.focus;
+  const selectFocus = useCallback((index: number) => setFocusId(graph.nodes[index]?.id), [graph]);
   const [inspector, setInspector] = useState(false);
   const inspectorRef = useRef(false);
   inspectorRef.current = inspector;
@@ -89,8 +94,10 @@ export function Cortex({
   useEffect(() => engine.current?.kick(), [inspector]);
   const [mode, setMode] = useState<CortexMode>("cortex");
   const [crosshair, setCrosshair] = useState(true);
-  const [rotate, setRotate] = useState(true);
+  const [rotate, setRotate] = useState(() => !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
   const [failed, setFailed] = useState(false);
+  const settings = useRef({ mode, crosshair, rotate });
+  settings.current = { mode, crosshair, rotate };
   const prev = useRef<Map<string, string> | null>(null);
 
   useEffect(() => onInspector?.(inspector), [inspector, onInspector]);
@@ -121,7 +128,10 @@ export function Cortex({
     try {
       e = createCortex(el, graph, dust(), ov, {
         reducedMotion: reduced.matches,
-        onFocus: setFocus,
+        view: view.current,
+        focus: selectedIndex.current,
+        settings: settings.current,
+        onFocus: selectFocus,
         onToggleInspector: () => setInspector((o) => !o),
         rightInset: () => (inspectorRef.current ? INSPECTOR_W + 16 : reserveRef.current),
         leftInset: () => leftRef.current,
@@ -132,8 +142,7 @@ export function Cortex({
       return;
     }
     engine.current = e;
-    setFocus(graph.focus);
-    setRotate(!reduced.matches);
+    setFailed(false);
     const onReduced = () => {
       e.setReducedMotion(reduced.matches);
       e.setAutoRotate(!reduced.matches);
@@ -142,6 +151,7 @@ export function Cortex({
     reduced.addEventListener("change", onReduced);
     return () => {
       reduced.removeEventListener("change", onReduced);
+      view.current = e.getView();
       e.dispose();
       engine.current = null;
     };
@@ -162,15 +172,18 @@ export function Cortex({
     prev.current = snapshot(jobs);
   }, [jobs, graph]);
 
-  const node = graph.nodes[focus] ?? graph.nodes[0];
-  const spark = useMemo(() => sparkPaths(node?.spark ?? []), [node]);
+  const node = selectedNode ?? graph.nodes[0];
+  const spark = useMemo(() => {
+    if (!inspector || !node) return sparkPaths([]);
+    return sparkPaths(realGraph ? cortexActivity(realGraph, node, jobs) : node.spark);
+  }, [inspector, node, realGraph, jobs]);
   const neighbors = useMemo(
     () => (node ? Array.from(node.neighbors, (i) => graph.nodes[i]).sort((a, b) => Number(b.isHub) - Number(a.isHub)) : []),
     [graph, node],
   );
   const goTo = (i: number) => {
     engine.current?.focus(i, true);
-    setFocus(i);
+    selectFocus(i);
   };
 
   useEffect(() => {
@@ -180,13 +193,13 @@ export function Cortex({
       focusJob: (j) => {
         const i = nodeForJob(graph, j);
         engine.current?.focus(i, true);
-        setFocus(i);
+        selectFocus(i);
       },
     };
     return () => {
       handle.current = null;
     };
-  }, [handle, graph]);
+  }, [handle, graph, selectFocus]);
 
   useEffect(() => {
     if (!inspector) return;

@@ -108,7 +108,32 @@ pub(crate) fn json<T: Serialize>(v: &T) -> Vec<u8> {
     serde_json::to_vec(v).unwrap_or_default()
 }
 
+#[derive(Serialize, Deserialize)]
+struct VaultWriteIntent<'a> {
+    vault: std::borrow::Cow<'a, str>,
+    report: std::borrow::Cow<'a, vk_vault::ApplyReport>,
+}
+
 impl Engine {
+    pub(crate) fn rollback_pending_write(&self, job: &str) -> VkResult<()> {
+        let Some(intent) = self.queue.get_json::<VaultWriteIntent<'static>>(job, "write_intent")? else {
+            return Ok(());
+        };
+        self.open_vault(&intent.vault)?.rollback_intent(&intent.report)?;
+        self.queue.discard_write_intent(job)
+    }
+
+    fn apply_journaled(&self, id: &str, vault: &vk_vault::Vault, plan: &WritePlan, checkpoint: &str) -> VkResult<Vec<String>> {
+        let report = vault.apply_with_intent(plan, &today(), |report| {
+            self.queue.begin_vault_write(
+                id,
+                &VaultWriteIntent { vault: std::borrow::Cow::Borrowed(&plan.vault), report: std::borrow::Cow::Borrowed(report) },
+            )
+        })?;
+        self.queue.commit_vault_write(id, &plan.vault, checkpoint, &report.written, &report.undo)?;
+        Ok(report.written)
+    }
+
     /// Fait avancer un job aussi loin que possible.
     pub(crate) fn process(&self, job: Job) {
         let id = job.id.clone();
@@ -194,7 +219,10 @@ impl Engine {
                     }
                     // Annulé / purgé : on s'arrête là.
                     Ok(None) => false,
-                    Err(_) => true,
+                    Err(e) => {
+                        self.hub.log("error", e.to_string());
+                        false
+                    }
                 }
             }
             None => {
@@ -211,7 +239,8 @@ impl Engine {
         match self.queue.update_unless_cancelled(job) {
             Ok(Some(j)) => {
                 *job = j;
-                if matches!(st, JobState::Applied | JobState::Skipped | JobState::Cancelled) {
+                let waiting_for_tool = st == JobState::Skipped && job.last_error.as_deref().is_some_and(vk_agents::tools::is_tool_missing);
+                if matches!(st, JobState::Applied | JobState::Skipped | JobState::Cancelled) && !waiting_for_tool {
                     // Les originaux sont déjà archivés dans le coffre (`99-Archives/`) :
                     // libère les gros blobs `raw`/`doc`/`redacted` de `app.db`.
                     let _ = self.queue.delete_transient_artifacts(&job.id);
@@ -253,11 +282,36 @@ impl Engine {
                 s = s.max(ws);
             }
         }
+        match self.queue.get_json::<Sensitivity>(&job.id, "archive_source_sensitivity") {
+            Ok(Some(source)) => s = s.max(source),
+            Ok(None) => {}
+            Err(_) => return Sensitivity::Secret,
+        }
         // La classification (heuristique ou LLM) ne peut que relever la sensibilité.
         if let Ok(Some(c)) = self.queue.get_json::<vk_types::classify::Classification>(&job.id, "classification") {
             s = s.max(c.sensitivity);
         }
         s
+    }
+
+    /// Ne place un original dans le coffre que si le dossier d'archives est au moins aussi protégé.
+    fn archive_if_allowed(&self, job: &Job, vault_id: &str, sensitivity: Sensitivity) -> VkResult<bool> {
+        let profile = self.profile();
+        let cfg = profile.vault(vault_id).ok_or_else(|| VkError::Config(format!("coffre inconnu : {vault_id}")))?;
+        let (name, findings) = self.redactor().redact(&job.source.name);
+        let sensitivity = if findings.is_empty() { sensitivity } else { Sensitivity::Secret };
+        if cfg.sensitivity_of(&cfg.archive_dir) < sensitivity {
+            self.hub.log("warn", format!("{} : original non archivé, protection du dossier d'archives insuffisante", job.id));
+            return Ok(false);
+        }
+        let id = &job.id;
+        let raw = self.queue.get_artifact(id, "raw")?.ok_or_else(|| VkError::Other("contenu brut manquant".into()))?;
+        let (y, m) = year_month();
+        let _gate = self.write_gate(id)?;
+        let rel = self.open_vault(vault_id)?.archive_raw(&raw, &name, (&y, &m))?;
+        self.queue.put_json(id, "archive", &rel)?;
+        self.queue.put_json(id, "archive_vault", &vault_id)?;
+        Ok(true)
     }
 
     pub(crate) fn source_paused(&self, job: &Job) -> VkResult<bool> {
@@ -314,7 +368,7 @@ impl Engine {
                     for d in docs.drain(1..) {
                         let body = format!("# {}\n\n{}", d.title, d.text);
                         let name = format!("{}.md", vk_vault::render::slugify(&d.title, 80));
-                        let _ = self.submit_bytes(&name, None, body.into_bytes(), job.source.origin.clone(), job.vault.as_deref());
+                        self.submit_bytes(&name, None, body.into_bytes(), job.source.origin.clone(), job.vault.as_deref())?;
                     }
                 }
                 let d = docs.remove(0);
@@ -325,15 +379,25 @@ impl Engine {
                 Ok(Flow::Next)
             }
             Stage::Archive => {
-                let vault_id = job.vault.as_deref().unwrap_or_default().to_string();
-                let vault = self.open_vault(&vault_id)?;
-                let raw = self.queue.get_artifact(&id, "raw")?.unwrap_or_default();
-                let (y, m) = year_month();
-                // Pas d'écriture si le job est annulé / purgé (verrou partagé avec `purge`).
-                let _gate = self.write_gate(&id)?;
-                let rel = vault.archive_raw(&raw, &job.source.name, (&y, &m))?;
-                self.queue.put_json(&id, "archive", &rel)?;
-                self.queue.put_json(&id, "archive_vault", &vault_id)?;
+                let profile = self.profile();
+                let folder = match &job.source.origin {
+                    SourceKind::Watcher { id } => profile.watcher(id).and_then(|w| w.folder.as_deref()),
+                    _ => None,
+                };
+                let routes = pipe.stages.contains(&Stage::Route);
+                let mut source_sensitivity = self.sensitivity(job, folder);
+                let has_findings = if routes {
+                    false
+                } else {
+                    let (_, findings) = self.redactor().redact(&self.doc(job)?.text);
+                    source_sensitivity = source_sensitivity.max(crate::classify::findings_floor(&findings));
+                    !findings.is_empty()
+                };
+                self.queue.put_json(&id, "archive_source_sensitivity", &source_sensitivity)?;
+                if !routes {
+                    let archive_sensitivity = if has_findings { Sensitivity::Secret } else { source_sensitivity };
+                    self.archive_if_allowed(job, job.vault.as_deref().unwrap_or_default(), archive_sensitivity)?;
+                }
                 Ok(Flow::Next)
             }
             Stage::Redact => {
@@ -379,7 +443,8 @@ impl Engine {
                 if has_distill && pol != ReviewPolicy::NeverLlm && profile.llm.policy != vk_config::LlmPolicy::Off {
                     self.thermal_gate()?;
                 }
-                let sens = self.sensitivity(job, forced.as_deref());
+                let findings: Vec<vk_ingest::redact::Finding> = self.queue.get_json(&id, "findings")?.unwrap_or_default();
+                let sens = self.sensitivity(job, forced.as_deref()).max(crate::classify::findings_floor(&findings));
                 // Routage par contenu (D2) : seulement si une classification existe.
                 let class: Option<vk_types::classify::Classification> = self.queue.get_json(&id, "classification")?;
                 let paused = self.paused_providers()?;
@@ -404,32 +469,40 @@ impl Engine {
                         &RouteInput { file_name: &name, text_head: &text, vault: &vault, forced_folder: forced.as_deref(), llm_allowed },
                     )
                 });
-                // Une règle peut envoyer vers un autre coffre : on déplace aussi l'archive brute
-                // pour ne rien laisser dans le coffre initial et garder un wikilink valide.
+                // Écrire le brut après le routage évite toute copie provisoire dans le coffre initial.
                 if let RouteDecision::Route { vault: v, .. }
                 | RouteDecision::Inbox { vault: v, .. }
+                | RouteDecision::NeedsLlm { vault: v }
                 | RouteDecision::ArchiveOnly { vault: v } = &d
                 {
-                    if Some(v) != job.vault.as_ref() {
-                        let old_vault = job.vault.clone();
-                        job.vault = Some(v.clone());
-                        if let Some(old_rel) = self.queue.get_json::<String>(&id, "archive")? {
-                            let raw = self.queue.get_artifact(&id, "raw")?.unwrap_or_default();
-                            let (y, m) = year_month();
+                    let dst = profile.vault(v).ok_or_else(|| VkError::Config(format!("coffre inconnu : {v}")))?;
+                    let target_sensitivity = match &d {
+                        RouteDecision::Route { folder, .. } => dst.sensitivity_of(folder),
+                        RouteDecision::Inbox { .. } => dst.sensitivity_of(&dst.inbox_dir),
+                        RouteDecision::ArchiveOnly { .. } => dst.sensitivity_of(&dst.archive_dir),
+                        _ => dst.sensitivity,
+                    };
+                    if v != &vault && target_sensitivity < sens {
+                        return Err(VkError::Sensitivity("routage vers un coffre moins protégé que la source".into()));
+                    }
+                    let old_rel: Option<String> = self.queue.get_json(&id, "archive")?;
+                    let old_vault = self.queue.get_json::<String>(&id, "archive_vault")?.unwrap_or(vault.clone());
+                    let archive_sensitivity = if findings.is_empty() { sens.max(target_sensitivity) } else { Sensitivity::Secret };
+                    let archived = self.archive_if_allowed(job, v, archive_sensitivity)?;
+                    if !archived && (matches!(d, RouteDecision::ArchiveOnly { .. }) || old_rel.is_some()) {
+                        return Err(VkError::Sensitivity("protection du dossier d'archives insuffisante pour l'original".into()));
+                    }
+                    if archived && old_vault != *v {
+                        if let Some(old_rel) = old_rel {
                             let _gate = self.write_gate(&id)?;
-                            let dst = self.open_vault(v)?;
-                            let new_rel = dst.archive_raw(&raw, &job.source.name, (&y, &m))?;
-                            self.queue.put_json(&id, "archive", &new_rel)?;
-                            self.queue.put_json(&id, "archive_vault", v)?;
-                            if let Some(ov) = old_vault.as_deref() {
-                                if !self.queue.other_live_job_with_sha(&job.source.sha256, Some(ov), &id)? {
-                                    if let Ok(src) = self.open_vault(ov) {
-                                        let _ = src.purge_raw_archive(&old_rel, &job.source.sha256);
-                                    }
+                            if !self.queue.other_live_job_with_sha(&job.source.sha256, Some(&old_vault), &id)? {
+                                if let Ok(src) = self.open_vault(&old_vault) {
+                                    let _ = src.purge_raw_archive(&old_rel, &job.source.sha256);
                                 }
                             }
                         }
                     }
+                    job.vault = Some(v.clone());
                 } else if matches!(d, RouteDecision::Skip { .. }) {
                     if let Some(old_rel) = self.queue.get_json::<String>(&id, "archive")? {
                         let av = self.queue.get_json::<String>(&id, "archive_vault")?.or_else(|| job.vault.clone());
@@ -574,7 +647,12 @@ impl Engine {
             }
             Stage::Apply => {
                 let _gate = self.write_gate(&id)?;
+                self.rollback_pending_write(&id)?;
                 let mut plan: WritePlan = self.queue.get_json(&id, "plan")?.ok_or_else(|| VkError::Other("plan manquant".into()))?;
+                if let Some(written) = self.queue.get_json::<Vec<String>>(&id, "applied")? {
+                    self.index_written(&plan.vault, &written);
+                    return Ok(Flow::Next);
+                }
                 let vault = self.open_vault(&plan.vault)?;
                 if self.profile().vault(&plan.vault).map(|v| v.git_snapshot).unwrap_or(false) {
                     let _vlock = vault.lock_guard();
@@ -582,9 +660,10 @@ impl Engine {
                         self.hub.log("warn", format!("snapshot git impossible : {e}"));
                     }
                 }
-                let report = match vault.apply(&plan, &today()) {
+                let written = match self.apply_journaled(&id, &vault, &plan, "applied") {
                     Ok(r) => r,
                     Err(VkError::Conflict(path)) => {
+                        self.rollback_pending_write(&id)?;
                         // Modifié entre-temps (Obsidian, synchro) : on replanifie et on redemande une revue.
                         vk_plan::rebase(&mut plan, &vault)?;
                         self.queue.put_json(&id, "plan", &plan)?;
@@ -596,13 +675,15 @@ impl Engine {
                     }
                     Err(e) => return Err(e),
                 };
-                self.queue.record_undo(&id, &plan.vault, &report.undo)?;
-                self.queue.put_json(&id, "applied", &report.written)?;
-                self.index_written(&plan.vault, &report.written); // index de recherche (best effort)
+                self.index_written(&plan.vault, &written); // index de recherche (best effort)
                 Ok(Flow::Next)
             }
             Stage::Garden => {
                 let _gate = self.write_gate(&id)?;
+                self.rollback_pending_write(&id)?;
+                if self.queue.get_artifact(&id, "garden_applied")?.is_some() {
+                    return Ok(Flow::Next);
+                }
                 let written: Vec<String> = self.queue.get_json(&id, "applied")?.unwrap_or_default();
                 let profile = self.profile();
                 let vcfg = job.vault.as_deref().and_then(|v| profile.vault(v)).cloned();
@@ -611,12 +692,14 @@ impl Engine {
                     let only: Vec<String> = written.iter().map(|w| w.trim_end_matches(".md").to_string()).collect();
                     let r = self.open_vault(v).and_then(|vault| {
                         if let Some(plan) = vk_garden::autolink_plan_with(&vault, vcfg.as_ref(), Some(&only), 5, true)? {
-                            let rep = vault.apply(&plan, &today())?;
-                            self.queue.record_undo(&id, v, &rep.undo)?;
+                            self.apply_journaled(&id, &vault, &plan, "garden_applied")?;
                         }
                         Ok(())
                     });
                     if let Err(e) = r {
+                        if self.queue.get_artifact(&id, "write_intent")?.is_some() {
+                            return Err(e);
+                        }
                         self.hub.log("warn", format!("jardinage : {e}"));
                     }
                 }

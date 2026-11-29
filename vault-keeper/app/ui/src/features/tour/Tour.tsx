@@ -48,37 +48,46 @@ export function Tour({ index, onPrev, onNext, onSkip, go }: Props) {
     setPlace((o) => (o.side === p.side && o.x === p.x && o.y === p.y ? o : p));
   }, [step]);
 
-  // change de page, amène la cible à l'écran, puis suit sa position quelques instants (défilement doux)
+  // Wait for the lazy route and its target before placing the spotlight.
   useEffect(() => {
     let raf = 0;
-    let stop = false;
-    let t: ReturnType<typeof setTimeout> | undefined;
+    let target: HTMLElement | null = null;
     setShown(false);
     if (step.page) go(step.page);
-    t = setTimeout(
-      () => {
-        if (stop) return;
-        findTarget(step.target)?.scrollIntoView({ block: "center", inline: "nearest", behavior: reduced() ? "auto" : "smooth" });
-        const t0 = performance.now();
-        const loop = () => {
-          if (stop) return;
-          measure();
-          if (performance.now() - t0 < 700) raf = requestAnimationFrame(loop);
-        };
-        loop();
-        setShown(true);
-        nextRef.current?.focus({ preventScroll: true });
-      },
-      step.page ? 90 : 0,
-    );
+
+    const followTarget = () => {
+      if (target) return;
+      if (step.page && !document.querySelector(`[data-screen-ready="${CSS.escape(step.page)}"]`)) return;
+      target = findTarget(step.target);
+      if (!target) return;
+      target.scrollIntoView({ block: "center", inline: "nearest", behavior: reduced() ? "auto" : "smooth" });
+      const started = performance.now();
+      const loop = () => {
+        measure();
+        if (performance.now() - started < 700) raf = requestAnimationFrame(loop);
+      };
+      loop();
+      setShown(true);
+    };
+    const observer = new MutationObserver(followTarget);
+    observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-screen-ready", "hidden"] });
+    const timeout = window.setTimeout(() => {
+      // Keep the step usable if a feature is unavailable or takes a long time to load.
+      if (target) return;
+      measure();
+      setShown(true);
+    }, 3000);
+    followTarget();
     return () => {
-      stop = true;
-      clearTimeout(t);
+      observer.disconnect();
+      window.clearTimeout(timeout);
       cancelAnimationFrame(raf);
     };
-    // go est stable pour la durée d'une étape
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [step, measure]);
+  }, [go, step, measure]);
+
+  useEffect(() => {
+    if (shown) nextRef.current?.focus({ preventScroll: true });
+  }, [shown]);
 
   // recalcul sur redimensionnement / défilement / changement de taille de la cible
   useLayoutEffect(() => {

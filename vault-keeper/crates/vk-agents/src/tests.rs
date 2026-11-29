@@ -66,6 +66,20 @@ fn timeout_kills_process_tree() {
 
 #[cfg(unix)]
 #[test]
+fn timeout_also_covers_output_after_the_parent_exits() {
+    let d = tempfile::tempdir().unwrap();
+    let p = fake_agent(d.path(), "sleep 5 & exit 0");
+    let started = Instant::now();
+    let r = run_sandboxed(
+        RunSpec { program: &p, args: vec![], stdin: None, extra_env: &[], timeout: Duration::from_millis(250), cwd: None },
+        &CancelToken::new(),
+    );
+    assert!(r.is_err());
+    assert!(started.elapsed() < Duration::from_secs(2));
+}
+
+#[cfg(unix)]
+#[test]
 fn cancel_is_fast() {
     let d = tempfile::tempdir().unwrap();
     let p = fake_agent(d.path(), "sleep 30");

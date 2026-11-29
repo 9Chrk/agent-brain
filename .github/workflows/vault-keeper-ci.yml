@@ -9,6 +9,9 @@ permissions:
 defaults:
   run:
     working-directory: vault-keeper
+concurrency:
+  group: vault-keeper-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   lint:
@@ -38,16 +41,18 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with: { workspaces: vault-keeper }
       - name: Tests du cœur (unitaires, sécurité, bout en bout, zéro réseau)
-        run: cargo test --workspace --exclude vault-keeper-app
+        run: cargo test --locked --workspace --exclude vault-keeper-app
         env: { VK_SECRETS: memory }
-      - name: Vérification de compilation Tauri (macOS / Windows)
-        if: matrix.os != 'ubuntu-latest'
-        run: mkdir -p app/ui/dist && cargo check -p vault-keeper-app
       - uses: actions/setup-node@v4
-        with: { node-version: 22, cache: npm, cache-dependency-path: vault-keeper/app/ui/package-lock.json }
+        with: { node-version: 24, cache: npm, cache-dependency-path: vault-keeper/app/ui/package-lock.json }
       - run: npm --prefix app/ui ci
       - run: npm --prefix app/ui test
-      - run: npm --prefix app/ui run typecheck
+      - run: npm --prefix app/ui run build
+      - name: Dépendances Tauri (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev libdbus-1-dev
+      - name: Vérification de compilation Tauri
+        run: cargo check --locked -p vault-keeper-app
 
   supply-chain:
     runs-on: ubuntu-latest
@@ -56,7 +61,8 @@ jobs:
       - uses: EmbarkStudios/cargo-deny-action@v2
         with: { manifest-path: vault-keeper/Cargo.toml, command: check }
       - uses: actions/setup-node@v4
-        with: { node-version: 22 }
+        with: { node-version: 24 }
+      - run: npm --prefix app/ui ci
       - run: npm --prefix app/ui audit --audit-level=low
 
   bindings-up-to-date:

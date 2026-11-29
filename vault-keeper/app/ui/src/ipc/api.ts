@@ -1,3 +1,4 @@
+import { shareEventListener } from "./eventChannel";
 // Couche IPC typée. Les types de domaine sont GÉNÉRÉS depuis Rust
 // (`./generated`, via `just gen-bindings`) : ne pas les éditer à la main.
 // Hors Tauri (navigateur, tests), un backend simulé est utilisé.
@@ -237,6 +238,9 @@ export interface Question {
 }
 export type Answer = string[] | string;
 
+/** Preview, plan, prompt and revision read from a single plan snapshot. */
+export type ReviewSnapshot = [OpPreview[], WritePlan, string | null, string];
+
 export interface Backend {
   status(): Promise<Status>;
   listJobs(state?: JobState, limit?: number): Promise<Job[]>;
@@ -245,7 +249,8 @@ export interface Backend {
   preview(job: string): Promise<OpPreview[]>;
   planOf(job: string): Promise<WritePlan | null>;
   promptOf(job: string): Promise<string | null>;
-  approve(job: string, plan?: WritePlan): Promise<Job>;
+  reviewSnapshot(job: string): Promise<ReviewSnapshot>;
+  approve(job: string, plan?: WritePlan, expectedRevision?: string): Promise<Job>;
   reject(job: string): Promise<void>;
   sendToInbox(job: string): Promise<Job>;
   retry(job: string): Promise<void>;
@@ -335,7 +340,8 @@ function tauriBackend(invoke: Invoke, listen: (cb: (e: Event) => void) => Promis
     preview: (job) => invoke("preview", { job }),
     planOf: (job) => invoke("plan_of", { job }),
     promptOf: (job) => invoke("prompt_of", { job }),
-    approve: (job, plan) => invoke("approve", { job, plan: plan ?? null }),
+    reviewSnapshot: (job) => invoke("review_snapshot", { job }),
+    approve: (job, plan, expectedRevision) => invoke("approve", { job, plan: plan ?? null, expectedRevision: expectedRevision ?? null }),
     reject: (job) => invoke("reject", { job }),
     sendToInbox: (job) => invoke("send_to_inbox", { job }),
     retry: (job) => invoke("retry", { job }),
@@ -391,54 +397,41 @@ function tauriBackend(invoke: Invoke, listen: (cb: (e: Event) => void) => Promis
   };
 }
 
-let backend: Backend | null = null;
+let backend: Promise<Backend> | null = null;
 
 export function isTauri(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }
 
-export async function api(): Promise<Backend> {
-  if (backend) return backend;
+async function createBackend(): Promise<Backend> {
   if (isTauri()) {
     const core = await import("@tauri-apps/api/core");
     const ev = await import("@tauri-apps/api/event");
-    const subs = new Set<(e: Event) => void>();
-    let unlisten: (() => void) | null = null;
-    let attaching: Promise<void> | null = null;
-    const onEvent = async (cb: (e: Event) => void) => {
-      subs.add(cb);
-      if (!unlisten && !attaching) {
-        attaching = ev.listen<Event>("vk-event", (m) => {
-          for (const fn of subs) fn(m.payload);
-        }).then((u) => {
-          unlisten = u;
-          attaching = null;
-        });
-      }
-      if (attaching) await attaching;
-      return () => {
-        subs.delete(cb);
-        if (subs.size === 0 && unlisten) {
-          unlisten();
-          unlisten = null;
-        }
-      };
-    };
-    backend = tauriBackend(core.invoke as Invoke, onEvent);
-  } else if (import.meta.env.VITE_VK_MOCK === "1") {
-    // Dev uniquement (`npm run dev:mock`) : backend de démo riche, jamais embarqué en production.
-    backend = (await import("./demo")).demoBackend();
-  } else if (import.meta.env.DEV) {
-    backend = (await import("./mock")).mockBackend();
-  } else {
-    throw new Error("Environnement Tauri requis en production");
+    const onEvent = shareEventListener<Event>((receive) =>
+      ev.listen<Event>("vk-event", (message) => receive(message.payload)),
+    );
+    return tauriBackend(core.invoke as Invoke, onEvent);
   }
-  return backend;
+  if (import.meta.env.DEV && import.meta.env.VITE_VK_MOCK === "1") {
+    return (await import("./demo")).demoBackend();
+  }
+  if (import.meta.env.DEV) return (await import("./mock")).mockBackend();
+  throw new Error("Ouvre Vault Keeper depuis l’application de bureau.");
+}
+
+export function api(): Promise<Backend> {
+  if (backend) return backend;
+  const pending = createBackend().catch((error) => {
+    if (backend === pending) backend = null;
+    throw error;
+  });
+  backend = pending;
+  return pending;
 }
 
 /** Pour les tests. */
 export function setBackend(b: Backend | null) {
-  backend = b;
+  backend = b ? Promise.resolve(b) : null;
 }
 
 /** Affichage compact des nombres de tokens (12 345 → « 12,3 k »). */

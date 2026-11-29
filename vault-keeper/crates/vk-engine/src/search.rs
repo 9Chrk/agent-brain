@@ -112,6 +112,9 @@ impl Engine {
                 keep.push(rel);
             }
             changed += self.queue.remove_missing(&id, &keep)?;
+            if self.profile().vault(&id).is_none_or(|cfg| cfg.root() != v.root()) {
+                self.queue.purge_search_vault(&id)?;
+            }
         }
         Ok(changed)
     }
@@ -119,16 +122,32 @@ impl Engine {
     /// Recherche plein texte (et hybride FTS5 + sémantique RRF si `app.embed_model` local est actif).
     /// Si l'index est vide pour la portée demandée, il est construit paresseusement avant la requête.
     pub fn search(&self, query: &str, vault: Option<&str>, limit: usize) -> VkResult<Vec<SearchHit>> {
-        if self.queue.indexed_count(vault)? == 0 {
-            self.reindex(vault)?;
+        let profile = self.profile();
+        let active: Vec<String> = profile.vaults.iter().map(|cfg| cfg.id.clone()).collect();
+        if let Some(id) = vault {
+            if profile.vault(id).is_none() {
+                return Err(vk_types::VkError::Config(format!("coffre inconnu : {id}")));
+            }
+            if self.queue.indexed_count(Some(id))? == 0 {
+                self.reindex(Some(id))?;
+            }
+        } else {
+            for id in &active {
+                if self.queue.indexed_count(Some(id))? == 0 {
+                    self.reindex(Some(id))?;
+                }
+            }
         }
-        let fts_hits = self.queue.search(query, vault, limit)?;
+        let fts_hits = self.queue.search_scoped(query, vault, Some(&active), limit)?;
+        if !vk_queue::search::supports_semantic_search(query) {
+            return Ok(fts_hits);
+        }
         if let Some((prov_id, base, model)) = self.local_embed_cfg() {
             if self.queue.embedding_count(vault, &model).unwrap_or(0) > 0 {
                 if let Ok(guard) = vk_llm::EgressGuard::from_profile(&self.profile()) {
                     let http = vk_llm::GuardedHttp::new(guard, self.egress_sink());
                     if let Ok(qvec) = http.embed_local_ollama(&prov_id, &base, &model, query) {
-                        if let Ok(sem_hits) = self.queue.semantic_search(&qvec, &model, vault, limit) {
+                        if let Ok(sem_hits) = self.queue.semantic_search_scoped(&qvec, &model, vault, Some(&active), limit) {
                             if !sem_hits.is_empty() {
                                 return Ok(vk_queue::search::hybrid_fuse_rrf(fts_hits, sem_hits, limit));
                             }

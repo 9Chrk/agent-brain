@@ -165,7 +165,6 @@ impl Engine {
         &self,
         job_id: &str,
         provider: &dyn Provider,
-        pcfg: Option<&vk_config::ProviderCfg>,
         model: &Option<String>,
         provider_id: &str,
         sens: Sensitivity,
@@ -209,10 +208,6 @@ impl Engine {
                 model: model.clone(),
                 local: self.local_hints_for(provider_id),
             };
-            if let Some(pc) = pcfg {
-                let est = self.cost_of(provider, &req);
-                crate::budget::check(self, pc, est.input_tokens + est.output_tokens, est.cost_usd)?;
-            }
             match self.call_validated(job_id, provider, &req, &schema, &parse) {
                 Ok(s) => summaries.push(format!("### Partie {}/{total}\n{s}", idx + 1)),
                 Err(e @ (VkError::Paused(_) | VkError::Cancelled | VkError::Budget(_))) => return Err(e),
@@ -387,17 +382,9 @@ impl Engine {
                 r.system.push_str(
                     "\n\nATTENTION : ta réponse précédente était invalide. Respecte strictement le schéma et la liste de dossiers.",
                 );
-                if let Some(pc) = self.profile().provider(provider.id()) {
-                    let est = self.cost_of(provider, &r);
-                    crate::budget::check(self, pc, est.input_tokens + est.output_tokens, est.cost_usd)?;
-                }
             }
-            let est = self.cost_of(provider, &r);
-            self.set_inflight(job, Some((provider.id().to_string(), est.input_tokens + est.output_tokens, est.cost_usd)));
-            let call_res = provider.call_json(&r, schema, &self.cancel_token_for_job(job, provider.id()));
-            self.set_inflight(job, None);
-            let (v, u) = call_res?;
-            self.record_usage_of(job, std::slice::from_ref(&u))?;
+            let cancel = self.cancel_token_for_job(job, provider.id());
+            let (v, _) = self.call_budgeted(provider, &r, schema, &cancel)?;
             match parse(&v) {
                 Ok(o) => return Ok(o),
                 Err(e) => last_err = Some(e),
@@ -493,7 +480,7 @@ impl Engine {
         let redactor = self.redactor();
         let provider = self.provider(&provider_id)?;
         let mut body: String = if matches!(action, ActionKind::Create | ActionKind::Split) && text.chars().count() > pipe.max_input_chars {
-            self.map_reduce_long_text(&id, provider.as_ref(), pcfg.as_ref(), &model, &provider_id, sens, &text, pipe.max_input_chars)?
+            self.map_reduce_long_text(&id, provider.as_ref(), &model, &provider_id, sens, &text, pipe.max_input_chars)?
         } else {
             text.chars().take(pipe.max_input_chars).collect()
         };
@@ -514,9 +501,6 @@ impl Engine {
             local: self.local_hints_for(&provider_id),
         };
         let est = self.cost_of(provider.as_ref(), &req);
-        if let Some(pc) = &pcfg {
-            crate::budget::check(self, pc, est.input_tokens + est.output_tokens, est.cost_usd)?;
-        }
         self.queue.put_artifact(&id, "prompt", format!("[système]\n{}\n\n[document]\n{}", req.system, req.prompt).as_bytes())?;
         self.queue.put_json(&id, "estimate", &est)?;
         self.hub.emit(Event::CostEstimated {
@@ -605,7 +589,6 @@ impl Engine {
         let attempt = (|| -> VkResult<ActionOutput> {
             let provider = self.provider(&rv.provider)?;
             let est = self.cost_of(provider.as_ref(), &rreq);
-            crate::budget::check(self, &rcfg, est.input_tokens + est.output_tokens, est.cost_usd)?;
             self.hub.emit(Event::CostEstimated {
                 job_id: id.clone(),
                 provider: est.provider,

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { CortexGraphData, Job } from "../../../ipc/api";
 import { MOCK_CORTEX } from "../../../ipc/mock-cortex";
 import { buildDust, corticalFold, evaluateHemisphere, mulberry32, projectDirection } from "./anatomy";
-import { buildGraph, buildGraphFromReal, cortexFromVaults, nodeForJob, edgeStates, ghostHubs, hopsFrom, jobNode, labelNeighbors, placeLabels, snapshot, sparkPaths, sparks } from "./graph";
+import { buildGraph, buildGraphFromReal, cortexActivity, cortexFromVaults, nodeForJob, edgeStates, ghostHubs, hopsFrom, jobNode, labelNeighbors, placeLabels, snapshot, sparkPaths, sparks } from "./graph";
 
 describe("anatomie", () => {
   it("mulberry32 est déterministe et dans [0, 1)", () => {
@@ -234,6 +234,14 @@ describe("graphe réel des coffres (Option A)", () => {
     expect(algebre?.inCount).toBe(1);
     expect(algebre?.outCount).toBe(1);
     expect(algebre?.words).toBe(420);
+    const yesterday = new Date(nowMs - 86_400_000).toISOString();
+    const activity = cortexActivity(data, algebre!, [
+      { vault: "main", updated_at: yesterday },
+      { vault: "other", updated_at: new Date(nowMs - 86_400_000 * 3).toISOString() },
+    ], nowMs);
+    expect(activity[12]).toBeGreaterThan(0.06);
+    expect(activity[10]).toBe(0.06);
+    expect(algebre!.spark[12]).toBe(0.06);
     // Le vrai wikilink Algèbre <-> Cortex existe dans le graphe.
     expect(algebre!.neighbors.has(cortex!.index)).toBe(true);
   });

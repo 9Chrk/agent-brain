@@ -520,6 +520,12 @@ export function demoBackend(search: string = typeof location !== "undefined" ? l
       if (["queued", "paused", "skipped", "cancelled"].includes(j.state)) return null;
       return PROMPT_TEXT(j.source.name, w.meta.get(j.id)?.chapter ?? j.source.name, spec.long);
     },
+    reviewSnapshot: async (id) => {
+      const plan = await b.planOf(id);
+      if (!plan) throw new Error("Plan introuvable pour ce job.");
+      const [preview, prompt] = await Promise.all([b.preview(id), b.promptOf(id)]);
+      return [preview, plan, prompt, JSON.stringify(plan)];
+    },
     approve: async (id, plan) => finishApply(byId(id), plan),
     reject: async (id) => {
       const j = byId(id);

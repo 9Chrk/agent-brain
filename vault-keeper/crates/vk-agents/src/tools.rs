@@ -3,6 +3,7 @@
 //! Ils tournent hors ligne ; l'app ne les télécharge jamais.
 
 use crate::{run_sandboxed, which, RunSpec};
+use std::io::Write;
 use std::path::Path;
 use std::sync::OnceLock;
 use std::time::Duration;
@@ -22,6 +23,19 @@ pub fn run(tool: &str, input: &Path, lang: &str, cancel: &CancelToken) -> VkResu
     run_with_model(tool, input, lang, None, cancel)
 }
 
+pub fn transcribe_bytes(raw: &[u8], name: &str, lang: &str, model: Option<&str>, cancel: &CancelToken) -> VkResult<String> {
+    let ext = Path::new(name)
+        .extension()
+        .and_then(|e| e.to_str())
+        .filter(|e| e.len() <= 10 && e.bytes().all(|c| c.is_ascii_alphanumeric()))
+        .unwrap_or("audio");
+    let mut input =
+        tempfile::Builder::new().suffix(&format!(".{ext}")).tempfile().map_err(|e| VkError::Other(format!("audio temporaire : {e}")))?;
+    input.write_all(raw).map_err(|e| VkError::Other(format!("audio temporaire : {e}")))?;
+    let path = input.into_temp_path();
+    run_with_model("transcribe", &path, lang, model, cancel)
+}
+
 /// Comme [`run`], avec un chemin de modèle Whisper explicite issu du profil (repli sur `VK_WHISPER_MODEL`).
 /// Si le fichier audio/vidéo n'est pas déjà un `.wav` et que `ffmpeg` est installé, il est transcodé
 /// automatiquement en WAV 16 kHz mono dans un dossier temporaire isolé avant l'appel à `whisper-cli`.
@@ -32,8 +46,7 @@ pub fn run_with_model(tool: &str, input: &Path, lang: &str, whisper_model: Optio
             ocr_image(&bytes, lang, Duration::from_secs(300), cancel)
         }
         "transcribe" => {
-            let bin = which("whisper-cli")
-                .ok_or_else(|| VkError::Other("transcription indisponible : installez whisper.cpp (optionnel)".into()))?;
+            let bin = which("whisper-cli").ok_or_else(|| VkError::Other(WHISPER_MISSING.into()))?;
             let model = whisper_model
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
@@ -100,6 +113,9 @@ pub fn run_with_model(tool: &str, input: &Path, lang: &str, whisper_model: Optio
                 },
                 cancel,
             )?;
+            if out.status != Some(0) {
+                return Err(VkError::Other(format!("whisper-cli a échoué (code {:?})", out.status)));
+            }
             Ok(out.stdout)
         }
         other => Err(VkError::Other(format!("outil inconnu : {other}"))),
@@ -109,6 +125,8 @@ pub fn run_with_model(tool: &str, input: &Path, lang: &str, whisper_model: Optio
 /// Message affiché (et enregistré sur le job `Skipped`) quand tesseract est absent.
 pub const OCR_MISSING: &str = "OCR indisponible : tesseract n'est pas installé. macOS : `brew install tesseract tesseract-lang` · \
 Linux : `sudo apt install tesseract-ocr tesseract-ocr-fra` · puis relance les jobs : `vk retry --failed`";
+
+pub const WHISPER_MISSING: &str = "transcription indisponible : installez whisper.cpp, puis relancez les jobs : `vk retry --failed`";
 
 /// Le message d'un job `Skipped` indique-t-il un outil local absent (OCR, transcription) ?
 /// Ces jobs repartent avec `vk retry --failed` une fois l'outil installé.

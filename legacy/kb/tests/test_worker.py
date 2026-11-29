@@ -3,6 +3,7 @@ import json
 import os
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from kb import worker
 from kb import vaultlib as V
@@ -10,6 +11,11 @@ from kb import vaultlib as V
 
 class TestWorkerLogic(unittest.TestCase):
     def test_apply_fact_confirmed_vs_hypothesis(self):
+        vault = tempfile.TemporaryDirectory()
+        self.addCleanup(vault.cleanup)
+        vault_path = patch.object(V, "vault_path", return_value=vault.name)
+        vault_path.start()
+        self.addCleanup(vault_path.stop)
         # Un fait 'hypothesis' ne doit PAS être consolidé
         hyp_fact = {
             "type": "architecture_decision",
@@ -38,10 +44,6 @@ class TestWorkerLogic(unittest.TestCase):
         note_path = V.resolve_note("AgentMemory", rel)
         self.assertIsNotNone(note_path)
         self.assertTrue(os.path.isfile(note_path))
-
-        # Nettoyage
-        if note_path and os.path.exists(note_path):
-            os.remove(note_path)
 
     def test_parse_spool_transcript(self):
         with tempfile.NamedTemporaryFile("w", delete=False) as tf:

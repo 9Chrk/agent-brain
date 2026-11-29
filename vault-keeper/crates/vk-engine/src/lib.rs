@@ -150,9 +150,6 @@ pub struct Engine {
     cancel_provider: Mutex<BTreeMap<String, CancelToken>>,
     /// Jobs en cours de traitement : jeton d'annulation propre au job + drapeau « purgé ».
     active: Mutex<BTreeMap<String, ActiveJob>>,
-    /// Sérialise les écritures du pipeline (archive, apply, jardinage) avec `purge` :
-    /// après une purge, plus aucune écriture du job n'est possible.
-    write_gate: Mutex<()>,
     lock_dir: PathBuf,
     /// Régulation thermique (Lot E1) : gouverneur + sonde, voir `thermal.rs`.
     pub(crate) thermal: Arc<thermal::Thermal>,
@@ -162,7 +159,6 @@ pub struct Engine {
 pub(crate) struct ActiveJob {
     pub token: CancelToken,
     pub purged: bool,
-    pub inflight: Option<(String, u64, f64)>,
 }
 
 /// Résultat d'une purge.
@@ -179,15 +175,15 @@ pub struct PurgeReport {
     pub archive_note: Option<String>,
 }
 
+pub type ReviewSnapshot = (Vec<OpPreview>, WritePlan, Option<String>, String);
+
 impl Engine {
-    /// Ouvre le moteur : profil (défaut si absent), base, reprise après crash (uniquement si aucun démon actif ne tient `daemon.lock`).
+    /// Ouvre le moteur et reprend les jobs abandonnés si aucun exécutant n'est actif.
     pub fn open(paths: AppPaths, presets_dir: PathBuf, secrets: Arc<dyn SecretStore>) -> VkResult<Arc<Self>> {
         paths.ensure()?;
         let profile = if paths.profile().exists() { Profile::load(&paths.profile())? } else { Profile::default() };
         let queue = Arc::new(Queue::open(&paths.db())?);
         let lock_dir = paths.data_dir.join("locks");
-        let daemon_alive = vk_vault::is_file_locked(&lock_dir.join("daemon.lock"));
-        let recovered = if daemon_alive { 0 } else { queue.recover()? };
         let hub = Arc::new(EventHub::default());
         hub.set_log_file(paths.logs_dir.join("vk.log"));
         let pricing = Arc::new(load_pricing(&paths, &presets_dir));
@@ -215,15 +211,40 @@ impl Engine {
             cancel_global: RwLock::new(cancel_global),
             cancel_provider: Mutex::new(BTreeMap::new()),
             active: Mutex::new(BTreeMap::new()),
-            write_gate: Mutex::new(()),
             lock_dir,
             thermal,
         });
-        let recovered = if daemon_alive { 0 } else { recovered + e.recover_derived()? };
-        if recovered > 0 {
-            e.hub.log("info", format!("{recovered} job(s) repris après un arrêt inattendu"));
-        }
+        e.recover_abandoned_jobs()?;
         Ok(e)
+    }
+
+    fn recover_abandoned_jobs(&self) -> VkResult<()> {
+        if vk_vault::is_file_locked(&self.lock_dir.join("daemon.lock")) {
+            return Ok(());
+        }
+        let Some(_owner) = vk_vault::try_lock_exclusive(&self.lock_dir.join("jobs.lock"))? else {
+            return Ok(());
+        };
+        let pending = self.queue.pending_write_jobs()?;
+        if !pending.is_empty() {
+            let _gate = self.lock_writes()?;
+            for id in pending {
+                if let Err(err) = self.rollback_pending_write(&id) {
+                    let msg = self.redactor().scrub(&format!("écriture interrompue : {err}"));
+                    if let Some(mut job) = self.queue.get(&id)? {
+                        job.state = JobState::Failed;
+                        job.last_error = Some(msg.clone());
+                        self.queue.update_unless_cancelled(&job)?;
+                    }
+                    self.hub.log("error", format!("{id} : {msg}"));
+                }
+            }
+        }
+        let recovered = self.queue.recover()? + self.recover_derived()?;
+        if recovered > 0 {
+            self.hub.log("info", format!("{recovered} job(s) repris après un arrêt inattendu"));
+        }
+        Ok(())
     }
 
     pub fn profile(&self) -> Profile {
@@ -254,6 +275,13 @@ impl Engine {
         }
         let guard = EgressGuard::from_profile(&p)?;
         p.save(&self.paths.profile())?;
+        for old in &slot.vaults {
+            if p.vault(&old.id).is_none_or(|next| next.root() != old.root()) {
+                if let Err(error) = self.queue.purge_search_vault(&old.id) {
+                    self.hub.log("warn", format!("index de recherche de {} non nettoyé : {error}", old.id));
+                }
+            }
+        }
         let sink: Arc<dyn EgressSink> = Arc::new(AuditSink { queue: self.queue.clone(), hub: self.hub.clone() });
         *self.http.write().unwrap_or_else(|x| x.into_inner()) = GuardedHttp::new(guard, sink);
         *self.redactor_cache.write().unwrap_or_else(|x| x.into_inner()) =
@@ -465,6 +493,9 @@ impl Engine {
 
     /// Traite le prochain job exécutable. Renvoie son id, ou `None` si rien à faire.
     pub fn run_once(&self) -> VkResult<Option<JobId>> {
+        // Une autre CLI peut ouvrir la base pendant le traitement ; elle ne doit pas
+        // confondre un job encore possédé avec un job laissé par un processus arrêté.
+        let _owner = vk_vault::lock_shared(&self.lock_dir.join("jobs.lock"))?;
         self.maybe_rollover_budget_day()?;
         if self.queue.is_paused(&PauseScope::Global)? {
             // En pause globale, seules les étapes gratuites avancent (jusqu'à Redact).
@@ -573,32 +604,6 @@ impl Engine {
         Ok(n)
     }
 
-    pub(crate) fn set_inflight(&self, job: &str, inflight: Option<(String, u64, f64)>) {
-        if let Some(a) = self.active.lock().unwrap_or_else(|x| x.into_inner()).get_mut(job) {
-            a.inflight = inflight;
-        }
-    }
-
-    /// Somme des `(tokens, cost_usd)` actuellement en vol pour `provider` (`None` = tous les fournisseurs non locaux).
-    pub(crate) fn inflight_usage_for(&self, provider: Option<&str>) -> (u64, f64) {
-        let profile = self.profile();
-        let active = self.active.lock().unwrap_or_else(|x| x.into_inner());
-        let mut tok = 0u64;
-        let mut cost = 0.0f64;
-        for a in active.values() {
-            let Some((pid, t, c)) = &a.inflight else { continue };
-            let include = match provider {
-                Some(want) => pid == want,
-                None => profile.provider(pid).is_some_and(|p| p.kind != ProviderKind::Local),
-            };
-            if include {
-                tok += *t;
-                cost += *c;
-            }
-        }
-        (tok, cost)
-    }
-
     pub(crate) fn cancel_token_for(&self, provider: &str) -> CancelToken {
         // Jeton combiné : annulé si la pause globale OU celle du fournisseur est déclenchée.
         let g = self.cancel_global.read().unwrap_or_else(|p| p.into_inner()).clone();
@@ -632,12 +637,16 @@ impl Engine {
     }
 
     /// Verrou d'écriture du pipeline ; `Cancelled` si le job a été annulé / purgé entre-temps.
-    pub(crate) fn write_gate(&self, job: &str) -> VkResult<std::sync::MutexGuard<'_, ()>> {
-        let g = self.write_gate.lock().unwrap_or_else(|x| x.into_inner());
+    pub(crate) fn write_gate(&self, job: &str) -> VkResult<vk_vault::FileLock> {
+        let g = self.lock_writes()?;
         match self.queue.get(job)? {
             Some(j) if j.state != JobState::Cancelled => Ok(g),
             _ => Err(VkError::Cancelled),
         }
+    }
+
+    fn lock_writes(&self) -> VkResult<vk_vault::FileLock> {
+        vk_vault::lock_exclusive(&self.lock_dir.join("writes.lock"))
     }
 
     /// Fournisseurs en pause : pauses utilisateur (persistées) + fournisseurs locaux
@@ -666,6 +675,7 @@ impl Engine {
         let cfg = profile.provider(id).ok_or_else(|| VkError::Config(format!("fournisseur inconnu : {id}")))?;
         if cfg.kind == ProviderKind::Agent {
             let mut denied_paths: Vec<PathBuf> = profile.vaults.iter().map(|v| v.root()).collect();
+            denied_paths.extend([self.paths.data_dir.clone(), self.paths.config_dir.clone()]);
             for s in ["~/.ssh", "~/.gnupg", "~/.aws"] {
                 let p = vk_config::expand_home(s);
                 if p.exists() {
@@ -703,9 +713,7 @@ impl Engine {
         };
         let schema =
             serde_json::json!({"type":"object","additionalProperties":false,"required":["ok"],"properties":{"ok":{"type":"boolean"}}});
-        let (_, u) = p.call_json(&req, &schema, &self.cancel_token_for(id))?;
-        self.queue.record_usage(&u)?;
-        self.hub.emit(Event::UsageRecorded { usage: u.clone() });
+        let (_, u) = self.call_budgeted(p.as_ref(), &req, &schema, &self.cancel_token_for(id))?;
         Ok(u)
     }
 
@@ -831,6 +839,14 @@ impl Engine {
         self.open_vault(&plan.vault)?.preview(&plan, &today())
     }
 
+    /// Calcule l'aperçu depuis la même révision du plan que celle envoyée à la revue.
+    pub fn review_snapshot(&self, job: &str) -> VkResult<ReviewSnapshot> {
+        let bytes = self.review_plan_bytes(job, None)?;
+        let plan: WritePlan = serde_json::from_slice(&bytes).map_err(|e| VkError::Other(e.to_string()))?;
+        let preview = self.open_vault(&plan.vault)?.preview(&plan, &today())?;
+        Ok((preview, plan, self.prompt_of(job)?, vk_ingest::sha256_hex(&bytes)))
+    }
+
     /// Prompt exact envoyé (ou à envoyer) au LLM — option « voir ce qui part ».
     pub fn prompt_of(&self, job: &str) -> VkResult<Option<String>> {
         Ok(self.queue.get_artifact(job, "prompt")?.map(|b| String::from_utf8_lossy(&b).into_owned()))
@@ -838,21 +854,33 @@ impl Engine {
 
     /// Accepte un plan en revue (éventuellement modifié par l'utilisateur).
     pub fn approve(&self, job: &str, edited: Option<WritePlan>) -> VkResult<Job> {
-        let cur = self.queue.get(job)?.ok_or_else(|| VkError::Other("job inconnu".into()))?;
-        if cur.state != JobState::NeedsReview {
-            return Err(VkError::Other(format!("job {job} n'est pas en revue ({})", cur.state.as_str())));
+        self.approve_review(job, edited, None)
+    }
+
+    pub fn approve_review(&self, job: &str, edited: Option<WritePlan>, revision: Option<&str>) -> VkResult<Job> {
+        let original = self.review_plan_bytes(job, revision)?;
+        self.approve_revision(job, &original, edited)
+    }
+
+    fn review_plan_bytes(&self, job: &str, revision: Option<&str>) -> VkResult<Vec<u8>> {
+        let bytes = self.queue.get_artifact(job, "plan")?.ok_or_else(|| VkError::Other("plan manquant".into()))?;
+        if revision.is_some_and(|r| vk_ingest::sha256_hex(&bytes) != r) {
+            return Err(VkError::Conflict(format!("le plan du job {job} a changé, rouvrir son aperçu")));
         }
-        if let Some(mut p) = edited {
+        Ok(bytes)
+    }
+
+    fn approve_revision(&self, job: &str, original: &[u8], mut edited: Option<WritePlan>) -> VkResult<Job> {
+        let _owner = vk_vault::lock_shared(&self.lock_dir.join("jobs.lock"))?;
+        if let Some(p) = edited.as_mut() {
             // Un plan édité garde le job, le coffre et les empreintes `base` des notes déjà visées.
-            let orig = self.plan_of(job)?.ok_or_else(|| VkError::Other("plan manquant".into()))?;
+            let orig: WritePlan = serde_json::from_slice(original).map_err(|e| VkError::Other(e.to_string()))?;
             p.job_id = orig.job_id;
             p.vault = orig.vault;
             let v = self.open_vault(&p.vault)?;
-            vk_plan::rebase_preserving(&mut p, &orig.base, &v)?;
-            self.queue.put_json(job, "plan", &p)?;
+            vk_plan::rebase_preserving(p, &orig.base, &v)?;
         }
-        self.queue.put_json(job, "approved", &true)?;
-        let j = self.queue.claim_for_apply(job)?;
+        let j = self.queue.claim_for_apply(job, original, edited.as_ref())?;
         self.emit_job(&j);
         let id = j.id.clone();
         self.process(j);
@@ -860,18 +888,21 @@ impl Engine {
     }
 
     pub fn reject(&self, job: &str) -> VkResult<()> {
-        if let Some(j) = self.queue.set_state(job, JobState::Cancelled, Some("rejeté en revue"))? {
-            self.emit_job(&j);
-        }
+        self.emit_job(&self.queue.reject_review(job)?);
         Ok(())
     }
 
     /// « Envoyer en Inbox » depuis la revue.
     pub fn send_to_inbox(&self, job: &str) -> VkResult<Job> {
-        let mut p = self.plan_of(job)?.ok_or_else(|| VkError::Other("plan manquant".into()))?;
+        self.send_review_to_inbox(job, None)
+    }
+
+    pub fn send_review_to_inbox(&self, job: &str, revision: Option<&str>) -> VkResult<Job> {
+        let original = self.review_plan_bytes(job, revision)?;
+        let mut p: WritePlan = serde_json::from_slice(&original).map_err(|e| VkError::Other(e.to_string()))?;
         let v = self.open_vault(&p.vault)?;
         vk_plan::redirect_to_inbox(&mut p, &v)?;
-        self.approve(job, Some(p))
+        self.approve_revision(job, &original, Some(p))
     }
 
     /// Un job `Skipped` peut-il être relancé ? Oui s'il a été ignoré faute d'outil local
@@ -921,9 +952,7 @@ impl Engine {
     }
 
     pub fn set_priority(&self, job: &str, priority: i32) -> VkResult<()> {
-        let mut j = self.queue.get(job)?.ok_or_else(|| VkError::Other("job inconnu".into()))?;
-        j.priority = priority.clamp(-100, 100);
-        self.emit_job(&self.queue.update(&j)?);
+        self.emit_job(&self.queue.set_priority(job, priority.clamp(-100, 100))?);
         Ok(())
     }
 
@@ -948,7 +977,8 @@ impl Engine {
         self.abort_active(job, true);
         // Après ce verrou, aucune écriture du pipeline pour ce job n'est plus possible
         // (archive / apply / jardinage vérifient l'état sous le même verrou).
-        let _gate = self.write_gate.lock().unwrap_or_else(|x| x.into_inner());
+        let _gate = self.lock_writes()?;
+        self.rollback_pending_write(job)?;
         let mut report = PurgeReport::default();
         let (ok, conflicts) = self.revert_entries(self.queue.undo_for_job(job)?)?;
         report.reverted = ok as u32;
@@ -1000,6 +1030,8 @@ impl Engine {
 
     /// « Annuler ce job » : restaure l'état d'avant chaque écriture (sauf fichiers modifiés depuis).
     pub fn undo_job(&self, job: &str) -> VkResult<(usize, Vec<String>)> {
+        let _gate = self.lock_writes()?;
+        self.rollback_pending_write(job)?;
         let r = self.revert_entries(self.queue.undo_for_job(job)?)?;
         if r.0 > 0 || r.1.is_empty() {
             if let Some(j) = self.queue.set_state(job, JobState::Cancelled, Some("annulé (undo)"))? {
@@ -1011,6 +1043,7 @@ impl Engine {
 
     /// « Annuler les N dernières heures ».
     pub fn undo_since_hours(&self, hours: i64) -> VkResult<(usize, Vec<String>)> {
+        let _gate = self.lock_writes()?;
         let since = iso_hours_ago(hours);
         self.revert_entries(self.queue.undo_since(&since)?)
     }

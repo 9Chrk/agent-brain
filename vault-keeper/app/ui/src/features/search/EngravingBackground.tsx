@@ -59,28 +59,33 @@ export function EngravingBackground({ anchor, tint, focus }: { anchor: HTMLEleme
       },
       [off],
     );
-    let px = 0, py = 0, rawX = 0, rawY = 0, inside = false, queued = false;
+    let px = 0, py = 0, rawX = 0, rawY = 0, moveFrame = 0;
     const move = (e: PointerEvent) => {
       rawX = e.clientX;
       rawY = e.clientY;
-      if (queued) return;
-      queued = true;
-      requestAnimationFrame(() => {
-        queued = false;
+      if (moveFrame || document.hidden) return;
+      moveFrame = requestAnimationFrame(() => {
+        moveFrame = 0;
         const r = el.getBoundingClientRect();
         px = rawX - r.left;
         py = rawY - r.top;
-        inside = px >= 0 && py >= 0 && px <= r.width && py <= r.height;
+        const inside = px >= 0 && py >= 0 && px <= r.width && py <= r.height;
         send({ type: "pointer", x: px, y: py, inside });
       });
     };
-    const leave = () => send({ type: "pointer", x: px, y: py, inside: false });
+    const leave = () => {
+      cancelAnimationFrame(moveFrame);
+      moveFrame = 0;
+      send({ type: "pointer", x: px, y: py, inside: false });
+    };
     const vis = () => send({ type: "visibility", visible: !document.hidden, reduced: reduced.matches });
     window.addEventListener("pointermove", move, { passive: true });
     document.documentElement.addEventListener("pointerleave", leave);
     document.addEventListener("visibilitychange", vis);
     reduced.addEventListener("change", vis);
+    vis();
     return () => {
+      cancelAnimationFrame(moveFrame);
       window.removeEventListener("pointermove", move);
       document.documentElement.removeEventListener("pointerleave", leave);
       document.removeEventListener("visibilitychange", vis);
