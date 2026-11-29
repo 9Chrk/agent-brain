@@ -26,6 +26,8 @@ just build     # installeur pour l'OS courant (target/release/bundle/)
 just cli       # binaire headless target/release/vk
 ```
 
+`just build` réinstalle les dépendances UI depuis `app/ui/package-lock.json` avant de lancer Tauri, y compris après un `git pull`.
+
 ## Mode headless / serveur
 ```bash
 vk init                         # ou: vk init --answers reponses.json

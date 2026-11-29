@@ -7,8 +7,8 @@ ui := "app/ui"
 setup:
     ./scripts/check-toolchain.sh
     rustup show active-toolchain
-    npm --prefix {{ui}} ci
-    @echo "Linux : sudo apt install libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev (voir INSTALL.md)"
+    npm --prefix {{ui}} ci --include=dev --prefer-offline
+    @if [[ "$(uname -s)" == Linux ]]; then echo "Linux : sudo apt install libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev (voir INSTALL.md)"; fi
 
 # App en mode développement (fenêtre Tauri + rechargement à chaud).
 dev:
@@ -45,7 +45,7 @@ gen-bindings:
     perl -pi -e 's/\bbigint\b/number/g' {{ui}}/src/ipc/generated/*.ts
 
 # Installeur pour l'OS courant (.dmg/.app, .msi, .AppImage/.deb/.rpm).
-build:
+build: setup
     cd app/src-tauri && ../ui/node_modules/.bin/tauri build
 
 # CLI headless `vk` en release.
