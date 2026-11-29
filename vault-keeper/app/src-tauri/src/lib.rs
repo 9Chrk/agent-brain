@@ -406,12 +406,12 @@ async fn clip_url(s: State<'_, AppState>, url: String, vault: Option<String>) ->
     Ok(j)
 }
 
-/// Sauvegarde Git locale des coffres (`git_snapshot = true`, ou un coffre précis).
+/// Sauvegarde Git locale des coffres (`git_backup = true`, ou un coffre précis).
 #[tauri::command]
 async fn backup_vaults(s: State<'_, AppState>, vault: Option<String>) -> R<Vec<String>> {
     let eng = s.engine.clone();
     let reps = tauri::async_runtime::spawn_blocking(move || eng.backup(vault.as_deref(), false)).await.map_err(e)?.map_err(e)?;
-    Ok(reps.into_iter().map(|r| format!("{} : {:?}", r.vault, r.outcome)).collect())
+    Ok(reps.into_iter().map(|r| format!("{} : {}", r.vault, r.summary())).collect())
 }
 
 #[tauri::command]

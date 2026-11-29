@@ -24,6 +24,27 @@ pub struct VaultBackup {
     pub error: Option<String>,
 }
 
+impl VaultBackup {
+    /// Résumé de la sauvegarde, partagé par la CLI et le bureau.
+    pub fn summary(&self) -> String {
+        let state = if let Some(error) = &self.error {
+            format!("✗ {error}")
+        } else if self.skipped_no_repo {
+            "ignoré (pas de dépôt git)".into()
+        } else if self.committed {
+            format!("{} fichier(s) commité(s)", self.files)
+        } else {
+            "rien à sauvegarder".into()
+        };
+        let push = match self.pushed {
+            Some(true) => " · poussé",
+            Some(false) => " · pas de remote origin",
+            None => "",
+        };
+        state + push
+    }
+}
+
 impl Engine {
     /// Sauvegarde les coffres `git_backup = true` (ou seulement `vault`). `push = false`
     /// interdit toute synchronisation distante, même pour un coffre `git_push = true`.

@@ -642,21 +642,7 @@ fn main() -> Result<()> {
                     println!("aucun coffre avec git_backup = true");
                 }
                 for b in &r {
-                    let state = if let Some(err) = &b.error {
-                        format!("✗ {err}")
-                    } else if b.skipped_no_repo {
-                        "ignoré (pas de dépôt git)".into()
-                    } else if b.committed {
-                        format!("{} fichier(s) commité(s)", b.files)
-                    } else {
-                        "rien à sauvegarder".into()
-                    };
-                    let push = match b.pushed {
-                        Some(true) => " · poussé",
-                        Some(false) => " · pas de remote origin",
-                        None => "",
-                    };
-                    println!("{:<16} {state}{push}", b.vault);
+                    println!("{:<16} {}", b.vault, b.summary());
                 }
             });
         }
