@@ -3,4 +3,4 @@ import type { CortexNoteEdge } from "./CortexNoteEdge";
 import type { CortexNoteNode } from "./CortexNoteNode";
 import type { CortexVaultInfo } from "./CortexVaultInfo";
 
-export type CortexGraphData = { vaults: Array<CortexVaultInfo>, nodes: Array<CortexNoteNode>, edges: Array<CortexNoteEdge>, total_notes: number, };
+export type CortexGraphData = { vaults: Array<CortexVaultInfo>, nodes: Array<CortexNoteNode>, edges: Array<CortexNoteEdge>, total_notes: number, truncated: boolean, ambiguous_links: number, unresolved_links: number, };

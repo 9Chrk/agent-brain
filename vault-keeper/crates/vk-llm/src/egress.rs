@@ -64,21 +64,45 @@ pub fn base_url_of(p: &ProviderCfg) -> VkResult<String> {
 
 fn is_loopback_host(h: &str) -> bool {
     let h = h.trim_start_matches('[').trim_end_matches(']');
-    h == "localhost" || h.parse::<IpAddr>().map(|ip| ip.is_loopback()).unwrap_or(false)
+    h == "localhost"
+        || h.parse::<IpAddr>()
+            .map(|ip| match ip {
+                IpAddr::V4(v4) => v4.is_loopback(),
+                IpAddr::V6(v6) => v6.is_loopback() || v6.to_ipv4_mapped().is_some_and(|v4| v4.is_loopback()),
+            })
+            .unwrap_or(false)
 }
 
 fn is_private(ip: &IpAddr) -> bool {
     match ip {
         IpAddr::V4(v) => {
+            let o = v.octets();
             v.is_private()
                 || v.is_loopback()
                 || v.is_link_local()
                 || v.is_unspecified()
                 || v.is_broadcast()
-                || v.octets()[0] == 100 && (v.octets()[1] & 0xC0) == 64
+                || v.is_multicast()
+                || o[0] == 0
+                || o[0] >= 240
+                || (o[0] == 100 && (o[1] & 0xC0) == 64)
+                || (o[0] == 198 && (o[1] & 0xfe) == 18)
         }
         IpAddr::V6(v) => {
-            v.is_loopback() || v.is_unspecified() || (v.segments()[0] & 0xfe00) == 0xfc00 || (v.segments()[0] & 0xffc0) == 0xfe80
+            if let Some(v4) = v.to_ipv4_mapped().or_else(|| v.to_ipv4()) {
+                return is_private(&IpAddr::V4(v4));
+            }
+            let seg = v.segments();
+            if seg[0] == 0x0064 && seg[1] == 0xff9b && seg[2..6] == [0, 0, 0, 0] {
+                let v4 = std::net::Ipv4Addr::new((seg[6] >> 8) as u8, (seg[6] & 0xff) as u8, (seg[7] >> 8) as u8, (seg[7] & 0xff) as u8);
+                return is_private(&IpAddr::V4(v4));
+            }
+            v.is_loopback()
+                || v.is_unspecified()
+                || v.is_multicast()
+                || (seg[0] & 0xfe00) == 0xfc00
+                || (seg[0] & 0xffc0) == 0xfe80
+                || (seg[0] & 0xffc0) == 0xfec0
         }
     }
 }
@@ -190,7 +214,7 @@ impl GuardedHttp {
             .or_insert_with(|| {
                 ureq::AgentBuilder::new()
                     .redirects(0)
-                    .timeout_connect(Duration::from_secs(10))
+                    .timeout_connect(timeout.min(Duration::from_secs(10)))
                     .timeout(timeout)
                     .user_agent("vault-keeper")
                     .resolver(GuardedResolver { loopback_only: a.loopback })
@@ -228,7 +252,7 @@ impl GuardedHttp {
                 return Err(e);
             }
         };
-        let mut req = self.agent(&a, timeout).post(url).set("content-type", "application/json");
+        let mut req = self.agent(&a, timeout).post(url).timeout(timeout).set("content-type", "application/json");
         for (k, v) in headers {
             req = req.set(k, v);
         }
@@ -370,11 +394,66 @@ impl GuardedHttp {
         }
         Ok(vec)
     }
+
+    /// Lecture best-effort du `digest` d'un modèle Ollama local (`/api/tags`, boucle locale
+    /// uniquement, délai court). Renvoie `None` si l'URL n'est pas en boucle locale, si le
+    /// modèle/champ est absent ou en cas d'erreur réseau/JSON — sans jamais faire échouer l'appelant.
+    pub fn ollama_model_digest(&self, base_url: &str, model: &str) -> Option<String> {
+        use std::io::Read;
+        let model = model.trim();
+        if model.is_empty() {
+            return None;
+        }
+        let u = Url::parse(base_url.trim()).ok()?;
+        if u.scheme() != "http" && u.scheme() != "https" {
+            return None;
+        }
+        if !u.username().is_empty() || u.password().is_some() {
+            return None;
+        }
+        let host = u.host_str().filter(|h| !h.is_empty())?;
+        if !is_loopback_host(host) {
+            return None;
+        }
+        let mut tags_url = u.clone();
+        tags_url.set_query(None);
+        tags_url.set_fragment(None);
+        let path = format!("{}/api/tags", u.path().trim_end_matches('/'));
+        tags_url.set_path(&path);
+
+        let allowed_host = AllowedHost {
+            provider: "ollama-digest".into(),
+            scheme: u.scheme().into(),
+            host: host.to_string(),
+            port: u.port_or_known_default().unwrap_or(11434),
+            loopback: true,
+        };
+        let timeout = Duration::from_secs(2);
+        let resp = self.agent(&allowed_host, timeout).get(tags_url.as_str()).timeout(timeout).call().ok()?;
+        if resp.status() != 200 {
+            return None;
+        }
+        let mut buf = Vec::new();
+        resp.into_reader().take(2 * 1024 * 1024).read_to_end(&mut buf).ok()?;
+        let v: serde_json::Value = serde_json::from_slice(&buf).ok()?;
+        let models = v.get("models")?.as_array()?;
+        let fallback_name = (!model.contains(':')).then(|| format!("{model}:latest"));
+        let matches_name = |entry: &serde_json::Value, target: &str| {
+            entry.get("name").and_then(|x| x.as_str()) == Some(target) || entry.get("model").and_then(|x| x.as_str()) == Some(target)
+        };
+        let found = models
+            .iter()
+            .find(|m| matches_name(m, model))
+            .or_else(|| fallback_name.as_deref().and_then(|alt| models.iter().find(|m| matches_name(m, alt))))?;
+        found.get("digest").and_then(|d| d.as_str()).map(str::trim).filter(|s| !s.is_empty()).map(String::from)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
 
     fn profile() -> Profile {
         Profile::parse(
@@ -425,12 +504,58 @@ command = "claude"
 
     #[test]
     fn private_ranges() {
-        for ip in
-            ["10.0.0.1", "192.168.1.1", "172.16.0.1", "127.0.0.1", "169.254.169.254", "100.64.0.1", "::1", "fd00::1", "fe80::1", "0.0.0.0"]
-        {
-            assert!(is_private(&ip.parse().unwrap()), "{ip}");
+        for ip in [
+            "10.0.0.1",
+            "192.168.1.1",
+            "172.16.0.1",
+            "127.0.0.1",
+            "169.254.169.254",
+            "100.64.0.1",
+            "::1",
+            "fd00::1",
+            "fe80::1",
+            "0.0.0.0",
+            // VK-81 : IPv4-mapped / compatible, NAT64, special-use & multicast
+            "::ffff:127.0.0.1",
+            "::ffff:169.254.169.254",
+            "::ffff:10.0.0.1",
+            "::ffff:192.168.1.1",
+            "::127.0.0.1",
+            "64:ff9b::127.0.0.1",
+            "64:ff9b::10.0.0.1",
+            "0.1.2.3",
+            "224.0.0.1",
+            "ff02::1",
+            "fec0::1",
+            "198.18.0.1",
+            "198.19.255.254",
+            "240.0.0.1",
+        ] {
+            assert!(is_private(&ip.parse().unwrap()), "{ip} should be private/blocked");
         }
-        assert!(!is_private(&"1.1.1.1".parse().unwrap()));
+        for pub_ip in ["1.1.1.1", "8.8.8.8", "2606:4700:4700::1111", "::ffff:1.1.1.1", "64:ff9b::1.1.1.1"] {
+            assert!(!is_private(&pub_ip.parse().unwrap()), "{pub_ip} should be public");
+        }
+    }
+
+    #[test]
+    fn ipv4_mapped_loopback_and_resolver_are_blocked() {
+        use ureq::Resolver;
+        assert!(is_loopback_host("127.0.0.1"));
+        assert!(is_loopback_host("::1"));
+        assert!(is_loopback_host("[::1]"));
+        assert!(is_loopback_host("::ffff:127.0.0.1"));
+        assert!(is_loopback_host("[::ffff:127.0.0.1]"));
+        assert!(is_loopback_host("[::ffff:7f00:1]"));
+        assert!(!is_loopback_host("::ffff:1.1.1.1"));
+
+        let resolver = GuardedResolver { loopback_only: false };
+        assert!(resolver.resolve("[::ffff:127.0.0.1]:443").is_err());
+        assert!(resolver.resolve("[::ffff:169.254.169.254]:443").is_err());
+        assert!(resolver.resolve("[64:ff9b::127.0.0.1]:443").is_err());
+
+        assert!(GuardedHttp::fetch_public_url(Arc::new(NullSink), "https://[::ffff:127.0.0.1]/").is_err());
+        assert!(GuardedHttp::fetch_public_url(Arc::new(NullSink), "https://[::ffff:169.254.169.254]/").is_err());
     }
 
     #[test]
@@ -438,5 +563,49 @@ command = "claude"
         let g = EgressGuard::from_profile(&Profile::default()).unwrap();
         assert!(g.hosts().is_empty());
         assert!(g.check("x", "https://example.com").is_err());
+    }
+
+    fn stub_http(status: u16, body: &'static str) -> String {
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", l.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for mut s in l.incoming().flatten() {
+                let mut buf = [0u8; 2048];
+                let _ = s.read(&mut buf);
+                let _ = write!(
+                    s,
+                    "HTTP/1.1 {status} OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+            }
+        });
+        url
+    }
+
+    #[test]
+    fn ollama_model_digest_extracts_and_handles_missing_or_error() {
+        let http = GuardedHttp::new(EgressGuard::default(), Arc::new(NullSink));
+
+        let url = stub_http(
+            200,
+            r#"{"models":[{"name":"llama3.2:latest","digest":"sha256:abc123"},{"name":"qwen2.5:7b","digest":"sha256:def456"},{"name":"nodigest:latest"}]}"#,
+        );
+        assert_eq!(http.ollama_model_digest(&url, "qwen2.5:7b").as_deref(), Some("sha256:def456"));
+        assert_eq!(http.ollama_model_digest(&url, "llama3.2").as_deref(), Some("sha256:abc123"));
+        assert_eq!(http.ollama_model_digest(&url, "nodigest:latest"), None);
+        assert_eq!(http.ollama_model_digest(&url, "absent-model"), None);
+        assert_eq!(http.ollama_model_digest(&url, "   "), None);
+
+        let err_url = stub_http(500, r#"{"error":"boom"}"#);
+        assert_eq!(http.ollama_model_digest(&err_url, "llama3.2"), None);
+
+        let bad_json_url = stub_http(200, "not-json");
+        assert_eq!(http.ollama_model_digest(&bad_json_url, "llama3.2"), None);
+
+        // Non-loopback or invalid URLs must gracefully return None without failing.
+        assert_eq!(http.ollama_model_digest("https://example.com", "llama3.2"), None);
+        assert_eq!(http.ollama_model_digest("http://192.168.1.10:11434", "llama3.2"), None);
+        assert_eq!(http.ollama_model_digest("http://user:pass@127.0.0.1:11434", "llama3.2"), None);
+        assert_eq!(http.ollama_model_digest("not a url", "llama3.2"), None);
     }
 }

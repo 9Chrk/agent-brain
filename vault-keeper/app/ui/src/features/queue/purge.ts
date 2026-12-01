@@ -1,8 +1,17 @@
 import type { PurgeReport } from "../../ipc/generated/PurgeReport";
 
-/** Un job déjà purgé n'est plus purgeable (état annulé + last_error « purgé… »). */
+/** Un job déjà purgé complètement n'est plus purgeable (état annulé + last_error « purgé » ou « purgé (…) »). */
 export function isPurged(job: { state: string; last_error: string | null }): boolean {
-  return job.state === "cancelled" && (job.last_error ?? "").startsWith("purgé");
+  if (job.state !== "cancelled") return false;
+  const err = job.last_error ?? "";
+  return err === "purgé" || err.startsWith("purgé (");
+}
+
+/** Une purge en cours ou partielle reste visible et relançable. */
+export function isPurgePartial(job: { state: string; last_error: string | null }): boolean {
+  if (job.state !== "cancelled") return false;
+  const err = job.last_error ?? "";
+  return err.startsWith("purge en cours") || err.startsWith("purge partielle");
 }
 
 /** Message de toast résumant une purge. */

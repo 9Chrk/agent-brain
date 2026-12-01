@@ -256,7 +256,27 @@ export function Onboarding({ go }: Partial<ScreenProps> = {}) {
               <p>
                 Ton besoin spécifique est décrit dans <code>CUSTOM_NEEDS.md</code>, avec un prompt prêt à coller dans ton agent :
               </p>
+              <div className="callout" role="note" aria-label="Contenu partagé lors de la copie">
+                <p>
+                  <b>Avant de copier, vérifie l'aperçu exact ci-dessous :</b>
+                </p>
+                <ul>
+                  <li>Inclus : structure anonymisée du profil (coffres, réglages génériques) et le besoin que tu viens de saisir.</li>
+                  <li>Exclu : aucun secret, aucune clé API, aucun jeton d'accès ni contenu de tes notes.</li>
+                </ul>
+              </div>
               <Pre text={done} />
+              <div className="row" style={{ marginTop: 8 }}>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(done).catch(() => {});
+                  }}
+                >
+                  Copier l'aperçu anonymisé
+                </button>
+              </div>
             </div>
           )}
           <div className="onb-actions">

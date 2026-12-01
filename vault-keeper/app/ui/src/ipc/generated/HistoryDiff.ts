@@ -4,7 +4,7 @@ import type { FileChangeKind } from "./FileChangeKind";
 /**
  * Différence d'un fichier écrit par un job : avant (journal) / maintenant (coffre).
  */
-export type HistoryDiff = { path: string, kind: FileChangeKind, 
+export type HistoryDiff = { vault: string, path: string, kind: FileChangeKind, 
 /**
  * Contenu avant l'écriture (`None` = le fichier n'existait pas).
  */

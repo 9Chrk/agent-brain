@@ -219,6 +219,9 @@ describe("graphe réel des coffres (Option A)", () => {
         { from: "main::01-Cours/Matrices", to: "main::01-Cours/Algebre", kind: "wikilink" },
       ],
       total_notes: 3,
+      truncated: false,
+      ambiguous_links: 0,
+      unresolved_links: 0,
     };
     const g = buildGraphFromReal(data, []);
     // 3 notes réelles (zéro nœud synthétique), dont 2 promues en pôles de dossier

@@ -7,7 +7,7 @@ import { Icon } from "../../components/Icon";
 import { NoteDrawer, type NoteTarget } from "../../components/NoteDrawer";
 import { isPurged, purgeMessage } from "../queue/purge";
 import { diffLines } from "../review/diff";
-import { canOpen, filesSummary, fmtDate, KIND_LABEL } from "./model";
+import { canOpen, filesSummary, fmtDate, KIND_LABEL, undoFeedback } from "./model";
 
 const WINDOWS = [
   { h: 1, label: "1 h" },
@@ -35,9 +35,9 @@ function UndoWindow({ onDone }: { onDone: () => void }) {
             if (armed !== w.h) return setArmed(w.h);
             setArmed(null);
             b!.undoHours(w.h)
-              .then(([n, c]) => {
-                toast(`${n} écriture(s) annulée(s)`, "ok");
-                if (c.length) toast(`${c.length} fichier(s) modifié(s) depuis : à vérifier à la main`, "warn");
+              .then((report) => {
+                const fb = undoFeedback(report);
+                toast(fb.text, fb.level);
                 onDone();
               })
               .catch((e) => toast(String(e), "error"));
@@ -60,7 +60,7 @@ export function History({ go, focusJobId, clearFocusJob }: ScreenProps) {
   const [searchQ, setSearchQ] = useState("");
   const [limit, setLimit] = useState(50);
   const [open, setOpen] = useState<string | null>(focusJobId ?? null);
-  const [sel, setSel] = useState<{ job: string; path: string } | null>(null);
+  const [sel, setSel] = useState<{ job: string; path: string; vault: string } | null>(null);
   const [diff, setDiff] = useState<HistoryDiff | null>(null);
   const [previewNote, setPreviewNote] = useState<NoteTarget | null>(null);
 
@@ -103,20 +103,28 @@ export function History({ go, focusJobId, clearFocusJob }: ScreenProps) {
       setDiff(null);
       return;
     }
-    b.historyDiff(sel.job, sel.path)
-      .then(setDiff)
-      .catch((e) => toast(String(e), "error"));
+    let cancelled = false;
+    b.historyDiff(sel.job, sel.path, sel.vault)
+      .then((d) => {
+        if (!cancelled) setDiff(d);
+      })
+      .catch((e) => {
+        if (!cancelled) toast(String(e), "error");
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [b, sel, toast]);
 
-  const openInObsidian = (job: string, path: string) =>
-    b?.openInObsidian(job, path).catch((e) => toast(String(e), "error"));
+  const openInObsidian = (job: string, path: string, vault: string) =>
+    b?.openInObsidian(job, path, vault).catch((e) => toast(String(e), "error"));
 
   const undo = (job: string) =>
     b!
       .undoJob(job)
-      .then(([, changed]) => {
-        toast("Écritures annulées", "ok");
-        if (changed.length) toast(`${changed.length} fichier(s) modifié(s) depuis : non annulé(s)`, "warn");
+      .then((report) => {
+        const fb = undoFeedback(report);
+        toast(fb.text, fb.level);
         refresh();
         load();
       })
@@ -127,7 +135,7 @@ export function History({ go, focusJobId, clearFocusJob }: ScreenProps) {
     b!
       .purge(job)
       .then((r) => {
-        toast(purgeMessage(r), "ok");
+        toast(purgeMessage(r), r.errors.length > 0 ? "warn" : "ok");
         refresh();
         load();
       })
@@ -214,70 +222,80 @@ export function History({ go, focusJobId, clearFocusJob }: ScreenProps) {
         ) : (
           <>
             <ul className="hist">
-              {filtered.map((e) => (
-                <li key={e.job_id} className={open === e.job_id ? "open" : ""}>
-                  <button className="hist-row" aria-expanded={open === e.job_id} onClick={() => setOpen(open === e.job_id ? null : e.job_id)}>
-                    <Icon name="chevron" size={13} className="chev" />
-                    <span className="hist-name" title={e.source_name}>
-                      {e.source_name}
-                    </span>
-                    <span className={`tag tag-${e.state}`}>{STATE_LABEL[e.state]}</span>
-                    <span className="hist-vault">{e.vault_name ?? e.vault_id ?? "—"}</span>
-                    <span className="hist-files">{filesSummary(e)}</span>
-                    <time className="hist-date">{fmtDate(e.updated_at)}</time>
-                  </button>
-                  {open === e.job_id && (
-                    <div className="hist-body">
-                      <div className="row hist-actions">
-                        {e.state === "applied" && e.files.some((f) => !f.reverted) && (
-                          <button className="btn btn-sm" onClick={() => undo(e.job_id)}>
-                            Défaire ces écritures
-                          </button>
-                        )}
-                        {!isPurged(e) &&
-                          (confirmPurge === e.job_id ? (
-                            <span className="row" role="alertdialog" aria-label="Confirmer la purge">
-                              <span className="muted">Ses écritures seront annulées et son archive brute supprimée.</span>
-                              <button className="btn btn-sm btn-danger" onClick={() => purge(e.job_id)}>
-                                Confirmer
-                              </button>
-                              <button className="btn btn-sm" onClick={() => setConfirmPurge(null)}>
-                                Annuler
-                              </button>
-                            </span>
-                          ) : (
-                            <button className="btn btn-sm btn-ghost danger-text" onClick={() => setConfirmPurge(e.job_id)}>
-                              Purger
+              {filtered.map((e) => {
+                const distinctVaults = new Set(e.files.map((f) => f.vault).filter(Boolean));
+                const multiVault = distinctVaults.size > 1;
+                return (
+                  <li key={e.job_id} className={open === e.job_id ? "open" : ""}>
+                    <button className="hist-row" aria-expanded={open === e.job_id} onClick={() => setOpen(open === e.job_id ? null : e.job_id)}>
+                      <Icon name="chevron" size={13} className="chev" />
+                      <span className="hist-name" title={e.source_name}>
+                        {e.source_name}
+                      </span>
+                      <span className={`tag tag-${e.state}`}>{STATE_LABEL[e.state]}</span>
+                      <span className="hist-vault">{e.vault_name ?? e.vault_id ?? "—"}</span>
+                      <span className="hist-files">{filesSummary(e)}</span>
+                      <time className="hist-date">{fmtDate(e.updated_at)}</time>
+                    </button>
+                    {open === e.job_id && (
+                      <div className="hist-body">
+                        <div className="row hist-actions">
+                          {e.state === "applied" && e.files.some((f) => !f.reverted) && (
+                            <button className="btn btn-sm" onClick={() => undo(e.job_id)}>
+                              Défaire ces écritures
                             </button>
-                          ))}
+                          )}
+                          {!isPurged(e) &&
+                            (confirmPurge === e.job_id ? (
+                              <span className="row" role="alertdialog" aria-label="Confirmer la purge">
+                                <span className="muted">Ses écritures seront annulées et son archive brute supprimée.</span>
+                                <button className="btn btn-sm btn-danger" onClick={() => purge(e.job_id)}>
+                                  Confirmer
+                                </button>
+                                <button className="btn btn-sm" onClick={() => setConfirmPurge(null)}>
+                                  Annuler
+                                </button>
+                              </span>
+                            ) : (
+                              <button className="btn btn-sm btn-ghost danger-text" onClick={() => setConfirmPurge(e.job_id)}>
+                                Purger
+                              </button>
+                            ))}
+                        </div>
+                        {e.last_error && <p className="empty">{e.last_error}</p>}
+                        <ul className="list">
+                          {e.files.map((f) => {
+                            const fileVault = f.vault || e.vault_id || "";
+                            const showVaultBadge = multiVault || (!!f.vault && f.vault !== e.vault_id);
+                            return (
+                              <li key={`${f.vault}::${f.path}`} className="row">
+                                <button className="btn btn-ghost" onClick={() => setSel({ job: e.job_id, path: f.path, vault: fileVault })}>
+                                  <span className="tag">{KIND_LABEL[f.kind]}</span>
+                                  {showVaultBadge && <span className="tag">{f.vault_name ?? f.vault}</span>}{" "}
+                                  {f.path}
+                                  {f.reverted && <span className="tag"> annulé</span>}
+                                </button>
+                                {canOpen(f) && fileVault && f.path.endsWith(".md") && (
+                                  <button
+                                    className="btn btn-sm"
+                                    onClick={() => setPreviewNote({ vault: fileVault, path: f.path })}
+                                  >
+                                    Aperçu
+                                  </button>
+                                )}
+                                <button className="btn" disabled={!canOpen(f)} onClick={() => openInObsidian(e.job_id, f.path, fileVault)}>
+                                  Ouvrir dans Obsidian
+                                </button>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                        {sel && sel.job === e.job_id && diff && <HistoryDiffView path={sel.path} diff={diff} />}
                       </div>
-                      {e.last_error && <p className="empty">{e.last_error}</p>}
-                      <ul className="list">
-                        {e.files.map((f) => (
-                          <li key={f.path} className="row">
-                            <button className="btn btn-ghost" onClick={() => setSel({ job: e.job_id, path: f.path })}>
-                              <span className="tag">{KIND_LABEL[f.kind]}</span> {f.path}
-                              {f.reverted && <span className="tag"> annulé</span>}
-                            </button>
-                            {canOpen(f) && e.vault_id && f.path.endsWith(".md") && (
-                              <button
-                                className="btn btn-sm"
-                                onClick={() => setPreviewNote({ vault: e.vault_id!, path: f.path })}
-                              >
-                                Aperçu
-                              </button>
-                            )}
-                            <button className="btn" disabled={!canOpen(f)} onClick={() => openInObsidian(e.job_id, f.path)}>
-                              Ouvrir dans Obsidian
-                            </button>
-                          </li>
-                        ))}
-                      </ul>
-                      {sel && sel.job === e.job_id && diff && <HistoryDiffView path={sel.path} diff={diff} />}
-                    </div>
-                  )}
-                </li>
-              ))}
+                    )}
+                  </li>
+                );
+              })}
             </ul>
             {items.length >= limit && (
               <div className="row" style={{ marginTop: 12, justifyContent: "flex-end" }}>
@@ -296,9 +314,22 @@ export function History({ go, focusJobId, clearFocusJob }: ScreenProps) {
 
 function HistoryDiffView({ path, diff }: { path: string; diff: HistoryDiff }) {
   const rows = useMemo(() => diffLines(diff.before ?? "", diff.after ?? ""), [diff.before, diff.after]);
+  const isDeleted = diff.after === null;
   return (
     <div className="diff" role="region" aria-label={`Différences pour ${path}`}>
-      {diff.changed_since && <p className="empty">Le fichier a été modifié depuis l'écriture.</p>}
+      {isDeleted ? (
+        <p className="empty" role="status">
+          Le fichier a été supprimé du coffre depuis l'écriture. La colonne de droite reflète l'état actuel sur disque.
+        </p>
+      ) : diff.changed_since ? (
+        <p className="empty" role="status">
+          Le fichier a été modifié depuis l'écriture. La colonne de droite reflète l'état actuel sur disque.
+        </p>
+      ) : (
+        <p className="hint" style={{ marginBottom: 6 }}>
+          Comparaison : avant l'écriture vs état actuel sur disque.
+        </p>
+      )}
       {rows.map((l, k) => (
         <div key={k} className={`dl dl-${l.kind}`}>
           <span className="dl-sign">{l.kind === "add" ? "+" : l.kind === "del" ? "−" : " "}</span>

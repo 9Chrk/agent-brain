@@ -54,5 +54,9 @@ disallowed_types = "deny"
 [profile.release]
 lto = true
 codegen-units = 1
-strip = true
-panic = "abort"
+# VK-07 : symboles externes (.dSYM / .dwp) pour symbolication post-mortem, binaire distribué strippé.
+debug = "line-tables-only"
+split-debuginfo = "packed"
+strip = "symbols"
+# VK-01 : unwind obligatoire pour que catch_unwind (conversion PDF) rattrape les paniques en release.
+panic = "unwind"

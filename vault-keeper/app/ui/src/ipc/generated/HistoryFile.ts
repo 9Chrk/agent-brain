@@ -6,6 +6,14 @@ import type { FileChangeKind } from "./FileChangeKind";
  */
 export type HistoryFile = { 
 /**
+ * Identifiant du coffre concerné (distingue les chemins identiques entre coffres).
+ */
+vault: string, 
+/**
+ * Nom du dossier du coffre (tel qu'Obsidian l'affiche).
+ */
+vault_name: string | null, 
+/**
  * Chemin relatif au coffre, séparateur `/`.
  */
 path: string, kind: FileChangeKind, 

@@ -11,14 +11,35 @@ import { TOUR_UI } from "../tour/steps";
 export function Settings({ ascii, setAscii, liquidGlass = false, setLiquidGlass, go }: ScreenProps) {
   const { b, toast, refresh, startTour } = useVk();
   const [toml, setToml] = useState("");
+  const [loaded, setLoaded] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [tint, setTint] = useState<Tint>(() => readPref<Tint>("vk.search.tint", "theme"));
   const pickTint = (t: Tint) => {
     setTint(t);
     writePref("vk.search.tint", t);
   };
   useEffect(() => {
-    b?.getProfile().then(setToml);
-  }, [b]);
+    if (!b) return;
+    let cancelled = false;
+    setLoaded(false);
+    setLoadError(null);
+    b.getProfile()
+      .then((text) => {
+        if (cancelled) return;
+        setToml(text);
+        setLoaded(true);
+      })
+      .catch((e) => {
+        if (cancelled) return;
+        setLoadError(String(e));
+        toast(String(e), "error");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [b, toast]);
+
+  const canSave = loaded && !loadError && toml.trim().length > 0;
 
   return (
     <div className="stack">
@@ -93,6 +114,7 @@ export function Settings({ ascii, setAscii, liquidGlass = false, setLiquidGlass,
         actions={
           <button
             className="btn btn-sm btn-primary"
+            disabled={!canSave}
             onClick={() =>
               b!
                 .saveProfile(toml)
@@ -105,6 +127,11 @@ export function Settings({ ascii, setAscii, liquidGlass = false, setLiquidGlass,
         }
       >
         <p className="hint">Sans aucun secret : les clés API sont dans le trousseau. Le profil est validé avant d'être enregistré.</p>
+        {loadError && (
+          <div className="callout warn" role="alert">
+            Impossible de charger le profil : {loadError}
+          </div>
+        )}
         <textarea className="code" rows={24} spellCheck={false} value={toml} onChange={(e) => setToml(e.target.value)} aria-label="Profil TOML" />
       </Panel>
     </div>

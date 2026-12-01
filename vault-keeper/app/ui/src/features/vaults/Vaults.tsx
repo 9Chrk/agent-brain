@@ -17,6 +17,7 @@ import {
   SENS_LABEL,
   TASKS,
   TASK_LABEL,
+  backupFeedback,
   basename,
   candidatesOf,
   defaultVaultId,
@@ -86,7 +87,18 @@ export function Vaults({ go }: ScreenProps) {
       .catch((e) => toast(String(e), "error"));
   saveRef.current = save;
   // Ajout / renommage / retrait : opérations côté moteur sur le profil enregistré.
-  const structural = (op: Promise<ProfileJson>, ok: string) => op.then(() => (toast(ok, "ok"), load(), refresh())).catch((e) => toast(String(e), "error"));
+  const structural = (op: Promise<ProfileJson>, ok: string): Promise<boolean> =>
+    op
+      .then(async () => {
+        toast(ok, "ok");
+        await load();
+        refresh();
+        return true;
+      })
+      .catch((e) => {
+        toast(String(e), "error");
+        return false;
+      });
   const select = (id: string) => {
     setWanted(id);
     writePref(SEL_KEY, id);
@@ -160,7 +172,11 @@ export function Vaults({ go }: ScreenProps) {
             <AddExisting
               taken={p.vaults.map((x) => x.id)}
               blocked={dirty}
-              onAdd={(list) => structural(b.addVaults(list), `${list.length} ajouté(s)`).then(() => select(list[0].id))}
+              onAdd={(list) =>
+                structural(b.addVaults(list), `${list.length} ajouté(s)`).then((ok) => {
+                  if (ok && list[0]) select(list[0].id);
+                })
+              }
               onCancel={p.vaults.length ? () => setWanted(readPref<string | null>(SEL_KEY, null)) : undefined}
             />
           ) : (
@@ -171,14 +187,31 @@ export function Vaults({ go }: ScreenProps) {
               edit={edit}
               blocked={dirty}
               go={go}
-              onRename={(next) => structural(b.renameVault(v.id, next), `Renommé en « ${next} »`).then(() => select(next))}
+              onRename={(next) =>
+                structural(b.renameVault(v.id, next), `Renommé en « ${next} »`).then((ok) => {
+                  if (ok) select(next);
+                })
+              }
               onRemove={() => structural(b.removeVault(v.id), `« ${v.id} » retiré de l'app (fichiers intacts)`)}
-              onLint={() => b.lint(v.id)}
-              onGarden={() => b.garden(v.id).then((n) => toast(`${n} fichier(s) mis à jour (annulable)`, "ok"))}
+              onLint={() =>
+                b.lint(v.id).catch((e) => {
+                  toast(String(e), "error");
+                  return null;
+                })
+              }
+              onGarden={() =>
+                b
+                  .garden(v.id)
+                  .then((n) => toast(`${n} fichier(s) mis à jour (annulable)`, "ok"))
+                  .catch((e) => toast(String(e), "error"))
+              }
               onBackup={() =>
                 b
                   .backupVaults(v.id)
-                  .then((r) => toast(r[0] ?? "Instantané Git enregistré", "ok"))
+                  .then((reports) => {
+                    const fb = backupFeedback(reports);
+                    toast(fb.text, fb.level);
+                  })
                   .catch((e) => toast(String(e), "error"))
               }
             />
@@ -358,7 +391,7 @@ interface DetailProps {
   go: ScreenProps["go"];
   onRename: (next: string) => void;
   onRemove: () => void;
-  onLint: () => Promise<LintReport>;
+  onLint: () => Promise<LintReport | null>;
   onGarden: () => void;
   onBackup: () => void;
 }
@@ -430,7 +463,14 @@ function VaultDetail({ p, v, health, edit, blocked, go, onRename, onRemove, onLi
           />
         </div>
         <div className="vx-tools">
-          <button className="btn btn-sm btn-ghost" onClick={() => onLint().then(setLint)}>
+          <button
+            className="btn btn-sm btn-ghost"
+            onClick={() =>
+              onLint().then((r) => {
+                if (r) setLint(r);
+              })
+            }
+          >
             <Icon name="report" size={14} /> Rapport qualité
           </button>
           <button className="btn btn-sm btn-ghost" onClick={onGarden} title="Relie les notes entre elles et colore le graphe (annulable)">

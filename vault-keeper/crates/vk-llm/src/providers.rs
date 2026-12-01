@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use vk_config::ProviderCfg;
 use vk_secrets::Secret;
-use vk_types::provider::{extract_json_object, run_cancellable, CancelToken, Caps, Provider};
+use vk_types::provider::{extract_json_object, run_cancellable, wrap_document_prompt, CancelToken, Caps, Provider};
 use vk_types::{now_iso, LlmRequest, LlmTask, ProviderKind, Usage, VkError, VkResult};
 
 pub struct HttpProvider {
@@ -50,8 +50,20 @@ pub fn build(cfg: &ProviderCfg, http: GuardedHttp, key: Option<Secret>, pricing:
     Ok(HttpProvider { flavor: flavor_of(cfg), base: base_url_of(cfg)?, cfg: cfg.clone(), http, key, pricing })
 }
 
-fn s(v: &Value, p: &str) -> u64 {
-    v.pointer(p).and_then(|x| x.as_u64()).unwrap_or(0)
+fn opt_u64(v: &Value, p: &str) -> Option<u64> {
+    v.pointer(p).and_then(|x| x.as_u64())
+}
+
+/// Vrai uniquement si une erreur HTTP 400 rejette explicitement `response_format` /
+/// `json_schema` / les sorties structurées (évite un repli inutile sur une clé invalide
+/// ou un modèle inconnu).
+fn is_json_schema_rejection(body: &str) -> bool {
+    let lower = body.to_ascii_lowercase();
+    lower.contains("response_format")
+        || lower.contains("json_schema")
+        || lower.contains("json schema")
+        || lower.contains("structured output")
+        || lower.contains("structured_output")
 }
 
 /// Message d'erreur de l'API, tronqué et sans écho de la requête.
@@ -76,19 +88,38 @@ impl HttpProvider {
         Duration::from_secs(self.cfg.timeout_s.clamp(5, 900))
     }
 
-    fn do_call(&self, req: &LlmRequest, schema: &Value) -> VkResult<(Value, Usage)> {
+    fn do_call(&self, req: &LlmRequest, schema: &Value, cancel: &CancelToken) -> VkResult<(Value, Usage)> {
+        let deadline = Instant::now() + self.timeout();
+        self.do_call_until(req, schema, cancel, deadline)
+    }
+
+    pub(crate) fn do_call_until(
+        &self,
+        req: &LlmRequest,
+        schema: &Value,
+        cancel: &CancelToken,
+        deadline: Instant,
+    ) -> VkResult<(Value, Usage)> {
+        if cancel.is_cancelled() {
+            return Err(VkError::Cancelled);
+        }
         let model = self.model_for(req);
         if model.is_empty() {
             return Err(VkError::Config(format!("{} : aucun modèle configuré (model_fast / model_smart)", self.cfg.id)));
         }
         let started = Instant::now();
-        let (out, input, output, cached) = match self.flavor {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Err(VkError::Other("délai dépassé".into()));
+        }
+        let (system, prompt) = wrap_document_prompt(&req.system, &req.prompt);
+        let (out, input_opt, output_opt, cached) = match self.flavor {
             Flavor::Anthropic => {
                 let body = json!({
                     "model": model,
                     "max_tokens": req.max_output_tokens,
-                    "system": req.system,
-                    "messages": [{"role": "user", "content": req.prompt}],
+                    "system": system,
+                    "messages": [{"role": "user", "content": prompt}],
                     "tools": [{"name": "emit", "description": "Rend le résultat structuré.", "input_schema": schema}],
                     "tool_choice": {"type": "tool", "name": "emit"}
                 });
@@ -98,7 +129,7 @@ impl HttpProvider {
                     &format!("{}/v1/messages", self.base),
                     &[("x-api-key", key), ("anthropic-version", "2023-06-01".into())],
                     &body,
-                    self.timeout(),
+                    remaining,
                 )?;
                 if r.status != 200 {
                     return Err(api_error(r.status, &r.body));
@@ -110,13 +141,18 @@ impl HttpProvider {
                     .and_then(|a| a.iter().find(|b| b.get("type").and_then(|t| t.as_str()) == Some("tool_use")))
                     .and_then(|b| b.get("input").cloned())
                     .ok_or_else(|| VkError::InvalidOutput("pas de bloc tool_use".into()))?;
-                (input, s(&v, "/usage/input_tokens"), s(&v, "/usage/output_tokens"), s(&v, "/usage/cache_read_input_tokens"))
+                (
+                    input,
+                    opt_u64(&v, "/usage/input_tokens"),
+                    opt_u64(&v, "/usage/output_tokens"),
+                    opt_u64(&v, "/usage/cache_read_input_tokens").unwrap_or(0),
+                )
             }
             Flavor::OpenAi => {
                 let mut body = json!({
                     "model": model,
                     "max_tokens": req.max_output_tokens,
-                    "messages": [{"role": "system", "content": req.system}, {"role": "user", "content": req.prompt}],
+                    "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
                     "response_format": {"type": "json_schema", "json_schema": {"name": "output", "strict": true, "schema": schema}},
                     "temperature": 0
                 });
@@ -125,11 +161,20 @@ impl HttpProvider {
                     headers.push(("authorization", format!("Bearer {}", k.expose())));
                 }
                 let url = format!("{}/chat/completions", self.base);
-                let mut r = self.http.post_json(&self.cfg.id, &url, &headers, &body, self.timeout())?;
+                let mut r = self.http.post_json(&self.cfg.id, &url, &headers, &body, remaining)?;
                 if r.status == 400 {
-                    // Endpoint sans json_schema : repli sur le mode JSON simple (validation stricte côté app).
-                    body["response_format"] = json!({"type": "json_object"});
-                    r = self.http.post_json(&self.cfg.id, &url, &headers, &body, self.timeout())?;
+                    if cancel.is_cancelled() {
+                        return Err(VkError::Cancelled);
+                    }
+                    if is_json_schema_rejection(&r.body) {
+                        let remaining = deadline.saturating_duration_since(Instant::now());
+                        if remaining.is_zero() {
+                            return Err(VkError::Other("délai dépassé avant repli json_object".into()));
+                        }
+                        // Endpoint sans json_schema : repli sur le mode JSON simple (validation stricte côté app).
+                        body["response_format"] = json!({"type": "json_object"});
+                        r = self.http.post_json(&self.cfg.id, &url, &headers, &body, remaining)?;
+                    }
                 }
                 if r.status != 200 {
                     return Err(api_error(r.status, &r.body));
@@ -138,9 +183,9 @@ impl HttpProvider {
                 let content = v.pointer("/choices/0/message/content").and_then(|c| c.as_str()).unwrap_or("");
                 (
                     extract_json_object(content)?,
-                    s(&v, "/usage/prompt_tokens"),
-                    s(&v, "/usage/completion_tokens"),
-                    s(&v, "/usage/prompt_tokens_details/cached_tokens"),
+                    opt_u64(&v, "/usage/prompt_tokens"),
+                    opt_u64(&v, "/usage/completion_tokens"),
+                    opt_u64(&v, "/usage/prompt_tokens_details/cached_tokens").unwrap_or(0),
                 )
             }
             Flavor::Ollama => {
@@ -157,17 +202,20 @@ impl HttpProvider {
                     "stream": false,
                     "format": schema,
                     "options": options,
-                    "messages": [{"role": "system", "content": req.system}, {"role": "user", "content": req.prompt}]
+                    "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}]
                 });
-                let r = self.http.post_json(&self.cfg.id, &format!("{}/api/chat", self.base), &[], &body, self.timeout())?;
+                let r = self.http.post_json(&self.cfg.id, &format!("{}/api/chat", self.base), &[], &body, remaining)?;
                 if r.status != 200 {
                     return Err(api_error(r.status, &r.body));
                 }
                 let v: Value = serde_json::from_str(&r.body).map_err(|e| VkError::InvalidOutput(e.to_string()))?;
                 let content = v.pointer("/message/content").and_then(|c| c.as_str()).unwrap_or("");
-                (extract_json_object(content)?, s(&v, "/prompt_eval_count"), s(&v, "/eval_count"), 0)
+                (extract_json_object(content)?, opt_u64(&v, "/prompt_eval_count"), opt_u64(&v, "/eval_count"), 0)
             }
         };
+        let measured = input_opt.is_some() && output_opt.is_some();
+        let input = input_opt.unwrap_or_else(|| vk_types::estimate_tokens(&req.system) + vk_types::estimate_tokens(&req.prompt));
+        let output = output_opt.unwrap_or_else(|| vk_types::estimate_tokens(&out.to_string()));
         let usage = Usage {
             provider: self.cfg.id.clone(),
             model: model.clone(),
@@ -175,7 +223,7 @@ impl HttpProvider {
             output_tokens: output,
             cached_tokens: cached,
             cost_estimate: self.pricing.cost(&model, input, output, cached),
-            measured: true,
+            measured,
             job_id: req.job_id.clone(),
             at: now_iso(),
             latency_ms: started.elapsed().as_millis() as u64,
@@ -218,7 +266,7 @@ impl Provider for HttpProvider {
             key: self.key.clone(),
             pricing: self.pricing.clone(),
         };
-        let (req, schema) = (req.clone(), schema.clone());
-        run_cancellable(cancel, move || me.do_call(&req, &schema))
+        let (req, schema, cancel_bg) = (req.clone(), schema.clone(), cancel.clone());
+        run_cancellable(cancel, move || me.do_call(&req, &schema, &cancel_bg))
     }
 }

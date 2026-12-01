@@ -61,4 +61,105 @@ fn octets_aleatoires_donnent_une_erreur_claire() {
     let e = convert("x.pdf", &b).unwrap_err().to_string();
     assert!(e.contains("PDF illisible même après réparation"), "{e}");
     assert!(convert("y.pdf", &junk).is_err());
+    assert!(vk_ingest::pdf::analyze_pages(&b).is_err());
+    assert!(vk_ingest::pdf::analyze_pages(&junk).is_err());
+}
+
+fn build_pdf(objects: &[Vec<u8>]) -> Vec<u8> {
+    let mut out = b"%PDF-1.4\n".to_vec();
+    let mut offsets = Vec::with_capacity(objects.len() + 1);
+    offsets.push(0usize);
+    for (idx, body) in objects.iter().enumerate() {
+        offsets.push(out.len());
+        out.extend_from_slice(format!("{} 0 obj\n", idx + 1).as_bytes());
+        out.extend_from_slice(body);
+        if !body.ends_with(b"\n") {
+            out.push(b'\n');
+        }
+        out.extend_from_slice(b"endobj\n");
+    }
+    let xref_off = out.len();
+    out.extend_from_slice(format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1).as_bytes());
+    for off in &offsets[1..] {
+        out.extend_from_slice(format!("{off:010} 00000 n \n").as_bytes());
+    }
+    out.extend_from_slice(format!("trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref_off}\n%%EOF\n", objects.len() + 1).as_bytes());
+    out
+}
+
+fn pdf_stream(dict_extra: &str, data: &[u8]) -> Vec<u8> {
+    let mut s = if dict_extra.is_empty() {
+        format!("<< /Length {} >>\nstream\n", data.len()).into_bytes()
+    } else {
+        format!("<< {dict_extra} /Length {} >>\nstream\n", data.len()).into_bytes()
+    };
+    s.extend_from_slice(data);
+    s.extend_from_slice(b"\nendstream");
+    s
+}
+
+fn synthetic_mixed_3page_pdf() -> Vec<u8> {
+    let page1_stream = b"BT /F1 12 Tf 20 100 Td (Page 1 digital text) Tj ET";
+    let page2_stream = b"q 100 0 0 100 10 10 cm /Im0 Do Q";
+    build_pdf(&[
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R 4 0 R 5 0 R] /Count 3 >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Resources << /Font << /F1 6 0 R >> >> /Contents 7 0 R >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Resources << /XObject << /Im0 8 0 R >> >> /Contents 9 0 R >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>".to_vec(),
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_vec(),
+        pdf_stream("", page1_stream),
+        pdf_stream("/Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 8", &[0x80]),
+        pdf_stream("", page2_stream),
+    ])
+}
+
+fn synthetic_malformed_cmap_pdf() -> Vec<u8> {
+    let bad_cmap = b"/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n1 begincodespacerange\n<00> <FF>\nendcodespacerange\n1 beginbfchar\n<41> <ZZZZ>\nendbfchar\nendcmap\n";
+    let content = b"BT /F1 12 Tf 20 100 Td <41> Tj ET";
+    build_pdf(&[
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Resources << /Font << /F1 4 0 R >> >> /Contents 6 0 R >>".to_vec(),
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /ToUnicode 5 0 R >>".to_vec(),
+        pdf_stream("", bad_cmap),
+        pdf_stream("", content),
+    ])
+}
+
+#[test]
+fn analyze_pages_detects_mixed_digital_and_scanned_pages() {
+    use vk_ingest::pdf::{analyze_pages, PdfPageAnalysis};
+
+    let pdf = synthetic_mixed_3page_pdf();
+    assert_eq!(PdfRaster::open(&pdf).unwrap().page_count(), 3);
+    match analyze_pages(&pdf).unwrap() {
+        PdfPageAnalysis::Mixed { pages, missing_pages } => {
+            assert_eq!(pages.len(), 3);
+            assert!(pages[0].as_deref().unwrap_or("").contains("Page 1 digital text"), "{pages:?}");
+            assert!(pages[1].is_none(), "{pages:?}");
+            assert!(pages[2].is_none(), "{pages:?}");
+            assert_eq!(missing_pages, vec![1, 2]);
+        }
+        other => panic!("attendu PdfPageAnalysis::Mixed, obtenu {other:?}"),
+    }
+
+    match analyze_pages(&fixture("texte.pdf")).unwrap() {
+        PdfPageAnalysis::Text(t) => assert!(t.contains("Fibonacci"), "{t}"),
+        other => panic!("attendu PdfPageAnalysis::Text, obtenu {other:?}"),
+    }
+    assert_eq!(analyze_pages(&fixture("scanne.pdf")).unwrap(), PdfPageAnalysis::NeedsOcr);
+}
+
+#[test]
+fn malformed_cmap_hexstring_is_caught_without_aborting() {
+    use vk_ingest::pdf::{analyze_pages, extract_text, extract_text_by_pages, PdfPageAnalysis};
+
+    let pdf = synthetic_malformed_cmap_pdf();
+    // Si pdf-extract panique sur la CMap malformée, catch_unwind convertit en Err proprement.
+    let _ = extract_text(&pdf);
+    let _ = extract_text_by_pages(&pdf);
+    match analyze_pages(&pdf) {
+        Ok(PdfPageAnalysis::NeedsOcr | PdfPageAnalysis::Text(_) | PdfPageAnalysis::Mixed { .. }) | Err(_) => {}
+    }
 }

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { STATE_LABEL, fmtTokens, type Job, type JobState } from "../../ipc/api";
 import { useVk } from "../../store";
 import { isPurged, purgeMessage } from "./purge";
@@ -26,19 +26,64 @@ const STAGE_LABEL: Record<Job["stage"], string> = {
 
 /** En cours : jobs actifs, estimation tokens, réessayer / annuler / prioriser. Une fonction, un seul écran. */
 export function Queue({ go }: ScreenProps) {
-  const { b, jobs, status, toast, refresh } = useVk();
+  const { b, jobs, status, lastSyncedAt, toast, refresh } = useVk();
   const [f, setF] = useState<JobState | "all">("all");
   const [limit, setLimit] = useState(PAGE);
   const [confirmId, setConfirmId] = useState<string | null>(null);
-  const active = jobs.filter((j) => ACTIVE.includes(j.state));
-  const list = active.filter((j) => f === "all" || j.state === f);
-  const shown = list.slice(0, limit);
-  const totalActive = status ? ACTIVE.reduce((acc, s) => acc + (status.counts[s] ?? 0), 0) : active.length;
-  const toReview = status ? (status.counts.needs_review ?? 0) : jobs.filter((j) => j.state === "needs_review").length;
+  const [scopedJobs, setScopedJobs] = useState<Job[] | null>(null);
+  const [reloadTick, setReloadTick] = useState(0);
+
+  const scope = useMemo<JobState[]>(() => (f === "all" ? ACTIVE : [f]), [f]);
+  const hasByStates = typeof b?.listJobsByStates === "function";
 
   useEffect(() => {
     setLimit(PAGE);
   }, [f]);
+
+  useEffect(() => {
+    if (!b || !hasByStates) return;
+    let cancelled = false;
+    b.listJobsByStates(scope, limit, 0)
+      .then((rows) => {
+        if (!cancelled) setScopedJobs(rows);
+      })
+      .catch((e) => {
+        if (!cancelled) toast(String(e), "error");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [b, hasByStates, scope, limit, lastSyncedAt, reloadTick, toast]);
+
+  useEffect(() => {
+    if (!b || !hasByStates || typeof b.onEvent !== "function") return;
+    let un: (() => void) | undefined;
+    let cancelled = false;
+    b.onEvent((e) => {
+      if (e.type === "job_updated") {
+        setReloadTick((n) => n + 1);
+      }
+    })
+      .then((detach) => {
+        if (cancelled) detach();
+        else un = detach;
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+      un?.();
+    };
+  }, [b, hasByStates]);
+
+  const fallbackList = useMemo(
+    () => jobs.filter((j) => scope.includes(j.state)),
+    [jobs, scope],
+  );
+  const list = hasByStates && scopedJobs !== null ? scopedJobs : fallbackList;
+  const shown = list.slice(0, limit);
+  const totalActive = status ? ACTIVE.reduce((acc, s) => acc + (status.counts[s] ?? 0), 0) : jobs.filter((j) => ACTIVE.includes(j.state)).length;
+  const totalForScope = status ? scope.reduce((acc, s) => acc + (status.counts[s] ?? 0), 0) : list.length;
+  const toReview = status ? (status.counts.needs_review ?? 0) : jobs.filter((j) => j.state === "needs_review").length;
 
   useEffect(() => {
     if (!confirmId) return;
@@ -53,7 +98,8 @@ export function Queue({ go }: ScreenProps) {
     try {
       await p;
       toast(msg, "ok");
-      refresh();
+      setReloadTick((n) => n + 1);
+      void refresh();
     } catch (e) {
       toast(String(e), "error");
     }
@@ -61,8 +107,10 @@ export function Queue({ go }: ScreenProps) {
   const doPurge = async (id: string) => {
     setConfirmId(null);
     try {
-      toast(purgeMessage(await b!.purge(id)), "ok");
-      refresh();
+      const r = await b!.purge(id);
+      toast(purgeMessage(r), r.errors.length > 0 ? "warn" : "ok");
+      setReloadTick((n) => n + 1);
+      void refresh();
     } catch (e) {
       toast(String(e), "error");
     }
@@ -72,11 +120,13 @@ export function Queue({ go }: ScreenProps) {
     try {
       const n = await b!.retryFailed();
       toast(`${n} job(s) relancé(s)`, "ok");
-      refresh();
+      setReloadTick((n) => n + 1);
+      void refresh();
     } catch (e) {
       toast(String(e), "error");
     }
   };
+  const remaining = Math.max(0, totalForScope - shown.length);
   return (
     <Panel
       plain
@@ -186,14 +236,13 @@ export function Queue({ go }: ScreenProps) {
               </tbody>
             </table>
           </div>
-          {list.length > limit && (
+          {(remaining > 0 || list.length > limit) && (
             <div className="row" style={{ marginTop: 12, justifyContent: "space-between" }}>
               <span className="muted">
-                {shown.length} affichés sur {list.length} récents
-                {totalActive > active.length && f === "all" ? ` (${totalActive} actifs au total)` : ""}
+                {shown.length} affichés sur {Math.max(totalForScope, list.length)}
               </span>
               <button className="btn btn-sm" onClick={() => setLimit((n) => n + PAGE)}>
-                Afficher {Math.min(PAGE, list.length - limit)} de plus
+                Afficher {Math.min(PAGE, Math.max(remaining, list.length - limit))} de plus
               </button>
             </div>
           )}

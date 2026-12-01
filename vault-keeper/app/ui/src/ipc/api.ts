@@ -3,17 +3,23 @@ import { shareEventListener } from "./eventChannel";
 // (`./generated`, via `just gen-bindings`) : ne pas les éditer à la main.
 // Hors Tauri (navigateur, tests), un backend simulé est utilisé.
 
+import type { DropRejection } from "./generated/DropRejection";
+import type { DropReport } from "./generated/DropReport";
 import type { Event } from "./generated/Event";
 import type { FileChangeKind } from "./generated/FileChangeKind";
 import type { HistoryDiff } from "./generated/HistoryDiff";
 import type { HistoryEntry } from "./generated/HistoryEntry";
+import type { HistoryFile } from "./generated/HistoryFile";
 import type { Job } from "./generated/Job";
 import type { JobState } from "./generated/JobState";
 import type { OpPreview } from "./generated/OpPreview";
 import type { EgressRecord } from "./generated/EgressRecord";
+import type { ProviderStatus } from "./generated/ProviderStatus";
 import type { PurgeReport } from "./generated/PurgeReport";
 import type { Status } from "./generated/Status";
+import type { UndoReport } from "./generated/UndoReport";
 import type { Usage } from "./generated/Usage";
+import type { VaultBackup } from "./generated/VaultBackup";
 import type { WritePlan } from "./generated/WritePlan";
 import type { PauseScope } from "./generated/PauseScope";
 import type { LlmDetection } from "./generated/LlmDetection";
@@ -33,16 +39,23 @@ import type { CortexNoteEdge } from "./generated/CortexNoteEdge";
 import type { IpcError } from "./generated/IpcError";
 
 export type {
+  DropRejection,
+  DropReport,
   Event,
   FileChangeKind,
   HistoryDiff,
   HistoryEntry,
+  HistoryFile,
   Job,
   JobState,
   OpPreview,
   EgressRecord,
+  ProviderStatus,
+  PurgeReport,
   Status,
+  UndoReport,
   Usage,
+  VaultBackup,
   WritePlan,
   PauseScope,
   LlmDetection,
@@ -60,6 +73,14 @@ export type {
   CortexNoteNode,
   CortexNoteEdge,
   IpcError,
+};
+
+/** État de récupération au démarrage (profil invalide, file SQLite verrouillée ou corrompue). */
+export type StartupRecovery = {
+  kind: string;
+  message: string;
+  profile_path: string;
+  can_edit_profile: boolean;
 };
 
 /** Rapport qualité (miroir de `vk_garden::LintReport`). */
@@ -244,7 +265,8 @@ export type ReviewSnapshot = [OpPreview[], WritePlan, string | null, string];
 export interface Backend {
   status(): Promise<Status>;
   listJobs(state?: JobState, limit?: number): Promise<Job[]>;
-  submitPaths(paths: string[], vault?: string): Promise<Job[]>;
+  listJobsByStates(states: JobState[], limit?: number, offset?: number): Promise<Job[]>;
+  submitPaths(paths: string[], vault?: string): Promise<DropReport>;
   submitText(title: string, text: string, vault?: string): Promise<Job>;
   preview(job: string): Promise<OpPreview[]>;
   planOf(job: string): Promise<WritePlan | null>;
@@ -252,7 +274,7 @@ export interface Backend {
   reviewSnapshot(job: string): Promise<ReviewSnapshot>;
   approve(job: string, plan?: WritePlan, expectedRevision?: string): Promise<Job>;
   reject(job: string): Promise<void>;
-  sendToInbox(job: string): Promise<Job>;
+  sendToInbox(job: string, expectedRevision?: string): Promise<Job>;
   retry(job: string): Promise<void>;
   /** Relance tous les jobs échoués (et ignorés faute d'outil local) ; renvoie leur nombre. */
   retryFailed(): Promise<number>;
@@ -265,14 +287,19 @@ export interface Backend {
   cancel(job: string): Promise<void>;
   purge(job: string): Promise<PurgeReport>;
   history(limit?: number): Promise<HistoryEntry[]>;
-  historyDiff(job: string, path: string): Promise<HistoryDiff>;
+  historyDiff(job: string, path: string, vault?: string): Promise<HistoryDiff>;
   /** Ouvre la note dans Obsidian (le shell Rust valide le chemin et le schéma). */
-  openInObsidian(job: string, path: string): Promise<void>;
+  openInObsidian(job: string, path: string, vault?: string): Promise<void>;
   setPriority(job: string, priority: number): Promise<void>;
-  undoJob(job: string): Promise<[number, string[]]>;
-  undoHours(hours: number): Promise<[number, string[]]>;
+  undoJob(job: string): Promise<UndoReport>;
+  undoHours(hours: number): Promise<UndoReport>;
   setPause(scope: PauseScope, paused: boolean): Promise<void>;
   toggleProvider(id: string, enabled: boolean): Promise<void>;
+  confirmSecretBinding(provider: string): Promise<void>;
+  removeProvider(id: string, deleteSecret: boolean): Promise<void>;
+  recoveryStatus(): Promise<StartupRecovery | null>;
+  readRawProfile(): Promise<string>;
+  repairProfile(toml: string): Promise<void>;
   explainRoute(fileName: string, text: string, vault?: string): Promise<RouteExplanation>;
   detectLlms(): Promise<LlmDetection>;
   /** Analyse en lecture seule du dossier choisi pour le coffre (onboarding). */
@@ -313,7 +340,7 @@ export interface Backend {
   /** Capture Web opt-in (HTTPS uniquement, nécessite app.allow_url_fetch = true). */
   clipUrl(url: string, vault?: string): Promise<Job>;
   /** Sauvegarde Git locale des coffres. */
-  backupVaults(vault?: string): Promise<string[]>;
+  backupVaults(vault?: string): Promise<VaultBackup[]>;
   /** Réindexe un coffre (ou tous) ; renvoie le nombre de notes mises à jour. */
   reindexNotes(vault?: string): Promise<number>;
   /** Graphe réel des coffres pour le Cortex (Option A). */
@@ -335,6 +362,7 @@ function tauriBackend(invoke: Invoke, listen: (cb: (e: Event) => void) => Promis
   return {
     status: () => invoke("status"),
     listJobs: (state, limit = 200) => invoke("list_jobs", { state: state ?? null, limit }),
+    listJobsByStates: (states, limit = 200, offset = 0) => invoke("list_jobs_by_states", { states, limit, offset }),
     submitPaths: (paths, vault) => invoke("submit_paths", { paths, vault: vault ?? null }),
     submitText: (title, text, vault) => invoke("submit_text", { title, text, vault: vault ?? null }),
     preview: (job) => invoke("preview", { job }),
@@ -343,7 +371,7 @@ function tauriBackend(invoke: Invoke, listen: (cb: (e: Event) => void) => Promis
     reviewSnapshot: (job) => invoke("review_snapshot", { job }),
     approve: (job, plan, expectedRevision) => invoke("approve", { job, plan: plan ?? null, expectedRevision: expectedRevision ?? null }),
     reject: (job) => invoke("reject", { job }),
-    sendToInbox: (job) => invoke("send_to_inbox", { job }),
+    sendToInbox: (job, expectedRevision) => invoke("send_to_inbox", { job, expectedRevision: expectedRevision ?? null }),
     retry: (job) => invoke("retry", { job }),
     retryFailed: () => invoke("retry_failed"),
     ackJobs: (ids, acked) => invoke("ack_jobs", { ids, acked }),
@@ -352,13 +380,18 @@ function tauriBackend(invoke: Invoke, listen: (cb: (e: Event) => void) => Promis
     cancel: (job) => invoke("cancel", { job }),
     purge: (job) => invoke("purge", { job }),
     history: (limit) => invoke("history", { limit: limit ?? 50 }),
-    historyDiff: (job, path) => invoke("history_diff", { job, path }),
-    openInObsidian: (job, path) => invoke("open_in_obsidian", { job, path }),
+    historyDiff: (job, path, vault) => invoke("history_diff", { job, path, vault: vault ?? null }),
+    openInObsidian: (job, path, vault) => invoke("open_in_obsidian", { job, path, vault: vault ?? null }),
     setPriority: (job, priority) => invoke("set_priority", { job, priority }),
     undoJob: (job) => invoke("undo_job", { job }),
     undoHours: (hours) => invoke("undo_hours", { hours }),
     setPause: (scope, paused) => invoke("set_pause", { scope, paused }),
     toggleProvider: (id, enabled) => invoke("toggle_provider", { id, enabled }),
+    confirmSecretBinding: (provider) => invoke("confirm_secret_binding", { provider }),
+    removeProvider: (id, deleteSecret) => invoke("remove_provider", { id, deleteSecret }),
+    recoveryStatus: () => invoke("recovery_status"),
+    readRawProfile: () => invoke("read_raw_profile"),
+    repairProfile: (toml) => invoke("repair_profile", { toml }),
     explainRoute: (fileName, text, vault) => invoke("explain_route", { fileName, text, vault: vault ?? null }),
     detectLlms: () => invoke("detect_llms"),
     scanVaultPath: (path) => invoke("scan_vault_path", { path }),

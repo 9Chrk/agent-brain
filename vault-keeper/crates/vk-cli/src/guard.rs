@@ -49,7 +49,8 @@ struct Patterns {
     codex_aws: Regex,
     ssh_dir: Regex,
     ssh_allowed: Regex,
-    rm: Regex,
+    rm_cmd: Regex,
+    rm_target: Regex,
     push: Regex,
     push_force: Regex,
     lease: Regex,
@@ -58,34 +59,38 @@ struct Patterns {
 
 fn patterns() -> &'static Patterns {
     static P: OnceLock<Patterns> = OnceLock::new();
-    P.get_or_init(|| Patterns {
-        // .env, .env.local… ; le suffixe example/sample/template/dist est exclu (post-vérif).
-        env: re(&format!(r#"(?:^|[/"'{WS}=])\.env(?:\.([A-Za-z0-9_-]+))?(?:$|[/"'{WS};|&)])"#)),
-        env_blocked_suffix: re(r"^(?:example|sample|template|dist)\b"),
-        ssh_key: re(&format!(r#"(?:^|[/{WS}"'])(?:id_rsa|id_ed25519|id_ecdsa)\b"#)),
-        pub_ext: re(r"^\.pub"),
-        key_ext: re(&format!(r#"\.(?:pem|p12|pfx|key)(?:$|[{WS}"';|&)])"#)),
-        cred_json: re(&format!(r#"(?:^|[/{WS}"'])(?:credentials|secrets|service-account)[\w-]*\.json\b"#)),
-        codex_aws: re(r"\.codex/auth\.json|\.aws/credentials"),
-        ssh_dir: re(r"\.ssh/"),
-        ssh_allowed: re(r"^(?:known_hosts|config\b|[\w.-]+\.pub\b)"),
-        rm: re(&format!(
-            r"\brm[{WS}]+(?:-[a-zA-Z]*[rR][a-zA-Z]*f|-[a-zA-Z]*f[a-zA-Z]*[rR]|--recursive[{WS}]+--force|--force[{WS}]+--recursive)[{WS}]+(?:/|~|\$HOME|\.\.|\*|/Users)(?:[{WS}]|$|/)"
-        )),
-        push: re(&format!(r"\bgit[{WS}]+push\b")),
-        push_force: re(&format!(r"[{WS}](?:--force|-f)\b")),
-        lease: re(r"^-with-lease"),
-        simple: [
-            format!(r"\bgit[{WS}]+reset[{WS}]+--hard\b"),
-            format!(r"\bgit[{WS}]+clean[{WS}]+-[a-zA-Z]*f[a-zA-Z]*d|\bgit[{WS}]+clean[{WS}]+-[a-zA-Z]*d[a-zA-Z]*f"),
-            format!(r"\bDROP[{WS}]+(?:TABLE|DATABASE|SCHEMA)\b"),
-            format!(r"\bTRUNCATE[{WS}]+TABLE\b"),
-            format!(r"\bmkfs(?:\.\w+)?\b|\bdd[{WS}]+[^\n]*of=/dev/"),
-            format!(r"\bsupabase[{WS}]+db[{WS}]+reset\b"),
-        ]
-        .iter()
-        .map(|p| re(p))
-        .collect(),
+    P.get_or_init(|| {
+        let git_flags = format!(r#"(?:(?:(?:-[Cc]|--git-dir|--work-tree)[{WS}=]+(?:"[^"]*"|'[^']*'|[^\s]+)|--no-pager)[{WS}]+)*"#);
+        Patterns {
+            // .env, .env.local, .env.production.local… ; seul un suffixe exact example/sample/template/dist est exclu.
+            env: re(&format!(r#"(?:^|[/"'{WS}=<>({{,`])\.env(?:\.([A-Za-z0-9_.-]+))?(?:$|[/"'{WS};|&)<>{{}},`])"#)),
+            env_blocked_suffix: re(r"^(?:example|sample|template|dist)$"),
+            ssh_key: re(&format!(r#"(?:^|[/{WS}"'])(?:id_rsa|id_ed25519|id_ecdsa)\b"#)),
+            pub_ext: re(r"^\.pub"),
+            key_ext: re(&format!(r#"\.(?:pem|p12|pfx|key)(?:$|[{WS}"';|&)<>])"#)),
+            cred_json: re(&format!(r#"(?:^|[/{WS}"'])(?:credentials|secrets|service-account)[\w-]*\.json\b"#)),
+            codex_aws: re(r"\.codex/auth\.json|\.aws/credentials"),
+            ssh_dir: re(&format!(r#"\.ssh(?:/|$|[{WS}"';|&<>])"#)),
+            ssh_allowed: re(&format!(r#"^(?:known_hosts(?:\.old)?|config|[\w.-]+\.pub)(?:$|[{WS}"';|&<>])"#)),
+            rm_cmd: re(&format!(r"\brm[{WS}]+")),
+            rm_target: re(r#"^["']?(?:/\*|/|~|\$\{?HOME\}?|\.\.|\*|/Users)(?:$|/|["']$)"#),
+            push: re(&format!(r"\bgit[{WS}]+{git_flags}push\b")),
+            push_force: re(&format!(r"[{WS}](?:--force|-[a-zA-Z]*f[a-zA-Z]*)\b")),
+            lease: re(r"^-with-lease"),
+            simple: [
+                format!(r"\bgit[{WS}]+{git_flags}reset[{WS}]+--hard\b"),
+                format!(
+                    r"\bgit[{WS}]+{git_flags}clean(?:[{WS}]+[^\n;|&]*?)?[{WS}]+(?:-[a-zA-Z]*f[a-zA-Z]*d[a-zA-Z]*\b|-[a-zA-Z]*d[a-zA-Z]*f[a-zA-Z]*\b|(?:--force|-[a-zA-Z]*f[a-zA-Z]*)\b[^\n;|&]*[{WS}]-[a-zA-Z]*d[a-zA-Z]*\b|-[a-zA-Z]*d[a-zA-Z]*\b[^\n;|&]*[{WS}](?:--force|-[a-zA-Z]*f[a-zA-Z]*)\b)"
+                ),
+                format!(r"\bDROP[{WS}]+(?:TABLE|DATABASE|SCHEMA)\b"),
+                format!(r"\bTRUNCATE[{WS}]+TABLE\b"),
+                format!(r"\bmkfs(?:\.\w+)?\b|\bdd[{WS}]+[^\n]*of=/dev/"),
+                format!(r"\bsupabase[{WS}]+db[{WS}]+reset\b"),
+            ]
+            .iter()
+            .map(|p| re(p))
+            .collect(),
+        }
     })
 }
 
@@ -104,11 +109,53 @@ fn is_secret(blob: &str) -> bool {
     if p.key_ext.is_match(blob) || p.cred_json.is_match(blob) || p.codex_aws.is_match(blob) {
         return true;
     }
-    // 5. `.ssh/` sauf known_hosts, config, *.pub
-    any_match(&p.ssh_dir, blob, |_, rest| !p.ssh_allowed.is_match(rest))
+    // 5. `.ssh` et `.ssh/` sauf known_hosts(.old), config, *.pub (sans traversée)
+    any_match(&p.ssh_dir, blob, |c, rest| !c.get(0).is_some_and(|m| m.as_str().ends_with('/')) || !p.ssh_allowed.is_match(rest))
 }
 
-/// Push forcé (`--force` / `-f`, mais pas `--force-with-lease`), sur la même ligne.
+/// `rm` récursif + forcé (drapeaux combinés ou séparés, `--no-preserve-root`, `--`) sur cible dangereuse.
+fn is_dangerous_rm(blob: &str) -> bool {
+    let p = patterns();
+    any_match(&p.rm_cmd, blob, |_, rest| {
+        let seg_end = rest.find(['\n', ';', '|', '&', ')']).unwrap_or(rest.len());
+        let segment = &rest[..seg_end];
+        let mut has_r = false;
+        let mut has_f = false;
+        let mut after_dashdash = false;
+        let mut has_dangerous_target = false;
+        for tok in segment.split(|c: char| c.is_whitespace() || ('\x1c'..='\x1f').contains(&c)).filter(|t| !t.is_empty()) {
+            if !after_dashdash && tok == "--" {
+                after_dashdash = true;
+                continue;
+            }
+            if !after_dashdash && tok.starts_with("--") {
+                let lower = tok.to_ascii_lowercase();
+                if lower == "--recursive" {
+                    has_r = true;
+                } else if lower == "--force" {
+                    has_f = true;
+                }
+                continue;
+            }
+            if !after_dashdash && tok.starts_with('-') && tok.len() > 1 && tok[1..].bytes().all(|b| b.is_ascii_alphabetic()) {
+                for b in tok[1..].bytes() {
+                    if b == b'r' || b == b'R' {
+                        has_r = true;
+                    } else if b == b'f' || b == b'F' {
+                        has_f = true;
+                    }
+                }
+                continue;
+            }
+            if p.rm_target.is_match(tok) {
+                has_dangerous_target = true;
+            }
+        }
+        has_r && has_f && has_dangerous_target
+    })
+}
+
+/// Push forcé (`--force` / `-f` ou combiné `-vf`, mais pas `--force-with-lease`), sur la même ligne.
 fn is_force_push(blob: &str) -> bool {
     let p = patterns();
     any_match(&p.push, blob, |c, _| {
@@ -132,7 +179,7 @@ fn is_force_push(blob: &str) -> bool {
 
 fn is_destructive(blob: &str) -> bool {
     let p = patterns();
-    p.rm.is_match(blob) || is_force_push(blob) || p.simple.iter().any(|r| r.is_match(blob))
+    is_dangerous_rm(blob) || is_force_push(blob) || p.simple.iter().any(|r| r.is_match(blob))
 }
 
 /// Équivalent de `str(x)` de Python pour une valeur JSON (None / True / False / repr).
@@ -268,6 +315,12 @@ fn check_brut(brut: &str) -> Option<String> {
     None
 }
 
+/// Décode des octets potentiellement non UTF-8 de manière tolérante (jamais fail-open).
+pub(crate) fn check_bytes(buf: &[u8]) -> Option<String> {
+    let text = String::from_utf8_lossy(buf);
+    check(&text)
+}
+
 /// Point d'entrée de `vk guard` : renvoie le code de sortie (0 autoriser, 2 bloquer).
 pub fn run() -> i32 {
     let mut stdin = std::io::stdin();
@@ -278,8 +331,7 @@ pub fn run() -> i32 {
     if stdin.read_to_end(&mut buf).is_err() {
         return 0;
     }
-    let Ok(text) = String::from_utf8(buf) else { return 0 };
-    match check(&text) {
+    match check_bytes(&buf) {
         Some(msg) => {
             eprintln!("{msg}");
             2

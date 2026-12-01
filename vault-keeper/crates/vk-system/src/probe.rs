@@ -72,11 +72,12 @@ impl SystemProbe for OsProbe {
         if let Some(sys) = self.sys.as_mut() {
             sys.refresh_cpu_usage();
             // Le premier rafraîchissement n'a pas de référence : charge inconnue.
-            cpu_load = self.primed.then(|| sys.global_cpu_usage().clamp(0.0, 100.0));
+            cpu_load = self.primed.then(|| sys.global_cpu_usage()).filter(|v| v.is_finite()).map(|v| v.clamp(0.0, 100.0));
             cores = sys.cpus().len();
         }
         self.primed = true;
         let (power, battery_percent) = crate::os::power();
+        let battery_percent = battery_percent.filter(|v| v.is_finite()).map(|v| v.clamp(0.0, 100.0));
         SystemSample {
             thermal: crate::os::thermal(),
             cpu_load,

@@ -10,15 +10,28 @@
 //! l'utilisateur lui-même (ADR 0007). Jamais de `--force`.
 
 use crate::{run_sandboxed, run_sandboxed_with, which, RunOutput, RunSpec};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 use vk_types::provider::CancelToken;
 use vk_types::{VkError, VkResult};
 
 const IDENT: [&str; 6] = ["-c", "user.name=Vault Keeper", "-c", "user.email=vault-keeper@localhost", "-c", "commit.gpgsign=false"];
 
+#[cfg(test)]
+thread_local! {
+    static TEST_GIT_BIN: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
+}
+
+fn git_bin() -> VkResult<PathBuf> {
+    #[cfg(test)]
+    if let Some(p) = TEST_GIT_BIN.with(|b| b.borrow().clone()) {
+        return Ok(p);
+    }
+    which("git").ok_or_else(|| VkError::Other("git introuvable".into()))
+}
+
 fn git(root: &Path, args: &[&str]) -> VkResult<RunOutput> {
-    let bin = which("git").ok_or_else(|| VkError::Other("git introuvable".into()))?;
+    let bin = git_bin()?;
     // Défense : sous-commandes réseau interdites.
     if args.iter().any(|a| matches!(*a, "push" | "fetch" | "pull" | "clone" | "remote" | "submodule")) {
         return Err(VkError::Egress("commande git réseau interdite".into()));
@@ -36,10 +49,18 @@ fn git(root: &Path, args: &[&str]) -> VkResult<RunOutput> {
     )
 }
 
+fn git_checked(root: &Path, step: &str, args: &[&str]) -> VkResult<RunOutput> {
+    let out = git(root, args)?;
+    if out.status != Some(0) {
+        return Err(VkError::Other(format!("git {step} (statut {:?}) : {}", out.status, short_err(&out.stderr))));
+    }
+    Ok(out)
+}
+
 /// Helper **réseau**, privé à [`sync_remote`] : liste blanche stricte de sous-commandes,
 /// jamais `--force`, aucune invite interactive.
 fn git_net(root: &Path, args: &[&str]) -> VkResult<RunOutput> {
-    let bin = which("git").ok_or_else(|| VkError::Other("git introuvable".into()))?;
+    let bin = git_bin()?;
     let sub = args.iter().find(|a| !a.starts_with('-') && !a.contains('=')).copied().unwrap_or("");
     if !matches!(sub, "remote" | "pull" | "push" | "rebase" | "rev-parse" | "ls-remote") {
         return Err(VkError::Egress(format!("sous-commande git « {sub} » non autorisée")));
@@ -70,20 +91,17 @@ fn git_net(root: &Path, args: &[&str]) -> VkResult<RunOutput> {
 fn commit(root: &Path, message: &str) -> VkResult<()> {
     let mut args: Vec<&str> = IDENT.to_vec();
     args.extend(["commit", "-q", "-m", message]);
-    let out = git(root, &args)?;
-    if out.status != Some(0) {
-        return Err(VkError::Other(format!("git commit : {}", out.stderr.chars().take(200).collect::<String>())));
-    }
+    git_checked(root, "commit", &args)?;
     Ok(())
 }
 
 /// Initialise si besoin puis commit tout l'état courant. Renvoie `true` si un commit a été créé.
 pub fn snapshot(root: &Path, message: &str) -> VkResult<bool> {
     if !root.join(".git").exists() {
-        git(root, &["init", "-q"])?;
+        git_checked(root, "init", &["init", "-q"])?;
     }
-    git(root, &["add", "-A"])?;
-    let st = git(root, &["status", "--porcelain"])?;
+    git_checked(root, "add", &["add", "-A"])?;
+    let st = git_checked(root, "status", &["status", "--porcelain"])?;
     if st.stdout.trim().is_empty() {
         return Ok(false);
     }
@@ -109,8 +127,8 @@ pub fn backup(root: &Path, message: &str) -> VkResult<BackupReport> {
     if !root.join(".git").exists() {
         return Ok(BackupReport { committed: false, files: 0, skipped_no_repo: true });
     }
-    git(root, &["add", "-A"])?;
-    let staged = git(root, &["diff", "--cached", "--name-only"])?;
+    git_checked(root, "add", &["add", "-A"])?;
+    let staged = git_checked(root, "diff --cached", &["diff", "--cached", "--name-only"])?;
     let files = staged.stdout.lines().filter(|l| !l.trim().is_empty()).count();
     if files == 0 {
         return Ok(BackupReport { committed: false, files: 0, skipped_no_repo: false });
@@ -151,7 +169,13 @@ pub fn sync_remote(root: &Path) -> VkResult<SyncReport> {
     // Branche encore absente côté origin (premier push) : rien à rapatrier. Détection par
     // `ls-remote --exit-code` (code 2 = aucune référence), indépendante de la langue de git.
     let probe = git_net(root, &["ls-remote", "--exit-code", "--heads", "origin", &branch])?;
-    let mut did_pull = probe.status != Some(2);
+    let mut did_pull = match probe.status {
+        Some(0) => true,
+        Some(2) => false,
+        other => {
+            return Err(VkError::Other(format!("git ls-remote (statut {:?}) : {}", other, short_err(&probe.stderr))));
+        }
+    };
     if did_pull {
         let mut pull: Vec<&str> = IDENT.to_vec();
         pull.extend(["pull", "-q", "--rebase", "--autostash", "origin", &branch]);
@@ -168,7 +192,7 @@ pub fn sync_remote(root: &Path) -> VkResult<SyncReport> {
     }
     let pushed = git_net(root, &["push", "-q", "origin", &branch])?;
     if pushed.status != Some(0) {
-        return Err(VkError::Other(format!("git push : {}", short_err(&pushed.stderr))));
+        return Err(VkError::Other(format!("git push (statut {:?}) : {}", pushed.status, short_err(&pushed.stderr))));
     }
     Ok(SyncReport { branch, pulled: did_pull, pushed: true, skipped_no_origin: false })
 }
@@ -202,4 +226,18 @@ fn short_err(stderr: &str) -> String {
 #[cfg(test)]
 pub(crate) fn local_for_tests(root: &Path, args: &[&str]) -> VkResult<RunOutput> {
     git(root, args)
+}
+
+/// Remplace temporairement le binaire `git` sur le thread de test courant (sans toucher à `PATH`).
+#[cfg(test)]
+pub(crate) fn with_git_bin_for_tests<T>(bin: &Path, f: impl FnOnce() -> T) -> T {
+    struct Reset(Option<PathBuf>);
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            TEST_GIT_BIN.with(|b| *b.borrow_mut() = self.0.take());
+        }
+    }
+    let prev = TEST_GIT_BIN.with(|b| b.borrow_mut().replace(bin.to_path_buf()));
+    let _guard = Reset(prev);
+    f()
 }

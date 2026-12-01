@@ -1,5 +1,15 @@
 import { Empty } from "../../components/ui";
-import type { ProfileJson, RoutingRule } from "../../ipc/api";
+import type { ProfileJson, RoutingRule, VaultCfg } from "../../ipc/api";
+
+function vaultFolders(v: VaultCfg | undefined): string[] {
+  if (!v) return [];
+  const list = Object.keys(v.folders ?? {});
+  const inbox = v.inbox_dir?.trim();
+  if (inbox && !list.includes(inbox)) {
+    list.push(inbox);
+  }
+  return list;
+}
 
 /** Règles de destination déterministes (la première qui correspond gagne). Édition locale ; l'écran parent enregistre. */
 export function Destinations({ p, setP, go }: { p: ProfileJson; setP: (p: ProfileJson) => void; go: (page: string) => void }) {
@@ -11,13 +21,23 @@ export function Destinations({ p, setP, go }: { p: ProfileJson; setP: (p: Profil
     r.splice(Math.max(0, Math.min(r.length, i + d)), 0, x);
     setP({ ...p, routing: { rules: r } });
   };
+  const addRule = () => {
+    const firstVault = p.vaults[0];
+    const firstFolder = vaultFolders(firstVault)[0];
+    setP({
+      ...p,
+      routing: {
+        rules: [...rules, { pattern: "", on: "name", action: "route", vault: firstVault?.id, folder: firstFolder }],
+      },
+    });
+  };
 
   return (
     <>
       <div className="row tab-actions">
         <span className="hint">Testées dans l'ordre sur le nom ou le contenu du fichier. Sans règle, le modèle choisit le dossier.</span>
         <span className="spacer" />
-        <button className="btn btn-sm" onClick={() => setP({ ...p, routing: { rules: [...rules, { pattern: "", on: "name", action: "route", vault: p.vaults[0]?.id }] } })}>
+        <button className="btn btn-sm" onClick={addRule}>
           + Règle
         </button>
       </div>
@@ -35,6 +55,7 @@ export function Destinations({ p, setP, go }: { p: ProfileJson; setP: (p: Profil
         <tbody>
           {rules.map((r, i) => {
             const v = p.vaults.find((x) => x.id === r.vault);
+            const folders = vaultFolders(v);
             let regexErr: string | null = null;
             if (r.pattern) {
               try {
@@ -66,7 +87,14 @@ export function Destinations({ p, setP, go }: { p: ProfileJson; setP: (p: Profil
                   </select>
                 </td>
                 <td>
-                  <select value={r.action} onChange={(e) => upd(i, { action: e.target.value as RoutingRule["action"] })} aria-label="Action">
+                  <select
+                    value={r.action}
+                    onChange={(e) => {
+                      const action = e.target.value as RoutingRule["action"];
+                      upd(i, action === "route" ? { action, folder: r.folder ?? folders[0] } : { action, folder: undefined });
+                    }}
+                    aria-label="Action"
+                  >
                     <option value="route">ranger</option>
                     <option value="inbox">inbox</option>
                     <option value="skip">ignorer</option>
@@ -74,7 +102,18 @@ export function Destinations({ p, setP, go }: { p: ProfileJson; setP: (p: Profil
                   </select>
                 </td>
                 <td>
-                  <select value={r.vault ?? ""} onChange={(e) => upd(i, { vault: e.target.value || undefined })} aria-label="Coffre">
+                  <select
+                    value={r.vault ?? ""}
+                    onChange={(e) => {
+                      const vault = e.target.value || undefined;
+                      const nextVault = p.vaults.find((x) => x.id === vault);
+                      upd(i, {
+                        vault,
+                        folder: r.action === "route" ? vaultFolders(nextVault)[0] : undefined,
+                      });
+                    }}
+                    aria-label="Coffre"
+                  >
                     <option value="">(auto)</option>
                     {p.vaults.map((x) => (
                       <option key={x.id}>{x.id}</option>
@@ -83,9 +122,11 @@ export function Destinations({ p, setP, go }: { p: ProfileJson; setP: (p: Profil
                 </td>
                 <td>
                   <select value={r.folder ?? ""} onChange={(e) => upd(i, { folder: e.target.value || undefined })} disabled={r.action !== "route"} aria-label="Dossier">
-                    <option value="">{r.action === "route" ? "(automatique)" : "(non applicable)"}</option>
-                    {Object.keys(v?.folders ?? {}).map((f) => (
-                      <option key={f}>{f}</option>
+                    <option value="">{r.action === "route" ? "(choisir un dossier)" : "(non applicable)"}</option>
+                    {folders.map((f) => (
+                      <option key={f} value={f}>
+                        {f}
+                      </option>
                     ))}
                   </select>
                 </td>

@@ -139,20 +139,19 @@ impl TraySummary {
 impl Engine {
     /// Résumé du tray, reconstruit à la demande (le shell l'appelle sur événement, jamais en boucle).
     pub fn tray_summary(&self) -> VkResult<TraySummary> {
-        let all = self.queue.list_states(&[JobState::Running, JobState::Queued], 10_000)?;
-        let active_total = all.len();
-        let active = all
-            .iter()
-            .take(MAX_LISTED_JOBS)
-            .map(|j| TrayJob { id: j.id.clone(), title: j.source.name.clone(), stage: stage_label(j.stage).into() })
+        let active = self
+            .queue
+            .list_states(&[JobState::Running, JobState::Queued], MAX_LISTED_JOBS)?
+            .into_iter()
+            .map(|j| TrayJob { id: j.id, title: j.source.name, stage: stage_label(j.stage).into() })
             .collect();
         let counts = self.queue.counts()?;
+        let active_total = counts.get("running").copied().unwrap_or(0).saturating_add(counts.get("queued").copied().unwrap_or(0)) as usize;
         let needs_review = counts.get("needs_review").copied().unwrap_or(0) as usize;
         let profile = self.profile();
         let day = today();
         let usage_day = self.queue.usage_by_provider_since(&day)?;
-        let tokens_today =
-            profile.providers.iter().fold(0u64, |acc, p| acc.saturating_add(usage_day.get(&p.id).map(|u| u.tokens).unwrap_or(0)));
+        let tokens_today = usage_day.values().fold(0u64, |acc, u| acc.saturating_add(u.tokens));
         let paused = self.queue.paused_scopes()?;
         let thermal_paused = self.thermal_paused_providers();
         let providers = profile

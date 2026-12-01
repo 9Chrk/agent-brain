@@ -22,12 +22,23 @@ pub(crate) struct Thermal {
     gov: Mutex<Governor>,
     probe: Mutex<Box<dyn SystemProbe>>,
     epoch: Instant,
+    /// Reprise des jobs en pause thermique en attente de confirmation (réessayée au tick suivant si échec transitoire).
+    pending_requeue: AtomicBool,
+    #[cfg(test)]
+    fail_next_requeue: AtomicBool,
 }
 
 impl Thermal {
     /// Sonde nulle (tout `Unknown`) : aucun test ne dépend de la machine.
     pub(crate) fn new(mode: ThermalMode) -> Self {
-        Self { gov: Mutex::new(Governor::new(mode, 0)), probe: Mutex::new(Box::new(NullProbe)), epoch: Instant::now() }
+        Self {
+            gov: Mutex::new(Governor::new(mode, 0)),
+            probe: Mutex::new(Box::new(NullProbe)),
+            epoch: Instant::now(),
+            pending_requeue: AtomicBool::new(false),
+            #[cfg(test)]
+            fail_next_requeue: AtomicBool::new(false),
+        }
     }
 
     fn gov(&self) -> MutexGuard<'_, Governor> {
@@ -80,6 +91,9 @@ impl Engine {
         };
         if changed {
             self.apply_thermal(was_paused, status)?;
+        } else if !status.throttle.local_llm_paused && self.thermal.pending_requeue.load(Ordering::Acquire) {
+            self.try_requeue_paused_jobs()?;
+            self.thermal.pending_requeue.store(false, Ordering::Release);
         }
         Ok(changed)
     }
@@ -99,15 +113,11 @@ impl Engine {
 
     /// Change le profil thermique : persisté dans `app.thermal_mode`, appliqué immédiatement.
     pub fn set_thermal_mode(&self, mode: ThermalMode) -> VkResult<ThermalStatus> {
-        let (was_paused, status) = {
-            // Profil et gouverneur changent sous le même verrou d'écriture : une sauvegarde
-            // concurrente ne peut pas les désaligner. Les effets (événements) partent après.
-            let mut slot = self.profile.write().unwrap_or_else(|x| x.into_inner());
-            let mut p = slot.clone();
+        self.update_profile_retrying(|p| {
             p.app.thermal_mode = mode;
-            self.commit_profile(&mut slot, p)?;
-            self.gov_set_mode(mode)
-        };
+            Ok(())
+        })?;
+        let (was_paused, status) = self.gov_set_mode(mode);
         // Le mode a changé : l'événement part toujours, même si le régime reste identique.
         self.apply_thermal(was_paused, status.clone())?;
         Ok(status)
@@ -159,14 +169,33 @@ impl Engine {
     }
 
     /// Effets d'un changement de régime ou de mode : événement, puis reprise des jobs
-    /// si le LLM local sort de la pause thermique.
+    /// si le LLM local sort de la pause thermique (ou si une reprise antérieure reste en attente).
     pub(crate) fn apply_thermal(&self, was_paused: bool, status: ThermalStatus) -> VkResult<()> {
-        let resumed = was_paused && !status.throttle.local_llm_paused;
+        let local_paused = status.throttle.local_llm_paused;
+        if local_paused {
+            self.thermal.pending_requeue.store(false, Ordering::Release);
+        } else if was_paused {
+            self.thermal.pending_requeue.store(true, Ordering::Release);
+        }
         self.hub.emit(Event::SystemChanged { status });
-        if resumed {
-            self.requeue_paused_jobs()?;
+        if !local_paused && self.thermal.pending_requeue.load(Ordering::Acquire) {
+            self.try_requeue_paused_jobs()?;
+            self.thermal.pending_requeue.store(false, Ordering::Release);
         }
         Ok(())
+    }
+
+    fn try_requeue_paused_jobs(&self) -> VkResult<()> {
+        #[cfg(test)]
+        if self.thermal.fail_next_requeue.swap(false, Ordering::AcqRel) {
+            return Err(VkError::Other("échec transitoire de reprise thermique simulé".into()));
+        }
+        self.requeue_paused_jobs()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn fail_next_thermal_requeue(&self) {
+        self.thermal.fail_next_requeue.store(true, Ordering::Release);
     }
 
     /// Fournisseurs locaux en pause thermique (vide hors régime `Paused`).

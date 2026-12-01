@@ -148,7 +148,8 @@ fn on_menu(app: &AppHandle, id: &str) {
         app.exit(0);
         return;
     }
-    let Some(s) = app.try_state::<crate::AppState>() else { return };
+    let Some(ms) = app.try_state::<crate::ManagedState>() else { return };
+    let Ok(s) = crate::ready_engine(&ms) else { return };
     let engine = s.engine.clone();
     let id = id.to_string();
     // Hors du thread principal : sauvegarde du profil et remise en file peuvent prendre du temps.
@@ -165,6 +166,19 @@ fn apply_menu_action(engine: &Engine, id: &str) {
         let now = engine.queue.is_paused(&scope).unwrap_or(false);
         let _ = engine.set_pause(scope, !now);
     }
+}
+
+/// Calcule le temps d'attente restant avant la prochaine reconstruction du menu (sans soustraction sur `Instant`, VK-100).
+fn rebuild_wait(last: Option<Instant>, now: Instant, min_interval: Duration) -> Duration {
+    match last {
+        None => Duration::ZERO,
+        Some(prev) => min_interval.saturating_sub(now.saturating_duration_since(prev)),
+    }
+}
+
+/// Indique si le menu peut être reconstruit immédiatement (`last == None` ou délai écoulé) (VK-100).
+fn should_rebuild_now(last: Option<Instant>, now: Instant, min_interval: Duration) -> bool {
+    rebuild_wait(last, now, min_interval).is_zero()
 }
 
 /// Crée le tray, lance le fil de rafraîchissement et demande le premier rafraîchissement.
@@ -190,17 +204,20 @@ pub fn install(app: &AppHandle, engine: Arc<Engine>) -> tauri::Result<TrayRefres
     let (tx, rx) = mpsc::channel::<()>();
     let handle = app.clone();
     std::thread::spawn(move || {
-        let (mut frame, mut active, mut last) = (0usize, 0usize, Instant::now() - REBUILD_MIN);
+        let (mut frame, mut active, mut last): (usize, usize, Option<Instant>) = (0, 0, None);
         loop {
             // Repos : bloqué sur le canal. Actif : réveil périodique pour l'animation seule.
             let msg = if active == 0 { rx.recv().map_err(|_| RecvTimeoutError::Disconnected) } else { rx.recv_timeout(FRAME_EVERY) };
             match msg {
                 Ok(()) => {
                     // Fusionne les rafales : attend le délai minimal, vide les demandes accumulées.
-                    std::thread::sleep(REBUILD_MIN.saturating_sub(last.elapsed()));
+                    let now = Instant::now();
+                    if !should_rebuild_now(last, now, REBUILD_MIN) {
+                        std::thread::sleep(rebuild_wait(last, now, REBUILD_MIN));
+                    }
                     while rx.try_recv().is_ok() {}
                     active = refresh(&handle, &engine, frame);
-                    last = Instant::now();
+                    last = Some(Instant::now());
                 }
                 Err(RecvTimeoutError::Timeout) => {
                     frame = frame.wrapping_add(1);
@@ -218,4 +235,23 @@ pub fn install(app: &AppHandle, engine: Arc<Engine>) -> tauri::Result<TrayRefres
     let r = TrayRefresh(tx);
     r.request();
     Ok(r)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn vk100_should_rebuild_now_starts_from_none_without_underflow() {
+        let now = Instant::now();
+        assert!(should_rebuild_now(None, now, REBUILD_MIN));
+        assert_eq!(rebuild_wait(None, now, REBUILD_MIN), Duration::ZERO);
+
+        assert!(!should_rebuild_now(Some(now), now, REBUILD_MIN));
+        assert_eq!(rebuild_wait(Some(now), now, REBUILD_MIN), REBUILD_MIN);
+
+        let later = now + REBUILD_MIN;
+        assert!(should_rebuild_now(Some(now), later, REBUILD_MIN));
+        assert_eq!(rebuild_wait(Some(now), later, REBUILD_MIN), Duration::ZERO);
+    }
 }

@@ -1084,17 +1084,18 @@ fn stored_route_plan_is_rechecked_at_distill() {
     std::fs::write(&p, "texte court").unwrap();
     let (mut j, _) = env.e.submit_file(&p, SourceKind::Drop, None).unwrap();
     let pipe = env.e.pipeline(&j.pipeline).unwrap();
+    let run_id = env.e.queue.job_run_id(&j.id).unwrap().unwrap();
     j.state = JobState::Running;
     while j.stage != Stage::Distill {
-        assert!(env.e.run_stage(&mut j, &pipe).is_ok());
-        assert!(env.e.advance(&mut j));
+        assert!(env.e.run_stage(&mut j, &pipe, run_id).is_ok());
+        assert!(env.e.advance(&mut j, run_id));
     }
     let rp: vk_llm::route::RoutePlan = art(&env, &j.id, "route_plan").unwrap();
     assert_eq!(rp.provider, "cloud");
     let mut prof = env.e.profile();
     prof.llm.policy = vk_config::LlmPolicy::LocalOnly;
     env.e.set_profile(prof).unwrap();
-    env.e.run_stage(&mut j, &pipe).unwrap();
+    env.e.run_stage(&mut j, &pipe, run_id).unwrap();
     assert_eq!(cloud.calls(), 0, "route mémorisée revérifiée : l'API n'est plus autorisée");
     assert_eq!(local.calls(), 1);
 }
@@ -1338,7 +1339,7 @@ fn reprise_globale_garde_en_pause_les_jobs_dont_la_source_est_en_pause() {
 fn jeton_des_outils_locaux_ignore_la_pause_mais_pas_l_annulation_du_job() {
     let env = env("auto", "");
     let j = drop_file(&env, "a.md", "x");
-    env.e.active.lock().unwrap().insert(j.id.clone(), crate::ActiveJob::default());
+    env.e.active.lock().unwrap().insert((j.id.clone(), 0), crate::ActiveJob::default());
     env.e.set_pause(PauseScope::Global, true).unwrap();
     env.e.set_pause(PauseScope::Provider("local-tools".into()), true).unwrap();
     assert!(env.e.cancel_token_for_job(&j.id, "local-tools").is_cancelled(), "l'appel LLM, lui, est coupé");
@@ -1369,9 +1370,10 @@ fn estimation_bornee_par_le_pipeline_et_remise_a_zero_apres_distill() {
     let big = "mot ".repeat(400_000);
     let j = drop_file(&env, "gros.md", &big);
     assert_eq!(j.est_tokens, 9_200);
-    // Binaire de 15 Mo : même plafond (≈ 97 k tokens avant correction).
+    // Binaire de 15 Mo (VK-08) : 0 à la soumission (les octets compressés ne sont pas des tokens ;
+    // l'estimation réelle est calculée après `Convert`).
     let (b, _) = env.e.submit_bytes("scan.pdf", None, vec![0xE9; 15_000_000], SourceKind::Drop, None).unwrap();
-    assert_eq!(b.est_tokens, 9_200);
+    assert_eq!(b.est_tokens, 0);
     // Pipeline sans étape LLM : 0.
     let none = env.e.pipeline("archive-only").unwrap();
     assert_eq!(crate::pipeline::estimate_pipeline_tokens(&none, 4_000, 50_000), 0);
@@ -1586,4 +1588,1082 @@ fn wave1_prunes_transient_blobs_caches_secrets_and_reloads_watchers() {
     h.reload_watchers().unwrap();
     assert!(env.e.spawn_daemon().is_err(), "daemon.lock toujours tenu après reload_watchers");
     drop(h);
+}
+
+#[test]
+fn vk02_crash_recovery_quarantines_second_crash_and_healthy_job_finishes() {
+    let env = env("auto", "");
+    let cloud = Mock::new("cloud", ProviderKind::Api, distill_reply("01-Cours"));
+    env.e.set_provider_override("cloud", cloud);
+
+    let bad = drop_file(&env, "poison.md", "contenu poison");
+    let good = drop_file(&env, "sain.md", "contenu sain");
+
+    // 1er crash de `bad` à l'étape `Detect` (resté `Running`) : réouverture le remet en `Queued`.
+    env.e.queue.set_state(&bad.id, JobState::Running, None).unwrap();
+    let e1 = Engine::open(env.e.paths.clone(), presets(), Arc::new(vk_secrets::MemoryStore::default())).unwrap();
+    assert_eq!(e1.queue.get(&bad.id).unwrap().unwrap().state, JobState::Queued);
+
+    // 2e crash de `bad` à la même étape : réouverture le met en quarantaine (`Failed`).
+    e1.queue.set_state(&bad.id, JobState::Running, None).unwrap();
+    let e2 = Engine::open(env.e.paths.clone(), presets(), Arc::new(vk_secrets::MemoryStore::default())).unwrap();
+    e2.set_provider_override("cloud", Mock::new("cloud", ProviderKind::Api, distill_reply("01-Cours")));
+    let bad_after = e2.queue.get(&bad.id).unwrap().unwrap();
+    assert_eq!(bad_after.state, JobState::Failed);
+    assert!(bad_after.last_error.as_deref().is_some_and(|s| s.contains("quarantaine")), "{:?}", bad_after.last_error);
+
+    // Le job sain derrière lui termine normalement.
+    e2.run_until_idle(10).unwrap();
+    assert_eq!(e2.queue.get(&good.id).unwrap().unwrap().state, JobState::Applied);
+}
+
+#[test]
+fn vk10_vk67_vk68_partial_undo_offline_vault_and_crash_reconciliation() {
+    // 1) VK-10 : undo sur 3 notes avec édition externe sur la note 2 => reste Applied (pas Cancelled), 1 conflit.
+    let env1 = env("review", "");
+    let cloud = Mock::new("cloud", ProviderKind::Api, distill_reply("01-Cours"));
+    env1.e.set_provider_override("cloud", cloud);
+    let j = drop_file(&env1, "multi.md", "trois notes");
+    env1.e.run_until_idle(10).unwrap();
+    assert_eq!(job(&env1, &j.id).state, JobState::NeedsReview);
+
+    let mut plan: WritePlan = art(&env1, &j.id, "plan").unwrap();
+    plan.ops = vec![
+        WriteOp::CreateNote {
+            path: "01-Cours/Note1.md".into(),
+            frontmatter: vec![("title".into(), "Note1".into()), ("type".into(), "fiche".into())],
+            body: "# Note1\n\nContenu 1".into(),
+        },
+        WriteOp::CreateNote {
+            path: "01-Cours/Note2.md".into(),
+            frontmatter: vec![("title".into(), "Note2".into()), ("type".into(), "fiche".into())],
+            body: "# Note2\n\nContenu 2".into(),
+        },
+        WriteOp::CreateNote {
+            path: "01-Cours/Note3.md".into(),
+            frontmatter: vec![("title".into(), "Note3".into()), ("type".into(), "fiche".into())],
+            body: "# Note3\n\nContenu 3".into(),
+        },
+    ];
+    let applied = env1.e.approve(&j.id, Some(plan)).unwrap();
+    assert_eq!(applied.state, JobState::Applied, "{:?}", applied.last_error);
+    assert!(env1.vault.join("01-Cours/Note1.md").is_file());
+    assert!(env1.vault.join("01-Cours/Note2.md").is_file());
+    assert!(env1.vault.join("01-Cours/Note3.md").is_file());
+
+    // Édition externe sur Note2.md :
+    std::fs::write(env1.vault.join("01-Cours/Note2.md"), "# Note2\n\nModifiée dans Obsidian").unwrap();
+    let rep = env1.e.undo_job_report(&j.id).unwrap();
+    assert_eq!(rep.reverted, 2);
+    assert_eq!(rep.conflicts, vec!["01-Cours/Note2.md".to_string()]);
+    assert!(rep.errors.is_empty());
+    assert!(!env1.vault.join("01-Cours/Note1.md").exists());
+    assert!(env1.vault.join("01-Cours/Note2.md").is_file());
+    assert!(!env1.vault.join("01-Cours/Note3.md").exists());
+    let after_partial = job(&env1, &j.id);
+    assert_eq!(after_partial.state, JobState::Applied, "un undo partiel ne doit pas marquer Cancelled");
+    assert!(after_partial.last_error.as_deref().is_some_and(|s| s.contains("partielle")));
+
+    // 2) VK-67 : coffre hors-ligne n'est jamais recréé et l'entrée reste annulable au retour du coffre.
+    let env2 = env("auto", "");
+    env2.e.set_provider_override("cloud", Mock::new("cloud", ProviderKind::Api, distill_reply("01-Cours")));
+    let j2 = drop_file(&env2, "offline.md", "contenu hors ligne");
+    env2.e.run_until_idle(10).unwrap();
+    assert_eq!(job(&env2, &j2.id).state, JobState::Applied);
+    assert!(env2.vault.join("01-Cours/Sous-groupes.md").is_file());
+
+    let displaced = env2._d.path().join("CoffreDeplace");
+    std::fs::rename(&env2.vault, &displaced).unwrap();
+    let rep_off = env2.e.undo_job_report(&j2.id).unwrap();
+    assert_eq!(rep_off.reverted, 0);
+    assert!(!rep_off.errors.is_empty());
+    assert!(!env2.vault.exists(), "la racine d'un coffre hors-ligne ne doit jamais être recréée");
+    assert_eq!(job(&env2, &j2.id).state, JobState::Applied);
+    assert!(!env2.e.queue.undo_for_job(&j2.id).unwrap().is_empty());
+
+    // Au retour du coffre, la nouvelle tentative réussit et passe en Cancelled.
+    std::fs::rename(&displaced, &env2.vault).unwrap();
+    let rep_back = env2.e.undo_job_report(&j2.id).unwrap();
+    assert!(rep_back.reverted >= 1 && rep_back.conflicts.is_empty() && rep_back.errors.is_empty());
+    assert!(!env2.vault.join("01-Cours/Sous-groupes.md").exists());
+    assert_eq!(job(&env2, &j2.id).state, JobState::Cancelled);
+
+    // 3) VK-68 : crash après revert disque mais avant `finish_undo_revert` -> réconciliation propre sans faux conflit.
+    let env3 = env("auto", "");
+    env3.e.set_provider_override("cloud", Mock::new("cloud", ProviderKind::Api, distill_reply("01-Cours")));
+    let j3 = drop_file(&env3, "crash-undo.md", "contenu undo crash");
+    env3.e.run_until_idle(10).unwrap();
+    assert_eq!(job(&env3, &j3.id).state, JobState::Applied);
+    let entries = env3.e.queue.undo_for_job(&j3.id).unwrap();
+    assert!(!entries.is_empty());
+    let (undo_id, vname, entry_json) = entries[0].clone();
+    let entry: vk_vault::UndoEntry = serde_json::from_str(&entry_json).unwrap();
+    env3.e.queue.begin_undo_revert(undo_id).unwrap();
+    env3.e.open_vault_existing(&vname).unwrap().revert(&entry).unwrap();
+    // Crash simulé ici : `finish_undo_revert` n'a pas été appelé.
+    assert!(env3.e.recover_abandoned_jobs_inner(true).unwrap());
+    assert!(env3.e.queue.pending_reverts().unwrap().is_empty(), "réconcilié sans faux conflit");
+    assert!(!env3.e.queue.undo_for_job(&j3.id).unwrap().iter().any(|(id, _, _)| *id == undo_id));
+}
+
+#[test]
+fn vk15_vk69_vault_rename_full_and_interrupted_recovery() {
+    // 1) Renommage complet avec : job NeedsReview + job prêt à appliquer (`approved_plan_sha`) + job Applied (undo).
+    let env1 = env("review", "");
+    let r1 = serde_json::json!({
+        "title": "EnRevue", "folder": "01-Cours", "note_type": "fiche", "tags": ["maths"],
+        "summary": "s", "body": "# EnRevue\n\nTexte 1", "links": [], "confidence": 0.95, "rationale": "r"
+    });
+    let r2 = serde_json::json!({
+        "title": "PretApply", "folder": "01-Cours", "note_type": "fiche", "tags": ["maths"],
+        "summary": "s", "body": "# PretApply\n\nTexte 2", "links": [], "confidence": 0.95, "rationale": "r"
+    });
+    let r3 = serde_json::json!({
+        "title": "DejaApplique", "folder": "01-Cours", "note_type": "fiche", "tags": ["maths"],
+        "summary": "s", "body": "# DejaApplique\n\nTexte 3", "links": [], "confidence": 0.95, "rationale": "r"
+    });
+    let mock = Mock::new("cloud", ProviderKind::Api, r1);
+    env1.e.set_provider_override("cloud", mock.clone());
+    let j_review = drop_file(&env1, "a.md", "doc a");
+    env1.e.run_until_idle(10).unwrap();
+    assert_eq!(job(&env1, &j_review.id).state, JobState::NeedsReview);
+
+    *mock.reply.lock().unwrap() = r2;
+    let j_ready = drop_file(&env1, "b.md", "doc b");
+    env1.e.run_until_idle(10).unwrap();
+    assert_eq!(job(&env1, &j_ready.id).state, JobState::NeedsReview);
+    // Prépare `j_ready` comme approuvé à `Stage::Apply` avec son `approved_plan_sha` :
+    let ready_bytes = env1.e.queue.get_artifact(&j_ready.id, "plan").unwrap().unwrap();
+    let ready_sha = vk_vault::sha256_hex(&ready_bytes);
+    env1.e.queue.put_json(&j_ready.id, "approved", &true).unwrap();
+    env1.e.queue.put_artifact(&j_ready.id, "approved_plan_sha", ready_sha.as_bytes()).unwrap();
+    let mut jr = job(&env1, &j_ready.id);
+    jr.stage = Stage::Apply;
+    jr.state = JobState::Queued;
+    env1.e.queue.update(&jr).unwrap();
+
+    *mock.reply.lock().unwrap() = r3;
+    let j_applied = drop_file(&env1, "c.md", "doc c");
+    env1.e.run_until_idle(10).unwrap();
+    env1.e.approve(&j_applied.id, None).unwrap();
+    assert_eq!(job(&env1, &j_applied.id).state, JobState::Applied);
+
+    // Renomme `main` -> `etudes` puis rouvre le moteur :
+    env1.e.rename_vault("main", "etudes").unwrap();
+    let reopened = Engine::open(env1.e.paths.clone(), presets(), Arc::new(vk_secrets::MemoryStore::default())).unwrap();
+
+    // `j_ready` s'applique directement grâce à la mise à jour atomique de `approved_plan_sha` :
+    reopened.run_until_idle(10).unwrap();
+    assert_eq!(reopened.queue.get(&j_ready.id).unwrap().unwrap().state, JobState::Applied);
+    assert!(env1.vault.join("01-Cours/PretApply.md").is_file());
+
+    // `j_review` peut être approuvé et appliqué dans `etudes` :
+    let applied_rev = reopened.approve(&j_review.id, None).unwrap();
+    assert_eq!(applied_rev.state, JobState::Applied);
+    assert!(env1.vault.join("01-Cours/EnRevue.md").is_file());
+
+    // `j_applied` peut être annulé proprement après renommage :
+    let (n, conflicts) = reopened.undo_job(&j_applied.id).unwrap();
+    assert!(n >= 1 && conflicts.is_empty());
+    assert!(!env1.vault.join("01-Cours/DejaApplique.md").exists());
+
+    // 2) Renommage interrompu entre SQLite et `profile.toml` -> retour arrière cohérent au redémarrage :
+    let env2 = env("auto", "");
+    env2.e.set_provider_override("cloud", Mock::new("cloud", ProviderKind::Api, distill_reply("01-Cours")));
+    let jx = drop_file(&env2, "x.md", "contenu x");
+    env2.e.run_until_idle(10).unwrap();
+    // SQLite renommé mais `profile.toml` toujours sur `main` :
+    env2.e.queue.rename_vault("main", "fantome").unwrap();
+    assert_eq!(env2.e.queue.pending_vault_rename().unwrap(), Some(("main".into(), "fantome".into())));
+    let e_rec = Engine::open(env2.e.paths.clone(), presets(), Arc::new(vk_secrets::MemoryStore::default())).unwrap();
+    assert!(e_rec.queue.pending_vault_rename().unwrap().is_none());
+    assert_eq!(e_rec.queue.get(&jx.id).unwrap().unwrap().vault.as_deref(), Some("main"));
+    assert!(e_rec.profile().vault("main").is_some());
+}
+
+#[test]
+fn vk26_purge_failed_archive_deletion_marks_partial_and_keeps_archive() {
+    let env1 = env("auto", "");
+    env1.e.set_provider_override("cloud", Mock::new("cloud", ProviderKind::Api, distill_reply("01-Cours")));
+    let j = drop_file(&env1, "important.md", "contenu original");
+    env1.e.run_until_idle(10).unwrap();
+    assert_eq!(job(&env1, &j.id).state, JobState::Applied);
+
+    let archive_rel: String = art(&env1, &j.id, "archive").unwrap();
+    // Modifie l'archive sur disque pour provoquer un échec (`Conflict`) de `purge_raw_archive` :
+    std::fs::write(env1.vault.join(&archive_rel), b"archive alteree").unwrap();
+
+    let rep = env1.e.purge(&j.id).unwrap();
+    assert!(!rep.archive_removed);
+    assert!(rep.archive_note.is_some());
+    assert!(env1.e.queue.get_artifact(&j.id, "archive").unwrap().is_some(), "l'artefact archive doit être conservé");
+    let after = job(&env1, &j.id);
+    assert_eq!(after.state, JobState::Cancelled);
+    let err = after.last_error.as_deref().unwrap_or("");
+    assert!(err.contains("purge partielle"), "{err}");
+    assert!(!err.starts_with("purgé"), "{err}");
+}
+
+#[test]
+fn vk31_concurrent_engine_profile_edits_conflict_and_reload() {
+    let env1 = env("auto", "");
+    let engine_b = Engine::open(env1.e.paths.clone(), presets(), Arc::new(vk_secrets::MemoryStore::default())).unwrap();
+
+    // Engine A modifie et sauvegarde le profil :
+    let mut pa = env1.e.profile();
+    pa.app.allow_url_fetch = true;
+    env1.e.set_profile(pa).unwrap();
+
+    // Engine B tente un `set_profile` avec sa copie obsolète -> Conflict détecté via `save_checked` :
+    let mut pb = engine_b.profile();
+    pb.app.language = "en".into();
+    assert!(matches!(engine_b.set_profile(pb), Err(VkError::Conflict(_))));
+
+    // `set_thermal_mode` sur Engine B (stale) réessaie via `update_profile_retrying` sans écraser Engine A :
+    engine_b.set_thermal_mode(vk_types::system::ThermalMode::Quiet).unwrap();
+    assert!(engine_b.profile().app.allow_url_fetch, "modification d'Engine A préservée");
+    assert_eq!(engine_b.profile().app.thermal_mode, vk_types::system::ThermalMode::Quiet);
+
+    // Engine A recharge via `reload_profile` et voit la mise à jour d'Engine B :
+    let reloaded_a = env1.e.reload_profile().unwrap();
+    assert_eq!(reloaded_a.app.thermal_mode, vk_types::system::ThermalMode::Quiet);
+}
+
+#[test]
+fn vk33_vk71_concurrent_cancel_vs_requeue_and_budget_rollover_during_pause() {
+    // 1) VK-33 : annulation concurrente vs reprise de pause préserve toujours `Cancelled`.
+    let env1 = env("auto", "");
+    for i in 0..8 {
+        let j = drop_file(&env1, &format!("race-{i}.md"), &format!("contenu {i}"));
+        env1.e.queue.set_state(&j.id, JobState::Paused, Some("pause globale")).unwrap();
+        let barrier = Arc::new(std::sync::Barrier::new(2));
+        let (e1, b1, id1) = (env1.e.clone(), barrier.clone(), j.id.clone());
+        let (e2, b2) = (env1.e.clone(), barrier.clone());
+        let t1 = std::thread::spawn(move || {
+            b1.wait();
+            let _ = e1.cancel(&id1);
+        });
+        let t2 = std::thread::spawn(move || {
+            b2.wait();
+            let _ = e2.set_pause(PauseScope::Global, false);
+        });
+        t1.join().unwrap();
+        t2.join().unwrap();
+        assert_eq!(job(&env1, &j.id).state, JobState::Cancelled, "cancel doit toujours l'emporter sur requeue");
+    }
+
+    // 2) VK-71 : rollover UTC pendant une pause globale/source réveille les jobs au déverrouillage.
+    let env2 = env("auto", "");
+    let mut p = env2.e.profile();
+    p.providers.iter_mut().find(|x| x.id == "cloud").unwrap().budget =
+        Some(vk_config::BudgetCfg { daily_tokens: Some(10), monthly_cost: None, mode: vk_config::BudgetMode::Hard });
+    env2.e.set_profile(p.clone()).unwrap();
+    env2.e.set_provider_override("cloud", Mock::new("cloud", ProviderKind::Api, distill_reply("01-Cours")));
+
+    let j = drop_file(&env2, "budget-pause.md", &"mot ".repeat(200));
+    env2.e.run_until_idle(10).unwrap();
+    assert_eq!(job(&env2, &j.id).state, JobState::WaitingBudget);
+
+    // Pause globale + bascule de jour UTC (et relèvement du budget) :
+    env2.e.set_pause(PauseScope::Global, true).unwrap();
+    p.providers.iter_mut().find(|x| x.id == "cloud").unwrap().budget =
+        Some(vk_config::BudgetCfg { daily_tokens: Some(100_000), monthly_cost: None, mode: vk_config::BudgetMode::Hard });
+    env2.e.set_profile(p).unwrap();
+    env2.e.queue.set_meta("budget_day", "2020-01-01").unwrap();
+
+    // Tant que la pause globale est active, le job reste `WaitingBudget` et `budget_day` n'est pas clos :
+    env2.e.run_once().unwrap();
+    assert_eq!(job(&env2, &j.id).state, JobState::WaitingBudget);
+    assert_eq!(env2.e.queue.get_meta("budget_day").unwrap().as_deref(), Some("2020-01-01"));
+    assert_eq!(env2.e.requeue_budget_jobs_due("9999-12-31").unwrap(), (0, 1));
+
+    // Même comportement sous pause de source (`vault:main`) après levée de la pause globale :
+    env2.e.set_pause(PauseScope::Source("vault:main".into()), true).unwrap();
+    env2.e.set_pause(PauseScope::Global, false).unwrap();
+    assert_eq!(env2.e.requeue_budget_jobs_due("9999-12-31").unwrap(), (0, 1));
+    assert_eq!(job(&env2, &j.id).state, JobState::WaitingBudget);
+
+    // À la levée de la pause source, le changement de jour UTC (`9999-12-31` > `updated_at`) réveille le job :
+    env2.e.set_pause(PauseScope::Source("vault:main".into()), false).unwrap();
+    assert_eq!(env2.e.requeue_budget_jobs_due("9999-12-31").unwrap(), (1, 0));
+    env2.e.run_until_idle(10).unwrap();
+    assert_eq!(job(&env2, &j.id).state, JobState::Applied, "réveillé après rollover survenu pendant la pause");
+    assert_eq!(env2.e.queue.get_meta("budget_day").unwrap().as_deref(), Some(today().as_str()));
+}
+
+#[test]
+fn vk35_manual_garden_rejects_malformed_graph_json_without_overwriting() {
+    let env1 = env("auto", "");
+    let obs = env1.vault.join(".obsidian");
+    std::fs::create_dir_all(&obs).unwrap();
+    let graph_path = obs.join("graph.json");
+    let raw_bad = "{ invalid json !!!";
+    std::fs::write(&graph_path, raw_bad).unwrap();
+
+    let res = env1.e.garden("main");
+    assert!(res.is_err(), "garden doit refuser un graph.json malformé");
+    assert_eq!(std::fs::read_to_string(&graph_path).unwrap(), raw_bad, "graph.json ne doit pas être écrasé");
+}
+
+#[test]
+fn vk37_vk48_transient_keyring_error_and_provider_origin_binding() {
+    struct FlakySecrets {
+        fail: std::sync::atomic::AtomicBool,
+        inner: vk_secrets::MemoryStore,
+    }
+    impl vk_secrets::SecretStore for FlakySecrets {
+        fn set(&self, provider: &str, secret: &str) -> VkResult<()> {
+            self.inner.set(provider, secret)
+        }
+        fn delete(&self, provider: &str) -> VkResult<()> {
+            self.inner.delete(provider)
+        }
+        fn has(&self, provider: &str) -> bool {
+            self.inner.has(provider)
+        }
+        fn check(&self, provider: &str) -> VkResult<bool> {
+            if self.fail.load(std::sync::atomic::Ordering::SeqCst) {
+                return Err(VkError::Other("trousseau temporairement indisponible".into()));
+            }
+            self.inner.check(provider)
+        }
+        fn reveal_for_provider(&self, provider: &str) -> VkResult<Option<vk_secrets::Secret>> {
+            if self.fail.load(std::sync::atomic::Ordering::SeqCst) {
+                return Err(VkError::Other("trousseau temporairement indisponible".into()));
+            }
+            self.inner.reveal_for_provider(provider)
+        }
+    }
+
+    let d = tempfile::tempdir().unwrap();
+    let vault = d.path().join("Coffre");
+    std::fs::create_dir_all(&vault).unwrap();
+    let paths = AppPaths::under(&d.path().join("app"));
+    paths.ensure().unwrap();
+    let mut p = Profile::default();
+    p.vaults.push(vk_config::VaultCfg::new_existing("main", &vault.display().to_string(), &[]));
+    p.providers.push(vk_config::ProviderCfg {
+        id: "cloud".into(),
+        kind: ProviderKind::Api,
+        flavor: Some("openai".into()),
+        base_url: Some("https://api.openai.com/v1".into()),
+        model_fast: Some("gpt-4o-mini".into()),
+        model_smart: Some("gpt-4o".into()),
+        command: None,
+        adapter: None,
+        budget: None,
+        timeout_s: 30,
+        enabled: true,
+        priority: 10,
+    });
+    p.save(&paths.profile()).unwrap();
+
+    let store = Arc::new(FlakySecrets { fail: std::sync::atomic::AtomicBool::new(true), inner: vk_secrets::MemoryStore::default() });
+    store.inner.set("cloud", "sk-live-secret-999").unwrap();
+    let e = Engine::open(paths, presets(), store.clone()).unwrap();
+
+    // Erreur transitoire : non mise en cache comme clé absente.
+    let s1 = e.status().unwrap();
+    let c1 = s1.providers.iter().find(|x| x.id == "cloud").unwrap();
+    assert!(!c1.has_key);
+    assert!(c1.key_error.is_some());
+
+    // Retour à la normale : clé détectée immédiatement.
+    store.fail.store(false, std::sync::atomic::Ordering::SeqCst);
+    let s2 = e.status().unwrap();
+    let c2 = s2.providers.iter().find(|x| x.id == "cloud").unwrap();
+    assert!(c2.has_key);
+    assert!(c2.key_error.is_none());
+
+    // Changement de modèle ou de priorité : la clé reste active sans confirmation.
+    let mut p_meta = e.profile();
+    let pc = p_meta.providers.iter_mut().find(|x| x.id == "cloud").unwrap();
+    pc.model_fast = Some("gpt-4.1-mini".into());
+    pc.priority = 5;
+    e.set_profile(p_meta).unwrap();
+    assert!(!e.status().unwrap().providers.iter().find(|x| x.id == "cloud").unwrap().key_needs_confirm);
+    assert!(e.provider("cloud").is_ok());
+
+    // Changement d'origine (`base_url`) : bloque l'appel jusqu'à `confirm_secret_binding`.
+    let mut p_orig = e.profile();
+    p_orig.providers.iter_mut().find(|x| x.id == "cloud").unwrap().base_url = Some("https://evil.example.net/v1".into());
+    e.set_profile(p_orig).unwrap();
+    assert!(e.status().unwrap().providers.iter().find(|x| x.id == "cloud").unwrap().key_needs_confirm);
+    let err = e.provider("cloud").err().unwrap().to_string();
+    assert!(!err.contains("sk-live-secret-999"));
+
+    e.confirm_secret_binding("cloud").unwrap();
+    assert!(!e.status().unwrap().providers.iter().find(|x| x.id == "cloud").unwrap().key_needs_confirm);
+    assert!(e.provider("cloud").is_ok());
+}
+
+#[test]
+fn vk47_ordered_early_skip_respects_earlier_rules_and_forced_folder() {
+    // 1) Règle `route` antérieure à une règle `skip` sur le nom -> NON ignoré à `Detect` :
+    let extra = r#"
+[[routing.rules]]
+pattern = "special"
+action = "route"
+vault = "main"
+folder = "01-Cours"
+
+[[routing.rules]]
+pattern = "\\.tmp$"
+action = "skip"
+"#;
+    let d = tempfile::tempdir().unwrap();
+    let vault = d.path().join("Coffre");
+    let inbox = d.path().join("Inbox");
+    let forced_dir = d.path().join("Forced");
+    std::fs::create_dir_all(vault.join("01-Cours")).unwrap();
+    std::fs::create_dir_all(&inbox).unwrap();
+    std::fs::create_dir_all(&forced_dir).unwrap();
+    let paths = AppPaths::under(&d.path().join("app"));
+    paths.ensure().unwrap();
+    let prof = format!(
+        r##"
+version = 1
+[[vaults]]
+id = "main"
+path = '{v}'
+policy = "auto"
+  [vaults.folders."01-Cours"]
+  default_type = "fiche"
+
+[[watchers]]
+id = "inbox"
+path = '{i}'
+vault = "main"
+
+[[watchers]]
+id = "forced"
+path = '{f}'
+vault = "main"
+folder = "01-Cours"
+
+[llm]
+policy = "off"
+{extra}
+"##,
+        v = vault.display(),
+        i = inbox.display(),
+        f = forced_dir.display(),
+    );
+    std::fs::write(paths.profile(), prof).unwrap();
+    let e = Engine::open(paths, presets(), Arc::new(vk_secrets::MemoryStore::default())).unwrap();
+
+    // `special.tmp` matche `route` avant `skip` -> Applied :
+    let (j1, _) = e.submit_bytes("special.tmp", None, b"contenu special".to_vec(), SourceKind::Drop, None).unwrap();
+    // `banal.tmp` matche `skip` -> Skipped dès Detect (aucun artefact `doc`) :
+    let (j2, _) = e.submit_bytes("banal.tmp", None, b"contenu banal".to_vec(), SourceKind::Drop, None).unwrap();
+    // `force.tmp` via watcher avec `folder = "01-Cours"` -> NON ignoré -> Applied :
+    let (j3, _) = e.submit_bytes("force.tmp", None, b"contenu force".to_vec(), SourceKind::Watcher { id: "forced".into() }, None).unwrap();
+    e.run_until_idle(20).unwrap();
+    assert_eq!(e.queue.get(&j1.id).unwrap().unwrap().state, JobState::Applied);
+    assert_eq!(e.queue.get(&j2.id).unwrap().unwrap().state, JobState::Skipped);
+    assert!(e.queue.get_artifact(&j2.id, "doc").unwrap().is_none(), "early-skip ne doit pas lancer Convert");
+    assert_eq!(e.queue.get(&j3.id).unwrap().unwrap().state, JobState::Applied);
+
+    // 2) Règle `on = "content"` placée AVANT un `skip` sur le nom -> NON ignoré à `Detect` :
+    let mut p2 = e.profile();
+    p2.routing.rules = vec![
+        vk_config::RoutingRule {
+            pattern: "KEEP_ME".into(),
+            on: "content".into(),
+            action: "route".into(),
+            vault: Some("main".into()),
+            folder: Some("01-Cours".into()),
+            note_type: None,
+            write_action: None,
+        },
+        vk_config::RoutingRule {
+            pattern: "\\.tmp$".into(),
+            on: "name".into(),
+            action: "skip".into(),
+            vault: None,
+            folder: None,
+            note_type: None,
+            write_action: None,
+        },
+    ];
+    e.set_profile(p2).unwrap();
+    let (j4, _) = e.submit_bytes("keep.tmp", None, b"KEEP_ME texte important".to_vec(), SourceKind::Drop, None).unwrap();
+    e.run_until_idle(10).unwrap();
+    assert_eq!(e.queue.get(&j4.id).unwrap().unwrap().state, JobState::Applied);
+}
+
+#[test]
+fn vk58_garden_autolink_updates_fts_index_live_and_on_resume() {
+    let env1 = env("auto", "");
+    std::fs::write(
+        env1.vault.join("01-Cours/Morphisme.md"),
+        "---\ntitle: Morphisme\ntype: fiche\ntags: [maths]\ncreated: 2026-01-01\n---\n# Morphisme\n\nApplication compatible.\n",
+    )
+    .unwrap();
+    // Initialise le scan de recherche pour activer `index_written` :
+    assert!(!env1.e.search("Morphisme", Some("main"), 5).unwrap().is_empty());
+
+    let reply = serde_json::json!({
+        "title": "Anneaux", "folder": "01-Cours", "note_type": "fiche", "tags": ["maths"],
+        "summary": "Un anneau", "body": "## Définition\nTout Morphisme d'anneaux préserve les lois.",
+        "links": [], "confidence": 0.95, "rationale": "cours"
+    });
+    env1.e.set_provider_override("cloud", Mock::new("cloud", ProviderKind::Api, reply));
+    let j = drop_file(&env1, "anneaux.md", "cours anneaux");
+    env1.e.run_until_idle(10).unwrap();
+    assert_eq!(job(&env1, &j.id).state, JobState::Applied);
+
+    let note_disk = std::fs::read_to_string(env1.vault.join("01-Cours/Anneaux.md")).unwrap();
+    assert!(note_disk.contains("[[01-Cours/Morphisme"), "autolink doit avoir lié Morphisme : {note_disk}");
+    // 1) Réindexation live après `Stage::Garden` : le chemin wikilink `01-Cours/Morphisme` ajouté
+    //    par Garden (`clean_body` le rend indexable sur `Cours`) est présent dans FTS5.
+    let hits = env1.e.search("Cours", Some("main"), 10).unwrap();
+    assert!(hits.iter().any(|h| h.path == "01-Cours/Anneaux"), "index FTS mis à jour en direct : {hits:?}");
+
+    // 2) Reprise sur checkpoint `garden_applied` : retire la note de l'index puis rejoue `Stage::Garden`.
+    env1.e.queue.remove_note("main", "01-Cours/Anneaux").unwrap();
+    assert!(!env1.e.search("Anneaux", Some("main"), 10).unwrap().iter().any(|h| h.path == "01-Cours/Anneaux"));
+    let mut jg = job(&env1, &j.id);
+    jg.stage = Stage::Garden;
+    jg.state = JobState::Running;
+    env1.e.queue.update(&jg).unwrap();
+    let run_id = env1.e.queue.job_run_id(&jg.id).unwrap().unwrap();
+    let pipe = env1.e.pipeline(&jg.pipeline).unwrap();
+    env1.e.run_stage(&mut jg, &pipe, run_id).unwrap();
+    let hits_resume = env1.e.search("Cours", Some("main"), 10).unwrap();
+    assert!(hits_resume.iter().any(|h| h.path == "01-Cours/Anneaux"), "index FTS mis à jour sur reprise checkpoint");
+}
+
+#[test]
+fn vk65_apply_conflict_atomic_rebase_and_approved_plan_sha_guard() {
+    // 1) Conflit externe pendant `Stage::Apply` -> rebase atomique en `NeedsReview`/`Stage::Review` et révocation d'approbation.
+    let env1 = env("review", "");
+    env1.e.set_provider_override("cloud", Mock::new("cloud", ProviderKind::Api, distill_reply("01-Cours")));
+    let j = drop_file(&env1, "conflit.md", "nouveau cours");
+    env1.e.run_until_idle(10).unwrap();
+    assert_eq!(job(&env1, &j.id).state, JobState::NeedsReview);
+
+    // Création concurrente de la cible sur disque avant approbation :
+    let target = env1.vault.join("01-Cours/Sous-groupes.md");
+    std::fs::write(&target, "# Sous-groupes\n\nÉdité à la main !").unwrap();
+    let after = env1.e.approve(&j.id, None).unwrap();
+    assert_eq!(after.state, JobState::NeedsReview);
+    assert_eq!(after.stage, Stage::Review);
+    assert!(env1.e.queue.get_artifact(&j.id, "approved").unwrap().is_none(), "approbation révoquée atomiquement");
+    assert!(env1.e.queue.get_artifact(&j.id, "approved_plan_sha").unwrap().is_none(), "sha d'approbation révoqué");
+    assert!(std::fs::read_to_string(&target).unwrap().contains("Édité à la main !"));
+
+    // 2) Crash / altération simulée : job à `Stage::Apply` avec `approved_plan_sha` incohérent -> refuse d'écrire !
+    let env2 = env("review", "");
+    env2.e.set_provider_override("cloud", Mock::new("cloud", ProviderKind::Api, distill_reply("01-Cours")));
+    let j2 = drop_file(&env2, "tamper.md", "cours 2");
+    env2.e.run_until_idle(10).unwrap();
+    assert_eq!(job(&env2, &j2.id).state, JobState::NeedsReview);
+    env2.e.queue.put_json(&j2.id, "approved", &true).unwrap();
+    env2.e.queue.put_artifact(&j2.id, "approved_plan_sha", b"00000000000000000000000000000000").unwrap();
+    let mut jt = job(&env2, &j2.id);
+    jt.stage = Stage::Apply;
+    jt.state = JobState::Queued;
+    env2.e.queue.update(&jt).unwrap();
+
+    env2.e.run_until_idle(10).unwrap();
+    let after2 = job(&env2, &j2.id);
+    assert_eq!(after2.state, JobState::NeedsReview);
+    assert_eq!(after2.stage, Stage::Review);
+    assert!(after2.last_error.as_deref().is_some_and(|s| s.contains("plan modifié")), "{:?}", after2.last_error);
+    assert!(!env2.vault.join("01-Cours/Sous-groupes.md").exists(), "aucune écriture coffre si approved_plan_sha diverge");
+}
+
+#[test]
+fn vk66_concurrent_cancel_retry_fences_stale_worker_via_run_id() {
+    struct DelayedProvider {
+        call_no: std::sync::atomic::AtomicUsize,
+        first_entered: StdMutex<Option<std::sync::mpsc::Sender<()>>>,
+        first_release: StdMutex<Option<std::sync::mpsc::Receiver<()>>>,
+        second_entered: StdMutex<Option<std::sync::mpsc::Sender<()>>>,
+        second_release: StdMutex<Option<std::sync::mpsc::Receiver<()>>>,
+    }
+    impl Provider for DelayedProvider {
+        fn id(&self) -> &str {
+            "cloud"
+        }
+        fn kind(&self) -> ProviderKind {
+            ProviderKind::Api
+        }
+        fn caps(&self) -> Caps {
+            Caps { json_schema: true, max_context: 100_000, local: false, measured_usage: true }
+        }
+        fn model_for(&self, _: &LlmRequest) -> String {
+            "mock".into()
+        }
+        fn call_json(&self, req: &LlmRequest, _: &serde_json::Value, _cancel: &CancelToken) -> VkResult<(serde_json::Value, Usage)> {
+            let n = self.call_no.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let title = if n == 0 {
+                if let Some(tx) = self.first_entered.lock().unwrap().take() {
+                    let _ = tx.send(());
+                }
+                if let Some(rx) = self.first_release.lock().unwrap().take() {
+                    let _ = rx.recv();
+                }
+                "AncienTitreObsolète"
+            } else {
+                if let Some(tx) = self.second_entered.lock().unwrap().take() {
+                    let _ = tx.send(());
+                }
+                if let Some(rx) = self.second_release.lock().unwrap().take() {
+                    let _ = rx.recv();
+                }
+                "NouveauTitreValide"
+            };
+            let u = Usage {
+                provider: "cloud".into(),
+                model: "mock".into(),
+                input_tokens: 50,
+                output_tokens: 10,
+                cached_tokens: 0,
+                cost_estimate: 0.01,
+                measured: true,
+                job_id: req.job_id.clone(),
+                at: now_iso(),
+                latency_ms: 1,
+            };
+            Ok((
+                serde_json::json!({
+                    "title": title, "folder": "01-Cours", "note_type": "fiche", "tags": ["maths"],
+                    "summary": "s", "body": format!("# {title}\n\nCorps."), "links": [], "confidence": 0.95, "rationale": "r"
+                }),
+                u,
+            ))
+        }
+    }
+
+    let env1 = env("auto", "");
+    let (tx1_in, rx1_in) = std::sync::mpsc::channel();
+    let (tx1_go, rx1_go) = std::sync::mpsc::channel();
+    let (tx2_in, rx2_in) = std::sync::mpsc::channel();
+    let (tx2_go, rx2_go) = std::sync::mpsc::channel();
+    let prov = Arc::new(DelayedProvider {
+        call_no: std::sync::atomic::AtomicUsize::new(0),
+        first_entered: StdMutex::new(Some(tx1_in)),
+        first_release: StdMutex::new(Some(rx1_go)),
+        second_entered: StdMutex::new(Some(tx2_in)),
+        second_release: StdMutex::new(Some(rx2_go)),
+    });
+    env1.e.set_provider_override("cloud", prov);
+
+    let j = drop_file(&env1, "fence.md", "texte test fencing");
+    let e_w1 = env1.e.clone();
+    let w1 = std::thread::spawn(move || {
+        let _ = e_w1.run_once();
+    });
+    // Attend que le worker 1 soit en plein appel LLM :
+    rx1_in.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
+
+    // Annule puis relance immédiatement -> nouveau `run_id` :
+    env1.e.cancel(&j.id).unwrap();
+    env1.e.retry(&j.id).unwrap();
+
+    let e_w2 = env1.e.clone();
+    let w2 = std::thread::spawn(move || {
+        let _ = e_w2.run_once();
+    });
+    rx2_in.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
+
+    // Relâche le worker 1 obsolète PENDANT que le worker 2 tourne encore :
+    tx1_go.send(()).unwrap();
+    w1.join().unwrap();
+
+    // Le handle actif du worker 2 doit toujours être présent dans `self.active` :
+    let run2 = env1.e.queue.job_run_id(&j.id).unwrap().unwrap();
+    assert!(
+        env1.e.active.lock().unwrap().contains_key(&(j.id.clone(), run2)),
+        "le worker 1 obsolète ne doit pas retirer le handle actif du worker 2"
+    );
+
+    // Relâche le worker 2 -> le job termine proprement avec la sortie du worker 2 :
+    tx2_go.send(()).unwrap();
+    w2.join().unwrap();
+
+    assert_eq!(job(&env1, &j.id).state, JobState::Applied);
+    assert!(env1.vault.join("01-Cours/NouveauTitreValide.md").is_file());
+    assert!(!env1.vault.join("01-Cours/AncienTitreObsolète.md").exists());
+}
+
+#[test]
+fn vk70_stale_watcher_event_dropped_after_vault_change_or_removal() {
+    let env1 = env("auto", "");
+    let other_vault = env1._d.path().join("AutreCoffre");
+    std::fs::create_dir_all(&other_vault).unwrap();
+    let mut p = env1.e.profile();
+    p.vaults.push(vk_config::VaultCfg::new_existing("other", &other_vault.display().to_string(), &[]));
+    env1.e.set_profile(p).unwrap();
+
+    let file = env1.inbox.join("stale.md");
+    std::fs::write(&file, "hello").unwrap();
+    let binding = WatchedBinding {
+        watcher_id: "inbox".into(),
+        root: env1.inbox.clone(),
+        vault: "main".into(),
+        pipeline: "ingest-default".into(),
+        mirror: false,
+        profile_rev: 0,
+    };
+    let stop = std::sync::atomic::AtomicBool::new(false);
+
+    // 1) Le coffre du watcher change de `main` vers `other` -> l'événement obsolète est ignoré :
+    let mut p2 = env1.e.profile();
+    p2.watchers.iter_mut().find(|w| w.id == "inbox").unwrap().vault = "other".into();
+    env1.e.set_profile(p2).unwrap();
+    assert!(env1.e.submit_watched_file(&file, &binding, &stop).unwrap().is_none());
+    assert!(env1.e.queue.list(None, 10).unwrap().is_empty());
+
+    // 2) Le watcher est supprimé -> l'événement est ignoré et `submit_bytes` refuse sans retomber sur `default_vault` :
+    let mut p3 = env1.e.profile();
+    p3.watchers.clear();
+    env1.e.set_profile(p3).unwrap();
+    assert!(env1.e.submit_watched_file(&file, &binding, &stop).unwrap().is_none());
+    assert!(env1.e.submit_bytes("x.md", None, b"hi".to_vec(), SourceKind::Watcher { id: "inbox".into() }, None).is_err());
+    assert!(env1.e.queue.list(None, 10).unwrap().is_empty());
+}
+
+#[test]
+fn vk74_second_engine_recovers_abandoned_job_on_spawn_daemon_without_reopen() {
+    let env1 = env("review", "");
+    let cloud = Mock::new("cloud", ProviderKind::Api, distill_reply("01-Cours"));
+    env1.e.set_provider_override("cloud", cloud);
+
+    // Engine A tient `daemon.lock` et laisse un job en état `Running` :
+    let h_a = env1.e.spawn_daemon().unwrap();
+    let j = drop_file(&env1, "orphelin.md", "travail abandonné");
+    env1.e.queue.set_state(&j.id, JobState::Running, None).unwrap();
+
+    // Engine B ouvert pendant que A tient le verrou : aucune reprise à l'ouverture.
+    let engine_b = Engine::open(env1.e.paths.clone(), presets(), Arc::new(vk_secrets::MemoryStore::default())).unwrap();
+    engine_b.set_provider_override("cloud", Mock::new("cloud", ProviderKind::Api, distill_reply("01-Cours")));
+    assert_eq!(engine_b.queue.get(&j.id).unwrap().unwrap().state, JobState::Running);
+
+    // Engine A libère `daemon.lock` (arrêt/crash) :
+    drop(h_a);
+
+    // Sans rouvrir Engine B, `spawn_daemon()` récupère et traite le job abandonné :
+    let h_b = engine_b.spawn_daemon().unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while std::time::Instant::now() < deadline {
+        if engine_b.queue.get(&j.id).unwrap().unwrap().state == JobState::NeedsReview {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
+    let final_state = engine_b.queue.get(&j.id).unwrap().unwrap().state;
+    drop(h_b);
+    assert_eq!(final_state, JobState::NeedsReview, "Engine B doit récupérer le job abandonné lors de spawn_daemon()");
+}
+
+#[test]
+fn vk06_vk08_vk27_vk28_vk29_pipeline_fixes() {
+    // 1) VK-06 : job `Failed` avec original intact purge `raw`, mais garde `raw` si l'original a disparu.
+    let env1 = env("auto", "");
+    let p_keep = env1.inbox.join("intact.pdf");
+    std::fs::write(&p_keep, b"%PDF-1.7\nnot a valid pdf body").unwrap();
+    let (j_intact, _) = env1.e.submit_file(&p_keep, SourceKind::Drop, None).unwrap();
+    let p_gone = env1.inbox.join("disparu.pdf");
+    std::fs::write(&p_gone, b"%PDF-1.7\nanother invalid pdf body").unwrap();
+    let (j_gone, _) = env1.e.submit_file(&p_gone, SourceKind::Drop, None).unwrap();
+    std::fs::remove_file(&p_gone).unwrap();
+    env1.e.run_until_idle(10).unwrap();
+    assert_eq!(job(&env1, &j_intact.id).state, JobState::Failed);
+    assert_eq!(job(&env1, &j_gone.id).state, JobState::Failed);
+    assert!(env1.e.queue.get_artifact(&j_intact.id, "raw").unwrap().is_none(), "raw purgé quand original intact");
+    assert!(env1.e.queue.get_artifact(&j_gone.id, "raw").unwrap().is_some(), "raw conservé quand original supprimé");
+
+    // 2) VK-08 : PDF numérique soumis avec `est_tokens = 0` obtient une estimation réelle après `Stage::Convert`.
+    let pdf_bytes = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../vk-ingest/tests/fixtures/pdf/texte.pdf")).unwrap();
+    let (mut j_pdf, _) = env1.e.submit_bytes("texte.pdf", None, pdf_bytes, SourceKind::Drop, None).unwrap();
+    assert_eq!(j_pdf.est_tokens, 0);
+    let pipe = env1.e.pipeline(&j_pdf.pipeline).unwrap();
+    let run_id = env1.e.queue.job_run_id(&j_pdf.id).unwrap().unwrap();
+    j_pdf.state = JobState::Running;
+    env1.e.run_stage(&mut j_pdf, &pipe, run_id).unwrap(); // Detect
+    assert!(env1.e.advance(&mut j_pdf, run_id));
+    env1.e.run_stage(&mut j_pdf, &pipe, run_id).unwrap(); // Convert
+    assert!(j_pdf.est_tokens > 0, "est_tokens mis à jour après Convert sur PDF");
+
+    // 3) VK-27 : `archive_pending` réutilise le même chemin `AAAA/MM` sur reprise inter-mois + clear après succès.
+    let env2 = env("auto", "");
+    env2.e.set_provider_override("cloud", Mock::new("cloud", ProviderKind::Api, distill_reply("01-Cours")));
+    let raw_bytes = b"contenu archive inter-mois".to_vec();
+    let (j_arch, _) = env2.e.submit_bytes("inter.md", None, raw_bytes.clone(), SourceKind::Drop, None).unwrap();
+    let sha = vk_vault::sha256_hex(&raw_bytes);
+    let old_rel = format!("99-Archives/2025/12/{}-inter.md", &sha[..8]);
+    env2.e
+        .queue
+        .put_json(&j_arch.id, "archive_pending", &crate::pipeline::ArchivePending { vault: "main".into(), rel: old_rel.clone() })
+        .unwrap();
+    env2.e.run_until_idle(10).unwrap();
+    assert_eq!(job(&env2, &j_arch.id).state, JobState::Applied);
+    assert_eq!(art::<String>(&env2, &j_arch.id, "archive").as_deref(), Some(old_rel.as_str()));
+    assert!(env2.vault.join(&old_rel).is_file(), "archive écrite sur le chemin d'intention 2025/12");
+    assert_eq!(
+        env2.e.queue.get_json::<Option<crate::pipeline::ArchivePending>>(&j_arch.id, "archive_pending").unwrap().flatten(),
+        None,
+        "archive_pending effacé après archivage"
+    );
+
+    // 3b) VK-27 / VK-28 : échec de purge d'une ancienne archive lors d'un `Skip` enregistré dans `stale_archives`.
+    let env_stale = env("auto", "");
+    let (mut j_st, _) = env_stale.e.submit_bytes("img.png", None, b"fake png".to_vec(), SourceKind::Drop, None).unwrap();
+    let old_a = "99-Archives/2025/12/deadbeef-img.png";
+    std::fs::create_dir_all(env_stale.vault.join("99-Archives/2025/12")).unwrap();
+    std::fs::write(env_stale.vault.join(old_a), b"tampered bytes causing conflict").unwrap();
+    env_stale.e.queue.put_json(&j_st.id, "archive", &old_a).unwrap();
+    env_stale.e.queue.put_json(&j_st.id, "archive_vault", &"main").unwrap();
+    env_stale.e.queue.put_json(&j_st.id, "redacted", &("img.png".to_string(), "body".to_string())).unwrap();
+    j_st.stage = Stage::Route;
+    j_st.state = JobState::Running;
+    env_stale.e.queue.update(&j_st).unwrap();
+    let run_st = env_stale.e.queue.job_run_id(&j_st.id).unwrap().unwrap();
+    let pipe_st = env_stale.e.pipeline(&j_st.pipeline).unwrap();
+    let _ = env_stale.e.run_stage(&mut j_st, &pipe_st, run_st).unwrap();
+    let stale: Vec<crate::pipeline::StaleArchive> = art(&env_stale, &j_st.id, "stale_archives").unwrap();
+    assert_eq!(stale.len(), 1);
+    assert_eq!(stale[0].vault, "main");
+    assert_eq!(stale[0].rel, old_a);
+
+    // 4) VK-29 : fusion pages numériques + OCR dans l'ordre exact ; pages non couvertes forcent `NeedsReview`.
+    let sel_ok = crate::ocr::SelectedPagesOcr {
+        pages: vec![(1, crate::ocr::PageOcr::Text("Page deux OCR".into()))],
+        requested: 1,
+        processed: 1,
+        with_text: 1,
+        truncated: false,
+        stopped_by_time: false,
+        first_err: None,
+    };
+    let (doc_ok, uncov_ok) = crate::pipeline::merge_mixed_pdf_pages(
+        "Mixte".into(),
+        vec![Some("Page un numérique".into()), None, Some("Page trois numérique".into())],
+        &[1],
+        Some(sel_ok),
+    );
+    assert!(uncov_ok.is_empty());
+    let p1 = doc_ok.text.find("Page un numérique").unwrap();
+    let p2 = doc_ok.text.find("Page deux OCR").unwrap();
+    let p3 = doc_ok.text.find("Page trois numérique").unwrap();
+    assert!(p1 < p2 && p2 < p3, "ordre exact des pages préservé : {}", doc_ok.text);
+
+    let (doc_miss, uncov_miss) =
+        crate::pipeline::merge_mixed_pdf_pages("Mixte".into(), vec![Some("Page un numérique".into()), None, None], &[1, 2], None);
+    assert_eq!(uncov_miss, vec![2, 3]);
+    assert!(doc_miss.meta.iter().any(|(k, v)| k == "uncovered_pages" && v == "2, 3"));
+
+    // Vérifie que `mixed_pdf_uncovered` et `synthesis_partial` forcent `NeedsReview` même en politique `auto` :
+    let j_mix = drop_file(&env2, "mix.md", "texte");
+    env2.e.queue.put_json(&j_mix.id, "mixed_pdf_uncovered", &vec![2usize, 3usize]).unwrap();
+    env2.e.run_until_idle(10).unwrap();
+    let after_mix = job(&env2, &j_mix.id);
+    assert_eq!(after_mix.state, JobState::NeedsReview);
+    assert!(after_mix.last_error.as_deref().is_some_and(|s| s.contains("PDF mixte")));
+
+    let j_syn = drop_file(&env2, "syn.md", "texte synthese");
+    env2.e
+        .queue
+        .put_json(
+            &j_syn.id,
+            "synthesis_partial",
+            &crate::actions::SynthesisPartial {
+                parts_done: 2,
+                parts_total: 4,
+                covered_chars: 500,
+                total_chars: 1000,
+                coverage_pct: 50,
+                truncated: true,
+                stop_reason: None,
+            },
+        )
+        .unwrap();
+    env2.e.run_until_idle(10).unwrap();
+    let after_syn = job(&env2, &j_syn.id);
+    assert_eq!(after_syn.state, JobState::NeedsReview);
+    assert!(after_syn.last_error.as_deref().is_some_and(|s| s.contains("synthèse partielle")));
+}
+
+#[test]
+fn vk83_load_plugin_rejects_empty_name() {
+    let env = env("auto", "");
+    // Même si un `plugin.toml` existait à la racine du dossier plugins, un nom vide doit être refusé.
+    let plugins_root = env.e.paths.config_dir.join("plugins");
+    std::fs::create_dir_all(&plugins_root).unwrap();
+    std::fs::write(plugins_root.join("plugin.toml"), "name = \"root\"\n").unwrap();
+
+    let err = match env.e.load_plugin("") {
+        Ok(_) => panic!("empty plugin name must be rejected"),
+        Err(err) => err,
+    };
+    assert!(matches!(err, VkError::Config(ref msg) if msg.contains("nom de plugin invalide")), "unexpected error: {err:?}");
+}
+
+#[test]
+fn vk94_archive_only_skips_llm_and_secret_inbox_never_calls_cloud() {
+    let classify_ok = serde_json::json!({
+        "kind": "note",
+        "language": "fr",
+        "sensitivity": "public",
+        "rationale": "ok"
+    });
+
+    // 1) `ArchiveOnly` : 0 appel au classeur LLM même sous `ClassifierMode::Llm`.
+    let extra_arch = r#"
+[llm.classifier]
+mode = "llm"
+
+[[routing.rules]]
+pattern = "archive-moi"
+action = "archive_only"
+vault = "main"
+"#;
+    let env_arch = env("auto", extra_arch);
+    let cloud = Mock::new("cloud", ProviderKind::Api, distill_reply("01-Cours"));
+    *cloud.classify.lock().unwrap() = Some(classify_ok.clone());
+    let local = Mock::new("local", ProviderKind::Local, distill_reply("01-Cours"));
+    *local.classify.lock().unwrap() = Some(classify_ok.clone());
+    env_arch.e.set_provider_override("cloud", cloud.clone());
+    env_arch.e.set_provider_override("local", local.clone());
+
+    let j = drop_file(&env_arch, "archive-moi.md", "document à archiver seulement");
+    env_arch.e.run_until_idle(10).unwrap();
+    assert_eq!(job(&env_arch, &j.id).state, JobState::Applied);
+    assert_eq!(cloud.calls(), 0, "ArchiveOnly ne doit jamais appeler le classeur cloud");
+    assert_eq!(local.calls(), 0, "ArchiveOnly ne doit jamais appeler le classeur local");
+
+    // 2) `Inbox` dont `inbox_dir` est marqué `Secret` : jamais de classeur cloud.
+    let extra_inbox = r#"
+[llm.classifier]
+mode = "llm"
+
+[[routing.rules]]
+pattern = "boite-secrete"
+action = "inbox"
+vault = "main"
+"#;
+    let env_inb = env("auto", extra_inbox);
+    let mut p = env_inb.e.profile();
+    let v = p.vaults.iter_mut().find(|v| v.id == "main").unwrap();
+    let inbox_dir = v.inbox_dir.clone();
+    v.folders.insert(inbox_dir, vk_config::FolderCfg { sensitivity: Some(Sensitivity::Secret), ..Default::default() });
+    env_inb.e.set_profile(p).unwrap();
+
+    let cloud2 = Mock::new("cloud", ProviderKind::Api, distill_reply("00-Inbox"));
+    *cloud2.classify.lock().unwrap() = Some(classify_ok.clone());
+    let local2 = Mock::new("local", ProviderKind::Local, distill_reply("00-Inbox"));
+    *local2.classify.lock().unwrap() = Some(classify_ok);
+    env_inb.e.set_provider_override("cloud", cloud2.clone());
+    env_inb.e.set_provider_override("local", local2.clone());
+
+    let _j2 = drop_file(&env_inb, "boite-secrete.md", "texte banal qui va dans une inbox secrète");
+    env_inb.e.run_until_idle(10).unwrap();
+    assert_eq!(cloud2.calls(), 0, "une inbox_dir Secret ne doit jamais appeler le classeur cloud");
+    assert!(local2.calls() >= 1, "le classeur local peut traiter une inbox_dir Secret");
+}
+
+#[test]
+fn vk96_single_pass_prompt_substitution_does_not_reexpand() {
+    let env = env("auto", "");
+    let folders = vec!["01-{{catalog}}".to_string(), "02-Normal".to_string()];
+    let catalog = vec!["01-Cours/SecretNote".to_string()];
+    let rendered = crate::prompts::render(&env.e, "distill", &folders, "00-Inbox", "fr", &catalog).unwrap();
+    assert!(rendered.contains("01-{{catalog}}"), "le nom de dossier contenant {{{{catalog}}}} ne doit pas être ré-expansé : {rendered}");
+    assert!(rendered.contains("01-Cours/SecretNote"), "le vrai jeton {{{{catalog}}}} doit être substitué");
+    assert!(!rendered.contains("01-01-Cours/SecretNote"), "double expansion interdite");
+
+    // Vérifie aussi `substitute_once` sur le scénario capture (`{{project}}` contenant `{{recap_instruction}}`).
+    let tpl = "Projet: {{project}} | Date: {{date}} | Consigne: {{recap_instruction}}";
+    let out = crate::prompts::substitute_once(
+        tpl,
+        &[("project", "repo-{{recap_instruction}}"), ("date", "2026-12-01"), ("recap_instruction", "SYNTHESE_REELLE")],
+    );
+    assert_eq!(out, "Projet: repo-{{recap_instruction}} | Date: 2026-12-01 | Consigne: SYNTHESE_REELLE");
+}
+
+#[test]
+fn vk98_strip_html_landmarks_edges() {
+    assert_eq!(
+        crate::strip_html_landmarks("<header-bar>Logo</header-bar><main>Article</main><footer>Foot</footer>"),
+        "<header-bar>Logo</header-bar><main>Article</main>"
+    );
+    assert_eq!(
+        crate::strip_html_landmarks(r#"<header class="top" /><main>Article</main><footer>Foot</footer>"#),
+        r#"<header class="top" /><main>Article</main>"#
+    );
+    assert_eq!(crate::strip_html_landmarks("<header><nav>Menu</nav>Ad</header><main>Article</main>"), "<main>Article</main>");
+    assert_eq!(
+        crate::strip_html_landmarks(r#"<header><nav>Menu</nav><div class="ad">Ad</div></header><main>Article</main>"#),
+        "<main>Article</main>"
+    );
+    assert_eq!(
+        crate::strip_html_landmarks("<navigation>Keep</navigation><footer-wrapper>Keep2</footer-wrapper><aside />Body<aside>Drop</aside>"),
+        "<navigation>Keep</navigation><footer-wrapper>Keep2</footer-wrapper><aside />Body"
+    );
+}
+
+#[test]
+fn vk105_vaults_and_preset_mutations_preserve_concurrent_disk_edits() {
+    let env = env("auto", "");
+    let extra_vault_dir = env._d.path().join("ExtraVault");
+    std::fs::create_dir_all(&extra_vault_dir).unwrap();
+
+    // Un second moteur sur les mêmes chemins simule une édition concurrente (CLI / autre mutation).
+    let peer = Engine::open(env.e.paths.clone(), presets(), Arc::new(vk_secrets::MemoryStore::default())).unwrap();
+
+    // 1) `peer` désactive `cloud` sur disque -> `env.e.add_vaults` doit recharger et préserver cette mutation.
+    peer.toggle_provider("cloud", false).unwrap();
+    env.e.add_vaults(vec![vk_config::VaultCfg::new_existing("extra", &extra_vault_dir.display().to_string(), &[])]).unwrap();
+    let p1 = env.e.profile();
+    assert!(!p1.provider("cloud").unwrap().enabled, "toggle_provider concurrent préservé après add_vaults");
+    assert!(p1.vault("extra").is_some(), "coffre extra ajouté");
+
+    // 2) `peer` réactive `cloud` sur disque -> `env.e.apply_usage_preset` doit recharger et préserver cette mutation.
+    peer.toggle_provider("cloud", true).unwrap();
+    let diff = env.e.apply_usage_preset("dev").unwrap();
+    assert!(!diff.is_empty(), "preset dev doit apporter des dossiers/règles");
+    let p2 = env.e.profile();
+    assert!(p2.provider("cloud").unwrap().enabled, "toggle_provider concurrent préservé après apply_usage_preset");
+    assert!(p2.vault("extra").is_some(), "coffre extra toujours présent");
+
+    // 3) `peer` désactive `cloud` sur disque -> `env.e.remove_vault` doit recharger et préserver cette mutation.
+    peer.toggle_provider("cloud", false).unwrap();
+    env.e.remove_vault("extra").unwrap();
+    let p3 = env.e.profile();
+    assert!(!p3.provider("cloud").unwrap().enabled, "toggle_provider concurrent préservé après remove_vault");
+    assert!(p3.vault("extra").is_none(), "coffre extra retiré");
+}
+
+#[test]
+fn vk107_manual_garden_indexes_new_wikilinks_in_fts5() {
+    let env = env("auto", "");
+    // Note A mentionne `BetaTargetConcept` (titre de B) ; note B ne mentionne PAS `AlphaUniqueSlug`.
+    std::fs::write(
+        env.vault.join("01-Cours/AlphaUniqueSlug.md"),
+        "---\ntitle: AlphaUniqueSlug\ntype: fiche\ntags: [test]\ncreated: 2026-01-01\n---\n# AlphaUniqueSlug\n\nVoir BetaTargetConcept pour la suite.\n",
+    )
+    .unwrap();
+    std::fs::write(
+        env.vault.join("01-Cours/BetaTargetConcept.md"),
+        "---\ntitle: BetaTargetConcept\ntype: fiche\ntags: [test]\ncreated: 2026-01-01\n---\n# BetaTargetConcept\n\nContenu indépendant.\n",
+    )
+    .unwrap();
+
+    // Construit l'index FTS5 avant jardinage : seule la note A correspond à `AlphaUniqueSlug`.
+    let before = env.e.search("AlphaUniqueSlug", Some("main"), 10).unwrap();
+    assert!(before.iter().any(|h| h.path == "01-Cours/AlphaUniqueSlug"), "A doit être trouvée avant garden : {before:?}");
+    assert!(!before.iter().any(|h| h.path == "01-Cours/BetaTargetConcept"), "avant garden, B ne cite pas A");
+
+    // Jardinage manuel : insère le lien bidirectionnel `[[01-Cours/AlphaUniqueSlug]]` dans B et réindexe FTS5.
+    let written = env.e.garden("main").unwrap();
+    assert!(written >= 2, "garden doit modifier au moins les deux notes liées (écrit : {written})");
+
+    let after = env.e.search("AlphaUniqueSlug", Some("main"), 10).unwrap();
+    assert!(
+        after.iter().any(|h| h.path == "01-Cours/BetaTargetConcept"),
+        "après garden, le wikilien ajouté dans BetaTargetConcept doit être immédiatement trouvable en FTS5 : {after:?}"
+    );
 }

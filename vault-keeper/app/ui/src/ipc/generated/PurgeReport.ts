@@ -19,4 +19,8 @@ archive_removed: boolean,
 /**
  * Pourquoi l'archive n'a pas été supprimée (partagée, empreinte différente…).
  */
-archive_note: string | null, };
+archive_note: string | null, 
+/**
+ * Erreurs rencontrées lors de l'annulation des écritures (VK-26).
+ */
+errors: Array<string>, };

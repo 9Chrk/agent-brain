@@ -58,5 +58,22 @@ if git ls-files -z 2>/dev/null | xargs -0 grep -n -I -E 'sk-(ant-|proj-)?[A-Za-z
   err "secret potentiel commité"
 fi
 
+# 7. Profil release : panic = "unwind" obligatoire (jamais "abort", sinon catch_unwind ne rattrape rien).
+release_panic=$(awk '
+  /^\[profile\.release\][[:space:]]*(#.*)?$/ { in_rel=1; next }
+  /^\[/ { in_rel=0 }
+  in_rel {
+    sub(/#.*/, "")
+    if ($0 ~ /^[[:space:]]*panic[[:space:]]*=/) {
+      sub(/^[[:space:]]*panic[[:space:]]*=[[:space:]]*/, "")
+      gsub(/[[:space:]]/, "")
+      print
+    }
+  }
+' Cargo.toml)
+if [ "$release_panic" != '"unwind"' ]; then
+  err "Cargo.toml [profile.release] doit définir panic = \"unwind\" (trouvé : ${release_panic:-absent})"
+fi
+
 [ $fail -eq 0 ] && echo "✓ frontières respectées"
 exit $fail

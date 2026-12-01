@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { isTauri } from "../../ipc/api";
+import { isTauri, type DropReport } from "../../ipc/api";
 import { useVk } from "../../store";
 import { Empty, Panel, StageBar, StateTag } from "../../components/ui";
 import { Icon, type IconName } from "../../components/Icon";
@@ -15,6 +15,42 @@ const TABS: { id: Tab; label: string; icon: IconName }[] = [
   { id: "paths", label: "Chemins", icon: "link" },
   { id: "text", label: "Texte", icon: "pencil" },
 ];
+
+/** Résumé concis d'un `DropReport` (VK-05) pour le toast. */
+export function dropReportFeedback(
+  report: DropReport,
+  vault?: string,
+  demo = false,
+): { text: string; level: "ok" | "warn" | "error" | "info" } {
+  const parts: string[] = [];
+  const where = vault ? ` vers « ${vault} »` : "";
+  if (report.added.length > 0) {
+    parts.push(`${report.added.length} fichier(s) ajouté(s)${where}${demo ? " (démo)" : ""}`);
+  }
+  if (report.duplicates.length > 0) {
+    parts.push(`${report.duplicates.length} doublon(s) déjà connu(s)`);
+  }
+  if (report.directories.length > 0) {
+    parts.push(`${report.directories.length} dossier(s) ignoré(s)`);
+  }
+  if (report.rejected.length > 0) {
+    parts.push(`${report.rejected.length} refusé(s)`);
+  }
+  if (report.truncated > 0) {
+    parts.push(`${report.truncated} tronqué(s) (limite du lot)`);
+  }
+  if (parts.length === 0) {
+    return { text: "Aucun fichier ajouté (lot vide)", level: "info" };
+  }
+  const hasIssues = report.rejected.length > 0 || report.truncated > 0 || report.directories.length > 0 || report.duplicates.length > 0;
+  const level: "ok" | "warn" | "error" | "info" =
+    report.added.length === 0 && report.rejected.length > 0
+      ? "error"
+      : hasIssues
+        ? "warn"
+        : "ok";
+  return { text: parts.join(" · "), level };
+}
 
 /** Rappel du raccourci d'envoi, aligné à droite sous le champ. */
 function Shortcut() {
@@ -39,6 +75,7 @@ export function Drop({ go }: ScreenProps) {
   const [title, setTitle] = useState("");
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
+  const [lastReport, setLastReport] = useState<DropReport | null>(null);
   const zone = useRef<HTMLDivElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const pathField = useRef<HTMLTextAreaElement>(null);
@@ -74,14 +111,11 @@ export function Drop({ go }: ScreenProps) {
     if (!b || list.length === 0) return false;
     setBusy(true);
     try {
-      const js = await b.submitPaths(list, vaultRef.current || undefined);
-      if (js.length === 0) {
-        toast("Aucun fichier ajouté (déjà traité ou ignoré)", "warn");
-        return false;
-      }
-      const where = vaultRef.current ? ` vers « ${vaultRef.current} »` : "";
-      toast(`${js.length} fichier(s) ajouté(s) à la file${where}${demo ? " (démo)" : ""}`, "ok");
-      return true;
+      const report = await b.submitPaths(list, vaultRef.current || undefined);
+      setLastReport(report);
+      const fb = dropReportFeedback(report, vaultRef.current || undefined, demo);
+      toast(fb.text, fb.level);
+      return report.added.length > 0;
     } catch (e) {
       toast(`Dépôt refusé : ${String(e)}`, "error");
       return false;
@@ -228,6 +262,59 @@ export function Drop({ go }: ScreenProps) {
             <Icon name="play" size={14} />
             Reprendre
           </button>
+        </div>
+      )}
+
+      {lastReport && (
+        <div
+          className={`callout${lastReport.rejected.length > 0 || lastReport.truncated > 0 || lastReport.directories.length > 0 || lastReport.duplicates.length > 0 ? " warn" : ""}`}
+          role="status"
+          aria-label="Résultat du dernier dépôt"
+          style={{ marginBottom: 12 }}
+        >
+          <div className="row" style={{ justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+            <b>Résultat du dépôt</b>
+            <button type="button" className="btn btn-sm btn-ghost" onClick={() => setLastReport(null)}>
+              Fermer
+            </button>
+          </div>
+          <ul style={{ margin: "6px 0 0", paddingLeft: 18 }}>
+            {lastReport.added.length > 0 && (
+              <li>
+                <b>{lastReport.added.length} fichier(s) ajouté(s) :</b>{" "}
+                {lastReport.added.map((j) => j.source.name).join(", ")}
+              </li>
+            )}
+            {lastReport.duplicates.length > 0 && (
+              <li>
+                <b>{lastReport.duplicates.length} doublon(s) déjà connu(s) :</b>{" "}
+                {lastReport.duplicates.map((j) => j.source.name).join(", ")}
+              </li>
+            )}
+            {lastReport.directories.length > 0 && (
+              <li>
+                <b>{lastReport.directories.length} dossier(s) ignoré(s) :</b>{" "}
+                {lastReport.directories.join(", ")} (utilise l'écran Sources pour suivre un dossier)
+              </li>
+            )}
+            {lastReport.rejected.length > 0 && (
+              <li>
+                <b>{lastReport.rejected.length} fichier(s) refusé(s) :</b>
+                <ul style={{ margin: "4px 0 0", paddingLeft: 18 }}>
+                  {lastReport.rejected.map((r, idx) => (
+                    <li key={`${r.path}:${idx}`}>
+                      <code>{r.path}</code> — {r.reason}
+                    </li>
+                  ))}
+                </ul>
+              </li>
+            )}
+            {lastReport.truncated > 0 && (
+              <li>
+                <b>Limite du lot atteinte :</b> {lastReport.truncated} élément(s) supplémentaire(s) non traité(s) (tronqué).
+              </li>
+            )}
+          </ul>
         </div>
       )}
 

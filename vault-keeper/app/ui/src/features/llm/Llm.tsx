@@ -100,6 +100,9 @@ export function Llm() {
 
 function ProviderCard({ p, rank, usage, now, profile }: { p: ProviderStatus; rank: number; usage: Usage[]; now: number; profile: ProfileJson | null }) {
   const { b, toast, refresh } = useVk();
+  const [confirmingKey, setConfirmingKey] = useState(false);
+  const [confirmRemove, setConfirmRemove] = useState(false);
+  const [removing, setRemoving] = useState(false);
   const cfg = profile?.providers.find((x) => x.id === p.id);
   const buckets = tokenBuckets(usage, p.id, now);
   const heights = toHeights(buckets);
@@ -126,7 +129,38 @@ function ProviderCard({ p, rank, usage, now, profile }: { p: ProviderStatus; ran
       .then((u) => toast(`${p.id} répond en ${u.latency_ms} ms`, "ok"))
       .catch((e) => toast(`${p.id} : ${e}`, "error"));
 
-  const missingKey = p.kind === "api" && !p.has_key;
+  const confirmBinding = () => {
+    if (!b || confirmingKey) return;
+    setConfirmingKey(true);
+    b.confirmSecretBinding(p.id)
+      .then(() => {
+        toast(`Clé confirmée pour ${p.id}`, "ok");
+        return refresh();
+      })
+      .catch((e) => toast(String(e), "error"))
+      .finally(() => setConfirmingKey(false));
+  };
+
+  const doRemove = (deleteSecret: boolean) => {
+    if (!b || removing) return;
+    setRemoving(true);
+    b.removeProvider(p.id, deleteSecret)
+      .then(() => {
+        setConfirmRemove(false);
+        toast(
+          deleteSecret
+            ? `${p.id} retiré et clé API supprimée du trousseau`
+            : `${p.id} retiré${p.kind === "api" ? " (clé conservée dans le trousseau)" : ""}`,
+          "ok",
+        );
+        return refresh();
+      })
+      .catch((e) => toast(String(e), "error"))
+      .finally(() => setRemoving(false));
+  };
+
+  const keyError = p.kind === "api" ? p.key_error : null;
+  const missingKey = p.kind === "api" && !p.has_key && !keyError;
   const showPause = p.enabled || p.paused;
   return (
     <article className={`card llm-card${p.enabled ? "" : " off"}${p.paused ? " paused" : ""}`}>
@@ -148,13 +182,34 @@ function ProviderCard({ p, rank, usage, now, profile }: { p: ProviderStatus; ran
       </header>
       <div className="llm-meta-row">
         <div className="llm-model">{p.model || "modèle non renseigné"}</div>
-        {(missingKey || (p.paused && p.enabled)) && (
+        {(keyError || missingKey || p.key_needs_confirm || (p.paused && p.enabled)) && (
           <div className="llm-badges">
+            {keyError && (
+              <span className="tag tag-warn" title={keyError}>
+                trousseau indisponible
+              </span>
+            )}
             {missingKey && <span className="tag tag-danger">clé manquante</span>}
+            {p.key_needs_confirm && <span className="tag tag-warn">clé à confirmer</span>}
             {p.paused && p.enabled && <span className="tag tag-warn">en pause</span>}
           </div>
         )}
       </div>
+      {keyError && (
+        <div className="callout warn" role="alert">
+          Trousseau indisponible : {keyError}
+        </div>
+      )}
+      {p.key_needs_confirm && (
+        <div className="callout warn" role="alert">
+          <p>
+            L'origine ou le protocole de <b>{p.id}</b> a changé depuis l'enregistrement de sa clé API. Vérifie la configuration avant de confirmer.
+          </p>
+          <button type="button" className="btn btn-sm" disabled={confirmingKey} onClick={confirmBinding}>
+            {confirmingKey ? "Confirmation…" : "Confirmer la clé"}
+          </button>
+        </div>
+      )}
       <div className="llm-spark">
         <span className="dots" role="img" aria-label={`${fmtTokens(lastHalfHour)} tokens sur les 30 dernières minutes`}>
           {heights.map((h, i) => (
@@ -189,16 +244,42 @@ function ProviderCard({ p, rank, usage, now, profile }: { p: ProviderStatus; ran
         )}
       </dl>
       {p.kind === "agent" && <p className="hint">L'app ne filtre pas le réseau de l'agent : c'est l'agent que tu as choisi qui contacte son fournisseur.</p>}
-      <footer className="row">
+      <footer className="row" style={{ flexWrap: "wrap", gap: 6 }}>
         {showPause && (
           <button className="btn btn-sm" onClick={pause} disabled={!p.enabled && !p.paused}>
             {p.paused ? "▶ Reprendre" : "⏸ Pause"}
           </button>
         )}
-        <button className="btn btn-sm" onClick={test} disabled={!p.enabled || missingKey}>
+        <button className="btn btn-sm" onClick={test} disabled={!p.enabled || missingKey || !!keyError || p.key_needs_confirm}>
           Tester
         </button>
         {p.kind === "api" && <KeyInput provider={p.id} />}
+        {confirmRemove ? (
+          <span className="row" role="alertdialog" aria-label={`Supprimer ${p.id}`} style={{ flexWrap: "wrap", gap: 6 }}>
+            <span className="muted">Retirer {p.id} ?</span>
+            {p.kind === "api" ? (
+              <>
+                <button type="button" className="btn btn-sm" disabled={removing} onClick={() => doRemove(false)}>
+                  Retirer (garder la clé)
+                </button>
+                <button type="button" className="btn btn-sm btn-danger" disabled={removing} onClick={() => doRemove(true)}>
+                  Retirer et supprimer la clé
+                </button>
+              </>
+            ) : (
+              <button type="button" className="btn btn-sm btn-danger" disabled={removing} onClick={() => doRemove(false)}>
+                Confirmer
+              </button>
+            )}
+            <button type="button" className="btn btn-sm btn-ghost" disabled={removing} onClick={() => setConfirmRemove(false)}>
+              Annuler
+            </button>
+          </span>
+        ) : (
+          <button type="button" className="btn btn-sm btn-ghost danger-text" onClick={() => setConfirmRemove(true)}>
+            Supprimer
+          </button>
+        )}
       </footer>
     </article>
   );

@@ -352,6 +352,12 @@ pub enum FileChangeKind {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub struct HistoryFile {
+    /// Identifiant du coffre concerné (distingue les chemins identiques entre coffres).
+    #[serde(default)]
+    pub vault: VaultId,
+    /// Nom du dossier du coffre (tel qu'Obsidian l'affiche).
+    #[serde(default)]
+    pub vault_name: Option<String>,
     /// Chemin relatif au coffre, séparateur `/`.
     pub path: String,
     pub kind: FileChangeKind,
@@ -379,6 +385,8 @@ pub struct HistoryEntry {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub struct HistoryDiff {
+    #[serde(default)]
+    pub vault: VaultId,
     pub path: String,
     pub kind: FileChangeKind,
     /// Contenu avant l'écriture (`None` = le fichier n'existait pas).
@@ -387,6 +395,35 @@ pub struct HistoryDiff {
     pub after: Option<String>,
     /// Le fichier a changé depuis l'écriture de l'app (édition dans Obsidian, undo…).
     pub changed_since: bool,
+}
+
+/// Fichier refusé lors d'un dépôt manuel, avec le motif exploitable.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct DropRejection {
+    pub path: String,
+    pub reason: String,
+}
+
+/// Résultat détaillé d'un lot de dépôt manuel (nouveaux jobs, doublons, dossiers, refus, troncature).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct DropReport {
+    pub added: Vec<Job>,
+    pub duplicates: Vec<Job>,
+    pub rejected: Vec<DropRejection>,
+    pub directories: Vec<String>,
+    pub truncated: usize,
+}
+
+/// Résultat détaillé d'une opération d'annulation (undo).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct UndoReport {
+    pub reverted: usize,
+    pub reverted_paths: Vec<String>,
+    pub conflicts: Vec<String>,
+    pub errors: Vec<String>,
 }
 
 // ------------------------------------------------------------------ LLM

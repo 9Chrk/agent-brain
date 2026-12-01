@@ -507,7 +507,8 @@ impl Default for RedactCfg {
 pub struct AppCfg {
     #[serde(default = "d_true")]
     pub ascii_background: bool,
-    /// Mises à jour auto : **off** par défaut (seule exception réseau possible).
+    /// Réservé (actuellement sans effet / no-op) : les mises à jour sont manuelles via GitHub Releases.
+    /// Conservé pour la compatibilité des profils existants (`false` par défaut).
     #[serde(default)]
     pub updates: bool,
     #[serde(default = "d_lang")]
@@ -561,9 +562,101 @@ impl Default for AppCfg {
 
 // ------------------------------------------------------------------ chargement / validation
 
+static TMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    hex::encode(Sha256::digest(bytes))
+}
+
+fn file_hash(path: &Path) -> VkResult<String> {
+    match std::fs::read(path) {
+        Ok(bytes) => Ok(sha256_hex(&bytes)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+        Err(e) => Err(VkError::Config(format!("{}: {e}", path.display()))),
+    }
+}
+
+/// Verrou consultatif sur un fichier voisin (`<stem>.lock`, ex. `profile.lock`) via `create_new`.
+struct ProfileLock {
+    path: PathBuf,
+}
+
+impl ProfileLock {
+    fn acquire(profile_path: &Path) -> VkResult<Self> {
+        use std::io::Write;
+        use std::time::{Duration, Instant, SystemTime};
+
+        let lock_path = profile_path.with_extension("lock");
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let stale_after = Duration::from_secs(30);
+        let mut backoff = Duration::from_millis(5);
+
+        loop {
+            match std::fs::OpenOptions::new().write(true).create_new(true).open(&lock_path) {
+                Ok(mut f) => {
+                    let _ = write!(f, "{}", std::process::id());
+                    return Ok(Self { path: lock_path });
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                    if let Ok(meta) = std::fs::metadata(&lock_path) {
+                        if let Ok(modified) = meta.modified() {
+                            if SystemTime::now().duration_since(modified).is_ok_and(|age| age > stale_after) {
+                                let _ = std::fs::remove_file(&lock_path);
+                                continue;
+                            }
+                        }
+                    }
+                    if Instant::now() >= deadline {
+                        return Err(VkError::Conflict(format!("verrou de profil occupé ({})", lock_path.display())));
+                    }
+                    std::thread::sleep(backoff);
+                    backoff = (backoff * 2).min(Duration::from_millis(25));
+                }
+                Err(e) => {
+                    return Err(VkError::Config(format!("verrou {}: {e}", lock_path.display())));
+                }
+            }
+        }
+    }
+}
+
+impl Drop for ProfileLock {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.path);
+    }
+}
+
+fn write_atomic(path: &Path, text: &str) -> VkResult<()> {
+    use std::io::Write;
+    let seq = TMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("profile");
+    let tmp_name = format!("{stem}.{}.{seq}.toml.tmp", std::process::id());
+    let tmp = match path.parent() {
+        Some(d) if !d.as_os_str().is_empty() => d.join(tmp_name),
+        _ => PathBuf::from(tmp_name),
+    };
+    let res = (|| -> std::io::Result<()> {
+        let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
+        f.write_all(text.as_bytes())?;
+        f.sync_all()?;
+        drop(f);
+        std::fs::rename(&tmp, path)?;
+        Ok(())
+    })();
+    if let Err(e) = res {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(VkError::Config(e.to_string()));
+    }
+    Ok(())
+}
+
 impl Profile {
     pub fn parse(text: &str) -> VkResult<Self> {
         let raw: toml::Value = toml::from_str(text).map_err(|e| VkError::Config(format!("TOML invalide : {e}")))?;
+        if raw.as_table().is_some_and(|t| t.is_empty()) {
+            return Err(VkError::Config("profil vide : aucun champ défini".into()));
+        }
         let migrated = migrate(raw)?;
         let p: Profile = migrated.try_into().map_err(|e| VkError::Config(format!("profil invalide : {e}")))?;
         let errs = p.validate();
@@ -578,6 +671,20 @@ impl Profile {
         Self::parse(&t)
     }
 
+    /// Charge le profil et retourne le SHA-256 hexadécimal des octets TOML bruts
+    /// (ou un profil par défaut avec empreinte vide `""` si le fichier n'existe pas).
+    pub fn load_with_hash(path: &Path) -> VkResult<(Self, String)> {
+        let bytes = match std::fs::read(path) {
+            Ok(b) => b,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok((Self::default(), String::new())),
+            Err(e) => return Err(VkError::Config(format!("{}: {e}", path.display()))),
+        };
+        let hash = sha256_hex(&bytes);
+        let text = String::from_utf8(bytes).map_err(|e| VkError::Config(format!("{}: UTF-8 invalide : {e}", path.display())))?;
+        let profile = Self::parse(&text)?;
+        Ok((profile, hash))
+    }
+
     pub fn to_toml(&self) -> VkResult<String> {
         let body = toml::to_string_pretty(self).map_err(|e| VkError::Config(e.to_string()))?;
         Ok(format!(
@@ -587,19 +694,38 @@ impl Profile {
         ))
     }
 
-    /// Écriture atomique (temp + rename) du profil, après validation.
-    pub fn save(&self, path: &Path) -> VkResult<()> {
+    /// Écriture atomique (temp unique + `sync_all` + rename) sous verrou voisin,
+    /// avec vérification CAS optionnelle sur le SHA-256 courant du fichier disque.
+    /// Retourne la nouvelle empreinte SHA-256 hexadécimale.
+    pub fn save_checked(&self, path: &Path, expected_hash: Option<&str>) -> VkResult<String> {
         let errs = self.validate();
         if !errs.is_empty() {
             return Err(VkError::Config(errs.join(" ; ")));
         }
         let text = self.to_toml()?;
+        let new_hash = sha256_hex(text.as_bytes());
         if let Some(d) = path.parent() {
-            std::fs::create_dir_all(d).map_err(|e| VkError::Config(e.to_string()))?;
+            if !d.as_os_str().is_empty() {
+                std::fs::create_dir_all(d).map_err(|e| VkError::Config(e.to_string()))?;
+            }
         }
-        let tmp = path.with_extension("toml.tmp");
-        std::fs::write(&tmp, text).map_err(|e| VkError::Config(e.to_string()))?;
-        std::fs::rename(&tmp, path).map_err(|e| VkError::Config(e.to_string()))?;
+        let _lock = ProfileLock::acquire(path)?;
+        if let Some(exp) = expected_hash {
+            let current = file_hash(path)?;
+            if current != exp {
+                return Err(VkError::Conflict(format!(
+                    "le profil {} a été modifié entre-temps (attendu {exp}, actuel {current})",
+                    path.display()
+                )));
+            }
+        }
+        write_atomic(path, &text)?;
+        Ok(new_hash)
+    }
+
+    /// Écriture atomique (temp unique + `sync_all` + rename) du profil, après validation.
+    pub fn save(&self, path: &Path) -> VkResult<()> {
+        self.save_checked(path, None)?;
         Ok(())
     }
 
@@ -768,18 +894,46 @@ impl Profile {
             if regex::Regex::new(&r.pattern).is_err() {
                 e.push(format!("règle : regex invalide {}", r.pattern));
             }
-            if !["route", "skip", "inbox", "archive_only"].contains(&r.action.as_str()) {
-                e.push(format!("règle : action inconnue {}", r.action));
+            if !matches!(r.on.as_str(), "name" | "content") {
+                e.push(format!("règle {} : cible `on` inconnue {} (attendu `name` ou `content`)", r.pattern, r.on));
             }
-            if r.action == "route" {
-                match (&r.vault, &r.folder) {
+            match r.action.as_str() {
+                "route" => match (&r.vault, &r.folder) {
                     (Some(v), Some(f)) => match self.vault(v) {
                         Some(vc) if vc.allowed_folders().contains(f) => {}
                         Some(_) => e.push(format!("règle {} : dossier {f} non autorisé dans {v}", r.pattern)),
                         None => e.push(format!("règle {} : coffre inconnu {v}", r.pattern)),
                     },
                     _ => e.push(format!("règle {} : `route` exige vault + folder", r.pattern)),
+                },
+                "inbox" => {
+                    if let Some(v) = &r.vault {
+                        if self.vault(v).is_none() {
+                            e.push(format!("règle {} (`inbox`) : coffre inconnu {v}", r.pattern));
+                        }
+                    }
                 }
+                "archive_only" => {
+                    if let Some(v) = &r.vault {
+                        if self.vault(v).is_none() {
+                            e.push(format!("règle {} (`archive_only`) : coffre inconnu {v}", r.pattern));
+                        }
+                    }
+                    if r.folder.as_deref().is_some_and(|f| !f.trim().is_empty()) {
+                        e.push(format!("règle {} (`archive_only`) : `folder` non autorisé", r.pattern));
+                    }
+                }
+                "skip" => {
+                    if let Some(v) = &r.vault {
+                        if self.vault(v).is_none() {
+                            e.push(format!("règle {} (`skip`) : coffre inconnu {v}", r.pattern));
+                        }
+                    }
+                    if r.folder.as_deref().is_some_and(|f| !f.trim().is_empty()) {
+                        e.push(format!("règle {} (`skip`) : `folder` non autorisé", r.pattern));
+                    }
+                }
+                _ => e.push(format!("règle {} : action inconnue {}", r.pattern, r.action)),
             }
         }
         self.validate_llm_routes(&mut e);

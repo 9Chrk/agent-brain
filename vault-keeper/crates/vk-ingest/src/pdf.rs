@@ -32,6 +32,20 @@ pub fn extract_text(bytes: &[u8]) -> VkResult<String> {
     }
 }
 
+/// Extrait le texte page par page avec `pdf-extract`, isolé contre les paniques.
+pub fn extract_text_by_pages(bytes: &[u8]) -> VkResult<Vec<String>> {
+    let owned = bytes.to_vec();
+    match catch_unwind(move || pdf_extract::extract_text_from_mem_by_pages(&owned)) {
+        Ok(Ok(pages)) => Ok(pages),
+        Ok(Err(e)) => Err(VkError::Other(e.to_string())),
+        Err(_) => Err(VkError::Other("PDF malformé (panique interne)".into())),
+    }
+}
+
+fn clean_pdf_text(t: &str) -> String {
+    t.lines().map(str::trim_end).collect::<Vec<_>>().join("\n")
+}
+
 /// Reconstruit une table xref classique à partir d'un scan linéaire des `N G obj`.
 ///
 /// Borné : un seul passage regex sur les octets (linéaire). Retourne `None` si aucun objet
@@ -98,13 +112,89 @@ pub enum PdfText {
     NeedsOcr,
 }
 
+/// Issue de l'analyse page par page d'un PDF (détecte les documents mixtes texte + scans).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PdfPageAnalysis {
+    /// Toutes les pages contiennent du texte numérique exploitable.
+    Text(String),
+    /// Aucune page n'a de texte exploitable, mais le PDF est rasterisable : OCR complet nécessaire.
+    NeedsOcr,
+    /// Document mixte : certaines pages ont du texte numérique (`Some`) et d'autres
+    /// (indices 0-based dans `missing_pages`) sont vides/scannées.
+    Mixed { pages: Vec<Option<String>>, missing_pages: Vec<usize> },
+}
+
+/// Analyse page par page : extraction directe, réparation de la xref si besoin, recoupement du
+/// nombre de pages via [`PdfRaster::open`] et détection des PDF mixtes texte + scans.
+pub fn analyze_pages(bytes: &[u8]) -> VkResult<PdfPageAnalysis> {
+    let mut last_err = None;
+    let mut extracted = match extract_text_by_pages(bytes) {
+        Ok(pages) => Some(pages),
+        Err(e) => {
+            last_err = Some(e.to_string());
+            None
+        }
+    };
+    if extracted.is_none() {
+        if let Some(fixed) = repair_xref(bytes) {
+            match extract_text_by_pages(&fixed) {
+                Ok(pages) => extracted = Some(pages),
+                Err(e) => last_err = Some(e.to_string()),
+            }
+        }
+    }
+
+    let raster = PdfRaster::open(bytes);
+    let raster_count = raster.as_ref().map(PdfRaster::page_count).unwrap_or(0);
+
+    let Some(raw_pages) = extracted else {
+        return match raster {
+            Ok(r) if r.page_count() > 0 => Ok(PdfPageAnalysis::NeedsOcr),
+            Ok(_) => Err(VkError::Other("PDF sans page".into())),
+            Err(e) => Err(VkError::Other(format!("PDF illisible même après réparation ({})", last_err.unwrap_or_else(|| e.to_string())))),
+        };
+    };
+
+    let total_pages = raw_pages.len().max(raster_count);
+    if total_pages == 0 {
+        return match raster {
+            Ok(_) => Err(VkError::Other("PDF sans page".into())),
+            Err(e) => Err(VkError::Other(format!("PDF illisible même après réparation ({})", last_err.unwrap_or_else(|| e.to_string())))),
+        };
+    }
+
+    let mut pages = Vec::with_capacity(total_pages);
+    let mut missing_pages = Vec::new();
+    for idx in 0..total_pages {
+        let text = raw_pages.get(idx).map(|s| clean_pdf_text(s)).filter(|s| !s.trim().is_empty()).map(|s| s.trim().to_string());
+        if text.is_none() {
+            missing_pages.push(idx);
+        }
+        pages.push(text);
+    }
+
+    if missing_pages.len() == total_pages {
+        return match raster {
+            Ok(r) if r.page_count() > 0 => Ok(PdfPageAnalysis::NeedsOcr),
+            Ok(_) => Err(VkError::Other("PDF sans page".into())),
+            Err(e) => Err(VkError::Other(format!("PDF illisible même après réparation ({})", last_err.unwrap_or_else(|| e.to_string())))),
+        };
+    }
+
+    if missing_pages.is_empty() {
+        let joined = pages.into_iter().flatten().collect::<Vec<_>>().join("\n\n");
+        return Ok(PdfPageAnalysis::Text(joined));
+    }
+
+    Ok(PdfPageAnalysis::Mixed { pages, missing_pages })
+}
+
 /// Texte d'un PDF : extraction directe, puis après réparation de la xref, puis OCR.
 /// Erreur claire (français) si le PDF n'est ni lisible ni rasterisable.
 pub fn analyze(name: &str, bytes: &[u8]) -> VkResult<PdfText> {
-    let clean = |t: String| t.lines().map(str::trim_end).collect::<Vec<_>>().join("\n");
     let first = extract_text(bytes);
     if let Ok(t) = &first {
-        let t = clean(t.clone());
+        let t = clean_pdf_text(t);
         if !t.trim().is_empty() {
             return Ok(PdfText::Text(t));
         }
@@ -114,7 +204,7 @@ pub fn analyze(name: &str, bytes: &[u8]) -> VkResult<PdfText> {
         if let Some(fixed) = repair_xref(bytes) {
             match extract_text(&fixed) {
                 Ok(t) => {
-                    let t = clean(t);
+                    let t = clean_pdf_text(&t);
                     if !t.trim().is_empty() {
                         return Ok(PdfText::Text(t));
                     }

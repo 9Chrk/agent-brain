@@ -11,7 +11,9 @@ import "./search.css";
 interface Turn {
   id: number;
   query: string;
+  scopeKey: string;
   hits: SearchHit[] | null; // null = en cours
+  aborted?: boolean;
   error?: string;
   ms?: number;
 }
@@ -65,7 +67,8 @@ export function Search({ ascii }: ScreenProps) {
   const end = useRef<HTMLDivElement>(null);
   const thread = useRef<HTMLDivElement>(null);
   const seq = useRef(0);
-  const lastSubmitted = useRef("");
+  const lastSubmitted = useRef<{ text: string; scopeKey: string } | null>(null);
+  const scopeKey = useMemo(() => [...sel].sort().join("\0"), [sel]);
 
   const profileVaults = useMemo(() => status?.vaults.map(([id]) => id) ?? [], [status]);
   const allHits = useMemo(() => turns.flatMap((t) => t.hits ?? []), [turns]);
@@ -77,7 +80,7 @@ export function Search({ ascii }: ScreenProps) {
     input.current?.focus();
   }, [empty]);
   useEffect(() => {
-    end.current?.scrollIntoView({ block: "end", behavior: "smooth" });
+    end.current?.scrollIntoView?.({ block: "end", behavior: "smooth" });
   }, [turns]);
 
   useEffect(() => {
@@ -97,12 +100,14 @@ export function Search({ ascii }: ScreenProps) {
       const text = query.trim();
       if (!b || !text) return;
       const id = ++seq.current;
-      lastSubmitted.current = text;
+      lastSubmitted.current = { text, scopeKey };
       setTurns((ts) => {
-        if (opts?.live && ts.length > 0) {
-          return [...ts.slice(0, -1), { id, query: text, hits: null }];
+        const settled = ts.map((t) => (t.hits === null ? { ...t, hits: [], aborted: true } : t));
+        const next: Turn = { id, query: text, scopeKey, hits: null };
+        if (opts?.live && settled.length > 0) {
+          return [...settled.slice(0, -1), next];
         }
-        return [...ts.slice(-5), { id, query: text, hits: null }];
+        return [...settled.slice(-5), next];
       });
       if (!opts?.live) {
         setRecent((r) => pushRecent(r, text));
@@ -113,27 +118,40 @@ export function Search({ ascii }: ScreenProps) {
       const only = sel.size === 1 ? [...sel][0] : undefined;
       try {
         const hits = await b.searchNotes(text, only, 40);
-        if (id !== seq.current) return;
-        setTurns((ts) => ts.map((t) => (t.id === id ? { ...t, hits, ms: Math.round(performance.now() - t0) } : t)));
+        if (id !== seq.current) {
+          setTurns((ts) => ts.map((t) => (t.id === id && t.hits === null ? { ...t, hits: [], aborted: true } : t)));
+          return;
+        }
+        setTurns((ts) => ts.map((t) => (t.id === id ? { ...t, hits, aborted: false, ms: Math.round(performance.now() - t0) } : t)));
       } catch (e) {
-        if (id !== seq.current) return;
-        setTurns((ts) => ts.map((t) => (t.id === id ? { ...t, hits: [], error: String(e) } : t)));
+        if (id !== seq.current) {
+          setTurns((ts) => ts.map((t) => (t.id === id && t.hits === null ? { ...t, hits: [], aborted: true } : t)));
+          return;
+        }
+        setTurns((ts) => ts.map((t) => (t.id === id ? { ...t, hits: [], aborted: false, error: String(e) } : t)));
       } finally {
         if (id === seq.current) setBusy(false);
       }
     },
-    [b, sel],
+    [b, sel, scopeKey],
   );
 
-  // Recherche en direct (débouncée à 280 ms) dès 2 caractères pour itérer sans perdre sa saisie.
+  // Recherche en direct (débouncée à 280 ms) dès 2 caractères, et relance immédiate si le filtre de coffre change.
   useEffect(() => {
     const text = q.trim();
-    if (!b || text.length < 2 || text === lastSubmitted.current) return;
+    if (!b || !text) return;
+    const prev = lastSubmitted.current;
+    if (prev && prev.text === text && prev.scopeKey === scopeKey) return;
+    if (prev && prev.text === text && prev.scopeKey !== scopeKey) {
+      void run(text, { live: true });
+      return;
+    }
+    if (text.length < 2) return;
     const t = setTimeout(() => {
       void run(text, { live: true });
     }, 280);
     return () => clearTimeout(t);
-  }, [b, q, run]);
+  }, [b, q, scopeKey, run]);
 
   const open = useCallback(
     async (h: SearchHit) => {
@@ -195,7 +213,7 @@ export function Search({ ascii }: ScreenProps) {
       void run(q);
     } else if (e.key === "Escape") {
       setQ("");
-      lastSubmitted.current = "";
+      lastSubmitted.current = null;
     } else if (e.key === "ArrowDown" && !q) {
       const first = lastHits()[0];
       if (first) {
@@ -279,7 +297,7 @@ export function Search({ ascii }: ScreenProps) {
               className="btn btn-sm btn-ghost"
               onClick={() => {
                 setQ("");
-                lastSubmitted.current = "";
+                lastSubmitted.current = null;
                 input.current?.focus();
               }}
               aria-label="Effacer la requête"
@@ -393,6 +411,8 @@ const TurnView = memo(function TurnView({
             </span>
             Recherche dans l'index…
           </div>
+        ) : t.aborted ? (
+          <div className="answer-meta">Recherche interrompue</div>
         ) : t.error ? (
           <div className="answer-meta err">Échec de la recherche : {t.error}</div>
         ) : (

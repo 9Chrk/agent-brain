@@ -14,4 +14,20 @@ failed_unseen: number,
 /**
  * Horizon « lu » des notifications (date ISO).
  */
-notif_seen_at: string | null, };
+notif_seen_at: string | null, 
+/**
+ * Dernière erreur persistante du worker démon (VK-03).
+ */
+worker_error: string | null, 
+/**
+ * Erreurs par watcher (démarrage, scan partiel, backend notify) (VK-04 / VK-23).
+ */
+watcher_errors: { [key in string]?: string }, 
+/**
+ * Nombre d'erreurs d'écriture de l'audit réseau (VK-32).
+ */
+audit_errors: number, 
+/**
+ * Nombre de jobs ignorés faute d'outil local (`tesseract`, `whisper`) (VK-08).
+ */
+tool_missing: number, };

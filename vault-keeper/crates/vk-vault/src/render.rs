@@ -203,20 +203,66 @@ pub fn is_locked(text: &str) -> bool {
     f.iter().any(|(k, v)| (k == "vk_lock" || k == "kb_lock") && v.trim_matches('"').eq_ignore_ascii_case("true"))
 }
 
-fn yaml_value(v: &str) -> String {
-    let v = v.replace(['\n', '\r'], " ");
-    if v.starts_with('[') && v.ends_with(']') && !v.starts_with("[[") {
-        return v; // liste déjà formatée par vk-plan
+fn is_yaml_list_key(k: &str) -> bool {
+    matches!(k, "tags" | "aliases")
+}
+
+fn is_yaml_number(s: &str) -> bool {
+    let body = s.strip_prefix(['+', '-']).unwrap_or(s);
+    if body.is_empty() {
+        return false;
     }
+    let lower = body.to_ascii_lowercase();
+    if matches!(lower.as_str(), ".inf" | ".nan") {
+        return true;
+    }
+    if let Some(hex) = lower.strip_prefix("0x") {
+        return !hex.is_empty() && hex.bytes().all(|b| b.is_ascii_hexdigit() || b == b'_') && hex.bytes().any(|b| b.is_ascii_hexdigit());
+    }
+    if let Some(oct) = lower.strip_prefix("0o") {
+        return !oct.is_empty()
+            && oct.bytes().all(|b| (b'0'..=b'7').contains(&b) || b == b'_')
+            && oct.bytes().any(|b| (b'0'..=b'7').contains(&b));
+    }
+    if let Some(bin) = lower.strip_prefix("0b") {
+        return !bin.is_empty() && bin.bytes().all(|b| b == b'0' || b == b'1' || b == b'_') && bin.bytes().any(|b| b == b'0' || b == b'1');
+    }
+    if !body.as_bytes()[0].is_ascii_digit() && body.as_bytes()[0] != b'.' {
+        return false;
+    }
+    let cleaned: String = body.chars().filter(|&c| c != '_').collect();
+    !cleaned.is_empty() && cleaned.parse::<f64>().is_ok()
+}
+
+fn yaml_string(v: &str) -> String {
+    let v = v.replace(['\n', '\r'], " ");
+    let lower = v.to_ascii_lowercase();
+    let is_bool_or_null = matches!(lower.as_str(), "true" | "false" | "yes" | "no" | "on" | "off" | "y" | "n" | "null" | "~");
     let needs_quote = v.is_empty()
         || v.starts_with(char::is_whitespace)
         || v.ends_with(char::is_whitespace)
-        || v.chars().any(|c| ":#[]{}&*!|>'\"%@`,".contains(c));
+        || v.starts_with('-')
+        || v == "..."
+        || v.chars().any(|c| ":#[]{}?&*!|>'\"%@`,".contains(c))
+        || is_bool_or_null
+        || is_yaml_number(&v);
     if needs_quote {
         serde_json::to_string(&v).unwrap_or_else(|_| "\"\"".into())
     } else {
         v
     }
+}
+
+fn yaml_value(k: &str, v: &str) -> String {
+    let v = v.replace(['\n', '\r'], " ");
+    if is_yaml_list_key(k) {
+        let trimmed = v.trim();
+        if trimmed.starts_with('[') && trimmed.ends_with(']') && !trimmed.starts_with("[[") {
+            let items: Vec<String> = parse_yaml_list(trimmed).into_iter().map(|item| yaml_string(&item)).collect();
+            return format!("[{}]", items.join(", "));
+        }
+    }
+    yaml_string(&v)
 }
 
 /// Clés de frontmatter autorisées : identifiant simple (empêche l'injection YAML).
@@ -228,7 +274,7 @@ pub fn build_frontmatter(fields: &[(String, String)]) -> String {
     let mut out = String::from("---\n");
     for (k, v) in fields {
         if valid_fm_key(k) && !v.is_empty() {
-            out.push_str(&format!("{k}: {}\n", yaml_value(v)));
+            out.push_str(&format!("{k}: {}\n", yaml_value(k, v)));
         }
     }
     out.push_str("---\n");
@@ -289,16 +335,106 @@ pub fn is_duplicate(text: &str, existing: &str, threshold: f64) -> bool {
     })
 }
 
-fn insert_under(text: &str, header: &str, line: &str) -> String {
-    if let Some(pos) = text.find(header) {
-        let idx = pos + header.len();
-        let rest = &text[idx..];
-        let end = rest.find("\n## ").map(|n| idx + n).unwrap_or(text.len());
-        let (a, b) = text.split_at(end);
-        let tail = if end < text.len() { format!("\n{}", b.trim_start_matches('\n')) } else { String::new() };
-        format!("{}\n{line}\n{tail}", a.trim_end_matches('\n'))
+fn parse_fence_open(line: &str) -> Option<(char, usize)> {
+    let spaces = line.bytes().take_while(|&b| b == b' ').count();
+    if spaces > 3 {
+        return None;
+    }
+    let rest = &line[spaces..];
+    let ch = rest.chars().next()?;
+    if ch != '`' && ch != '~' {
+        return None;
+    }
+    let count = rest.bytes().take_while(|&b| b == ch as u8).count();
+    if count < 3 {
+        return None;
+    }
+    // CommonMark : une chaîne d'info backtick ne peut pas contenir de backtick.
+    if ch == '`' && rest[count..].contains('`') {
+        return None;
+    }
+    Some((ch, count))
+}
+
+fn is_fence_close(line: &str, fence_ch: char, min_len: usize) -> bool {
+    let spaces = line.bytes().take_while(|&b| b == b' ').count();
+    if spaces > 3 {
+        return false;
+    }
+    let rest = &line[spaces..];
+    let count = rest.bytes().take_while(|&b| b == fence_ch as u8).count();
+    if count < min_len {
+        return false;
+    }
+    rest[count..].bytes().all(|b| b == b' ' || b == b'\t')
+}
+
+fn atx_heading_level(line: &str) -> Option<usize> {
+    let spaces = line.bytes().take_while(|&b| b == b' ').count();
+    if spaces > 3 {
+        return None;
+    }
+    let rest = &line[spaces..];
+    let hashes = rest.bytes().take_while(|&b| b == b'#').count();
+    if !(1..=6).contains(&hashes) {
+        return None;
+    }
+    let after = &rest[hashes..];
+    if after.is_empty() || after.starts_with(' ') || after.starts_with('\t') {
+        Some(hashes)
     } else {
-        format!("{}\n\n{header}\n{line}\n", text.trim_end_matches('\n'))
+        None
+    }
+}
+
+fn insert_under(text: &str, header: &str, line: &str) -> String {
+    let (_, raw_fm, _) = split_frontmatter(text);
+    let body_start = raw_fm.len();
+    let target = header.trim();
+
+    let mut fence: Option<(char, usize)> = None;
+    let mut in_section = false;
+    let mut insert_at: Option<usize> = None;
+
+    let mut offset = body_start;
+    for raw_line in text[body_start..].split_inclusive('\n') {
+        let line_start = offset;
+        offset += raw_line.len();
+        let content = raw_line.trim_end_matches(['\r', '\n']);
+
+        if let Some((ch, min_len)) = fence {
+            if is_fence_close(content, ch, min_len) {
+                fence = None;
+            }
+            continue;
+        }
+        if let Some(open) = parse_fence_open(content) {
+            fence = Some(open);
+            continue;
+        }
+
+        if let Some(level) = atx_heading_level(content) {
+            if !in_section {
+                if content.trim() == target {
+                    in_section = true;
+                }
+            } else if level <= 2 {
+                insert_at = Some(line_start);
+                break;
+            }
+        }
+    }
+
+    if in_section && insert_at.is_none() {
+        insert_at = Some(text.len());
+    }
+
+    if let Some(end) = insert_at {
+        let (a, b) = text.split_at(end);
+        let tail = if end < text.len() { format!("\n{}", b.trim_start_matches(['\r', '\n'])) } else { String::new() };
+        format!("{}\n{line}\n{tail}", a.trim_end_matches(['\r', '\n']))
+    } else {
+        format!("{}\n\n{header}\n{line}\n", text.trim_end_matches(['\r', '\n']))
     }
 }
 
@@ -360,12 +496,134 @@ mod tests {
             ("evil".into(), "x\n---\ninjected: true".into()),
         ]);
         assert!(fm.contains("title: \"A: b\""));
-        assert!(fm.contains("tags: [x, y]"));
+        assert!(fm.contains("tags: [x, \"y\"]"), "{fm}");
         assert!(!fm.contains("bad key"));
         // le saut de ligne ne peut pas fermer le frontmatter
         assert_eq!(fm.matches("\n---\n").count(), 1);
         let (f, _, _) = split_frontmatter(&format!("{fm}corps"));
         assert!(!f.iter().any(|(k, _)| k == "injected"));
+        let tags_raw = f.iter().find(|(k, _)| k == "tags").map(|(_, v)| v.as_str()).unwrap();
+        assert_eq!(parse_yaml_list(tags_raw), vec!["x", "y"]);
+    }
+
+    #[test]
+    fn frontmatter_strict_scalar_quoting_vs_list_keys() {
+        let fm = build_frontmatter(&[
+            ("title".into(), "[RFC-1] Spec".into()),
+            ("bracket_title".into(), "[a, b]".into()),
+            ("b_true".into(), "true".into()),
+            ("b_yes".into(), "yes".into()),
+            ("b_on".into(), "ON".into()),
+            ("b_off".into(), "off".into()),
+            ("b_no".into(), "No".into()),
+            ("b_y".into(), "Y".into()),
+            ("b_n".into(), "n".into()),
+            ("n_null".into(), "null".into()),
+            ("n_tilde".into(), "~".into()),
+            ("num_int".into(), "42".into()),
+            ("num_neg".into(), "-7".into()),
+            ("num_float".into(), "3.14".into()),
+            ("num_hex".into(), "0x10".into()),
+            ("num_oct".into(), "0o755".into()),
+            ("num_inf".into(), ".inf".into()),
+            ("num_nan".into(), ".NaN".into()),
+            ("lead_dash".into(), "- item".into()),
+            ("lead_q".into(), "? key".into()),
+            ("created".into(), "2026-01-01".into()),
+            ("tags".into(), "[maths, cours-moc, true, 42, \"a: b\"]".into()),
+            ("aliases".into(), "[INFO-F-101, \"[RFC-1]\", null]".into()),
+        ]);
+        for expected in [
+            "title: \"[RFC-1] Spec\"",
+            "bracket_title: \"[a, b]\"",
+            "b_true: \"true\"",
+            "b_yes: \"yes\"",
+            "b_on: \"ON\"",
+            "b_off: \"off\"",
+            "b_no: \"No\"",
+            "b_y: \"Y\"",
+            "b_n: \"n\"",
+            "n_null: \"null\"",
+            "n_tilde: \"~\"",
+            "num_int: \"42\"",
+            "num_neg: \"-7\"",
+            "num_float: \"3.14\"",
+            "num_hex: \"0x10\"",
+            "num_oct: \"0o755\"",
+            "num_inf: \".inf\"",
+            "num_nan: \".NaN\"",
+            "lead_dash: \"- item\"",
+            "lead_q: \"? key\"",
+            "created: 2026-01-01",
+            "tags: [maths, cours-moc, \"true\", \"42\", \"a: b\"]",
+            "aliases: [INFO-F-101, \"[RFC-1]\", \"null\"]",
+        ] {
+            assert!(fm.contains(expected), "manquant `{expected}` dans:\n{fm}");
+        }
+    }
+
+    #[test]
+    fn insert_under_exact_heading_ignores_prefix_frontmatter_and_fences() {
+        // 1. Préfixe `## Liens utiles` avant `## Liens` : doit insérer sous `## Liens` uniquement.
+        let doc = "# Note\n\n## Liens utiles\n- [[U]]\n\n## Liens\n- [[A]]\n\n## Suite\ntexte\n";
+        let out = add_link(doc, "B", "B").unwrap();
+        let utiles = out.find("## Liens utiles").unwrap();
+        let liens = out.find("## Liens\n").unwrap();
+        let link_b = out.find("- [[B|B]]").unwrap();
+        let suite = out.find("## Suite").unwrap();
+        assert!(utiles < liens && liens < link_b && link_b < suite, "{out}");
+
+        // 2. `## Liens` uniquement dans le frontmatter et dans des blocs de code (``` et ~~~~) :
+        //    doit créer une vraie section `## Liens` en fin de note.
+        let tricky = "\
+---
+title: \"## Liens\"
+desc: \"## Liens\"
+---
+# Note
+
+```markdown
+## Liens
+- [[Fake1]]
+```
+
+~~~~
+## Liens
+```
+## Liens
+~~~~
+
+## Liens utiles
+- [[U]]
+";
+        let out2 = add_link(tricky, "Real", "Real").unwrap();
+        let utiles2 = out2.find("## Liens utiles").unwrap();
+        let real_section = out2.rfind("\n## Liens\n- [[Real|Real]]\n").unwrap();
+        assert!(real_section > utiles2, "{out2}");
+    }
+
+    #[test]
+    fn insert_under_preserves_code_blocks_with_fake_headings_in_section() {
+        let doc = "\
+# Note
+
+## Liens
+````markdown
+## Fake
+```
+## StillFake
+````
+- [[A]]
+
+## Next
+fin
+";
+        let out = add_link(doc, "B", "B").unwrap();
+        let close_fence = out.find("````\n- [[A]]").unwrap();
+        let link_b = out.find("- [[B|B]]").unwrap();
+        let next = out.find("## Next").unwrap();
+        assert!(close_fence < link_b && link_b < next, "{out}");
+        assert!(out.contains("````markdown\n## Fake\n```\n## StillFake\n````"), "{out}");
     }
 
     #[test]

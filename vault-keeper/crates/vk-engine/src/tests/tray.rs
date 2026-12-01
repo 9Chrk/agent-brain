@@ -71,3 +71,25 @@ fn summary_caps_listed_jobs_and_reflects_mode() {
     env.e.set_thermal_mode(ThermalMode::Quiet).unwrap();
     assert_eq!(env.e.tray_summary().unwrap().mode, ThermalMode::Quiet);
 }
+
+#[test]
+fn vk99_tokens_today_keeps_usage_from_removed_provider() {
+    let env = env("auto", "");
+    let cloud = Mock::new("cloud", ProviderKind::Api, distill_reply("01-Cours"));
+    env.e.set_provider_override("cloud", cloud);
+
+    drop_file(&env, "usage.md", "contenu à synthétiser");
+    env.e.run_until_idle(10).unwrap();
+
+    let before = env.e.tray_summary().unwrap();
+    assert!(before.tokens_today > 0, "le fournisseur cloud a consommé des tokens aujourd'hui");
+
+    // Débranche `cloud` du routage puis le supprime du profil : ses tokens du jour doivent rester comptabilisés.
+    let mut p = env.e.profile();
+    p.llm.routing.insert("distill".into(), "local".into());
+    env.e.set_profile(p).unwrap();
+    env.e.remove_provider("cloud", false).unwrap();
+    let after = env.e.tray_summary().unwrap();
+    assert_eq!(after.tokens_today, before.tokens_today, "tokens_today ne doit pas chuter après suppression d'un fournisseur");
+    assert!(after.providers.iter().all(|p| p.id != "cloud"));
+}

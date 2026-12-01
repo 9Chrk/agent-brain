@@ -3,9 +3,13 @@
 //!
 //! Ajouter une étape : `docs/extending/add-stage.md`.
 
+use crate::ocr::{ocr_pdf_selected_pages, PageOcr, SelectedPagesOcr};
 use crate::Engine;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::path::Path;
+use std::sync::Arc;
+use vk_ingest::pdf::{limits as pdf_limits, PdfPageAnalysis, PdfRaster};
 use vk_ingest::{Converted, Doc};
 use vk_route::{RouteDecision, RouteInput, Router};
 use vk_types::actions::{ActionKind, ActionOutput};
@@ -102,6 +106,8 @@ pub(crate) enum Flow {
     Next,
     /// S'arrête dans cet état (non terminal ou terminal).
     Stop(JobState, Option<String>),
+    /// L'état final a déjà été persisté et émis atomiquement (ex. rebase de conflit).
+    Done,
 }
 
 pub(crate) fn json<T: Serialize>(v: &T) -> Vec<u8> {
@@ -114,7 +120,126 @@ struct VaultWriteIntent<'a> {
     report: std::borrow::Cow<'a, vk_vault::ApplyReport>,
 }
 
+/// Intention d'archivage persistée avant écriture disque (VK-27) : garantit qu'une reprise
+/// après un changement de mois réutilise le même chemin au lieu de créer un doublon.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct ArchivePending {
+    pub vault: String,
+    pub rel: String,
+}
+
+/// Archive obsolète dont la suppression a échoué lors d'une redirection/skip (VK-27).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct StaleArchive {
+    pub vault: String,
+    pub rel: String,
+    pub sha: String,
+    pub error: String,
+}
+
+fn planned_archive_rel(archive_dir: &str, raw: &[u8], name: &str, date_ym: (&str, &str)) -> String {
+    let sha = vk_vault::sha256_hex(raw);
+    let safe = vk_vault::render::slugify(name, 100);
+    format!("{}/{}/{}/{}-{safe}", archive_dir.trim_end_matches('/'), date_ym.0, date_ym.1, &sha[..8])
+}
+
+fn parse_archive_ym(archive_dir: &str, rel: &str) -> Option<(String, String)> {
+    let norm = rel.replace('\\', "/");
+    let prefix = format!("{}/", archive_dir.trim_end_matches('/'));
+    let rest = norm.strip_prefix(&prefix)?;
+    let mut parts = rest.split('/');
+    let y = parts.next()?;
+    let m = parts.next()?;
+    if y.len() == 4 && y.bytes().all(|b| b.is_ascii_digit()) && m.len() == 2 && m.bytes().all(|b| b.is_ascii_digit()) {
+        Some((y.to_string(), m.to_string()))
+    } else {
+        None
+    }
+}
+
+/// Fusionne pages numériques et résultats d'OCR sélectif dans l'ordre exact des pages (VK-29).
+/// Retourne `(doc, uncovered_pages_1_based)`.
+pub(crate) fn merge_mixed_pdf_pages(
+    title: String,
+    mut pages: Vec<Option<String>>,
+    missing_pages: &[usize],
+    ocr_result: Option<SelectedPagesOcr>,
+) -> (Doc, Vec<usize>) {
+    let mut meta = vec![("format".into(), "pdf".into())];
+    let mut uncovered = Vec::new();
+    match ocr_result {
+        Some(sel) => {
+            let mut by_idx: BTreeMap<usize, PageOcr> = sel.pages.into_iter().collect();
+            for &idx in missing_pages {
+                match by_idx.remove(&idx) {
+                    Some(PageOcr::Text(t)) => {
+                        if let Some(slot) = pages.get_mut(idx) {
+                            *slot = Some(t);
+                        }
+                    }
+                    Some(PageOcr::Empty) => {}
+                    Some(PageOcr::Failed(_)) | None => uncovered.push(idx + 1),
+                }
+            }
+            meta.push(("pages_ocr".into(), format!("{}/{}", sel.with_text, missing_pages.len())));
+            if sel.truncated {
+                let raison = if sel.stopped_by_time { "échéance dépassée" } else { "limite de pages" };
+                meta.push(("ocr_tronque".into(), format!("{} page(s) sur {} traitée(s) ({raison})", sel.processed, sel.requested)));
+            }
+        }
+        None => {
+            uncovered.extend(missing_pages.iter().map(|i| i + 1));
+        }
+    }
+    let mut out = String::new();
+    for (idx, maybe_text) in pages.into_iter().enumerate() {
+        let page_num = idx + 1;
+        if let Some(t) = maybe_text {
+            let trimmed = t.trim();
+            if !trimmed.is_empty() {
+                out.push_str(&format!("[page {page_num}]\n{trimmed}\n\n"));
+            }
+        } else if uncovered.contains(&page_num) {
+            out.push_str(&format!("[page {page_num} : page scannée non OCRisée]\n\n"));
+        }
+    }
+    if !uncovered.is_empty() {
+        let list = uncovered.iter().map(usize::to_string).collect::<Vec<_>>().join(", ");
+        meta.push(("uncovered_pages".into(), list.clone()));
+        meta.push(("avertissement".into(), format!("PDF mixte : pages scannées non couvertes ({list})")));
+    }
+    let mut doc = Doc { title, text: out.trim_end().to_string(), meta };
+    vk_ingest::normalize_doc(&mut doc);
+    (doc, uncovered)
+}
+
 impl Engine {
+    fn write_gate_for_run(&self, job: &str, run_id: i64) -> VkResult<vk_vault::FileLock> {
+        let g = self.write_gate(job)?;
+        if self.queue.job_run_id(job)? != Some(run_id) {
+            return Err(VkError::Cancelled);
+        }
+        Ok(g)
+    }
+
+    fn put_json_run<T: Serialize>(&self, id: &str, run_id: i64, key: &str, v: &T) -> VkResult<()> {
+        if !self.queue.put_json_for_run(id, run_id, key, v)? {
+            return Err(VkError::Cancelled);
+        }
+        Ok(())
+    }
+
+    fn put_artifact_run(&self, id: &str, run_id: i64, key: &str, bytes: &[u8]) -> VkResult<()> {
+        if !self.queue.put_artifact_for_run(id, run_id, key, bytes)? {
+            return Err(VkError::Cancelled);
+        }
+        Ok(())
+    }
+
+    fn log_stage_breadcrumb(&self, job: &Job) {
+        self.hub.log("debug", format!("job={} stage={} state={}", job.id, job.stage.as_str(), job.state.as_str()));
+    }
+
     pub(crate) fn rollback_pending_write(&self, job: &str) -> VkResult<()> {
         let Some(intent) = self.queue.get_json::<VaultWriteIntent<'static>>(job, "write_intent")? else {
             return Ok(());
@@ -135,52 +260,87 @@ impl Engine {
     }
 
     /// Fait avancer un job aussi loin que possible.
+    #[allow(dead_code)]
     pub(crate) fn process(&self, job: Job) {
+        let run_id = self.queue.job_run_id(&job.id).ok().flatten().unwrap_or(0);
+        self.process_run(job, run_id);
+    }
+
+    pub(crate) fn process_run(&self, job: Job, run_id: i64) {
         let id = job.id.clone();
-        self.active.lock().unwrap_or_else(|x| x.into_inner()).insert(id.clone(), crate::ActiveJob::default());
-        self.process_inner(job);
-        let ended = self.active.lock().unwrap_or_else(|x| x.into_inner()).remove(&id);
-        // Purgé pendant l'exécution : balayage final d'un éventuel artefact écrit entre-temps.
+        {
+            let mut active = self.active.lock().unwrap_or_else(|x| x.into_inner());
+            // Détache tout ancien `run_id` supplanté afin que son jeton annulé n'empoisonne pas
+            // `active_job_token(&id)` de la nouvelle exécution ; son propre clone reste annulé
+            // et ses écritures SQLite/coffre restent cloisonnées par `run_id` (VK-66).
+            let stale_keys: Vec<(String, i64)> =
+                active.range((id.clone(), i64::MIN)..(id.clone(), run_id)).map(|(k, _)| k.clone()).collect();
+            for k in stale_keys {
+                if let Some(old) = active.remove(&k) {
+                    old.token.cancel();
+                }
+            }
+            active.insert((id.clone(), run_id), crate::ActiveJob::default());
+        }
+        self.process_inner(job, run_id);
+        let ended = self.active.lock().unwrap_or_else(|x| x.into_inner()).remove(&(id.clone(), run_id));
+        // Purgé pendant l'exécution : balayage final uniquement si la purge complète est toujours en vigueur
+        // (jamais après une purge partielle qui garde `"archive"`, ni après une relance sur un nouveau `run_id`).
         if ended.map(|a| a.purged).unwrap_or(false) {
-            let _ = self.queue.delete_artifacts(&id);
+            if let Ok(Some(cur)) = self.queue.get(&id) {
+                if cur.state == JobState::Cancelled && cur.last_error.as_deref().is_some_and(|e| e.starts_with("purgé")) {
+                    let _ = self.queue.delete_artifacts(&id);
+                }
+            }
         }
     }
 
-    fn process_inner(&self, mut job: Job) {
+    fn process_inner(&self, mut job: Job, run_id: i64) {
         job.state = JobState::Running;
-        job = match self.queue.update_unless_cancelled(&job) {
-            Ok(Some(j)) => j,
-            // Annulé / purgé avant de démarrer : rien à faire.
-            Ok(None) => return,
+        match self.queue.update_for_run(&job, run_id) {
+            Ok(true) => {
+                job.updated_at = now_iso();
+                job.acked_at = None;
+            }
+            // Annulé, purgé ou supplanté par un autre `run_id` avant de démarrer : rien à faire.
+            Ok(false) => return,
             Err(e) => {
-                self.hub.log("error", e.to_string());
+                let msg = e.to_string();
+                self.record_worker_error(&msg);
+                self.hub.log("error", msg);
                 return;
             }
-        };
+        }
+        self.log_stage_breadcrumb(&job);
         self.emit_job(&job);
         let pipe = match self.pipeline(&job.pipeline) {
             Ok(p) => p,
-            Err(e) => return self.finish(&mut job, JobState::Failed, Some(e.to_string())),
+            Err(e) => return self.finish(&mut job, run_id, JobState::Failed, Some(e.to_string())),
         };
         loop {
             if !pipe.stages.contains(&job.stage) && !matches!(job.stage, Stage::Review | Stage::Apply) {
-                if !self.advance(&mut job) {
+                if !self.advance(&mut job, run_id) {
                     return;
                 }
                 continue;
             }
-            let res = self.run_stage(&mut job, &pipe);
+            let res = self.run_stage(&mut job, &pipe, run_id);
             match res {
                 Ok(Flow::Next) => {
-                    if !self.advance(&mut job) {
+                    if !self.advance(&mut job, run_id) {
                         return;
                     }
                 }
-                Ok(Flow::Stop(st, msg)) => return self.finish(&mut job, st, msg),
-                Err(VkError::Cancelled) => return self.finish(&mut job, JobState::Paused, Some("appel interrompu par la pause".into())),
-                Err(VkError::Paused(m)) => return self.finish(&mut job, JobState::Paused, Some(m)),
-                Err(e @ VkError::ProviderUnreachable { .. }) => return self.finish(&mut job, JobState::Paused, Some(e.to_string())),
-                Err(VkError::Budget(m)) => return self.finish(&mut job, JobState::WaitingBudget, Some(m)),
+                Ok(Flow::Stop(st, msg)) => return self.finish(&mut job, run_id, st, msg),
+                Ok(Flow::Done) => return,
+                Err(VkError::Cancelled) => {
+                    return self.finish(&mut job, run_id, JobState::Paused, Some("appel interrompu par la pause".into()));
+                }
+                Err(VkError::Paused(m)) => return self.finish(&mut job, run_id, JobState::Paused, Some(m)),
+                Err(e @ VkError::ProviderUnreachable { .. }) => {
+                    return self.finish(&mut job, run_id, JobState::Paused, Some(e.to_string()));
+                }
+                Err(VkError::Budget(m)) => return self.finish(&mut job, run_id, JobState::WaitingBudget, Some(m)),
                 Err(
                     e @ (VkError::Jail(_)
                     | VkError::FolderNotAllowed(_)
@@ -189,7 +349,7 @@ impl Engine {
                     | VkError::Egress(_)),
                 ) => {
                     // Refus de sécurité : jamais retenté automatiquement.
-                    return self.finish(&mut job, JobState::Failed, Some(e.to_string()));
+                    return self.finish(&mut job, run_id, JobState::Failed, Some(e.to_string()));
                 }
                 Err(e) => {
                     job.attempts += 1;
@@ -197,14 +357,14 @@ impl Engine {
                     // pas de réessai. Les réessais restent pour les étapes LLM (réseau 5xx, délai).
                     let deterministic = job.stage == Stage::Convert || matches!(e, VkError::Config(_));
                     let st = if job.attempts < 3 && !deterministic { JobState::Queued } else { JobState::Failed };
-                    return self.finish(&mut job, st, Some(e.to_string()));
+                    return self.finish(&mut job, run_id, st, Some(e.to_string()));
                 }
             }
         }
     }
 
-    /// Passe à l'étape suivante ; `false` si le job est terminé.
-    pub(crate) fn advance(&self, job: &mut Job) -> bool {
+    /// Passe à l'étape suivante ; `false` si le job est terminé ou supplanté (`run_id`).
+    pub(crate) fn advance(&self, job: &mut Job, run_id: i64) -> bool {
         match job.stage.next() {
             Some(s) => {
                 job.stage = s;
@@ -212,43 +372,63 @@ impl Engine {
                 if s > Stage::Distill {
                     job.est_tokens = 0;
                 }
-                match self.queue.update_unless_cancelled(job) {
-                    Ok(Some(j)) => {
-                        *job = j;
+                match self.queue.update_for_run(job, run_id) {
+                    Ok(true) => {
+                        job.updated_at = now_iso();
+                        if job.state != JobState::Failed {
+                            job.acked_at = None;
+                        }
+                        self.log_stage_breadcrumb(job);
                         self.emit_job(job);
                         true
                     }
-                    // Annulé / purgé : on s'arrête là.
-                    Ok(None) => false,
+                    // Annulé, purgé ou supplanté par un autre `run_id` : on s'arrête sans événement obsolète.
+                    Ok(false) => false,
                     Err(e) => {
-                        self.hub.log("error", e.to_string());
+                        let msg = e.to_string();
+                        self.record_worker_error(&msg);
+                        self.hub.log("error", msg);
                         false
                     }
                 }
             }
             None => {
-                self.finish(job, JobState::Applied, None);
+                self.finish(job, run_id, JobState::Applied, None);
                 false
             }
         }
     }
 
-    fn finish(&self, job: &mut Job, st: JobState, msg: Option<String>) {
+    fn finish(&self, job: &mut Job, run_id: i64, st: JobState, msg: Option<String>) {
         job.state = st;
         job.last_error = msg.map(|m| self.redactor().scrub(&m));
-        // Un job annulé / purgé en cours de route garde son état.
-        match self.queue.update_unless_cancelled(job) {
-            Ok(Some(j)) => {
-                *job = j;
-                // La conversion attend encore son outil : il faudra le brut à la relance.
-                let waiting_for_tool = st == JobState::Skipped && job.last_error.as_deref().is_some_and(vk_agents::tools::is_tool_missing);
-                if matches!(st, JobState::Applied | JobState::Skipped | JobState::Cancelled) && !waiting_for_tool {
-                    let _ = self.queue.delete_transient_artifacts(&job.id);
+        // Un job annulé, purgé ou relancé (`run_id` changé) en cours de route garde son état.
+        match self.queue.update_for_run(job, run_id) {
+            Ok(true) => {
+                job.updated_at = now_iso();
+                if st != JobState::Failed {
+                    job.acked_at = None;
                 }
+                // La conversion attend encore son outil : il faudra le brut à la relance.
+                let waiting_for_tool = job.last_error.as_deref().is_some_and(vk_agents::tools::is_tool_missing);
+                if matches!(st, JobState::Applied | JobState::Skipped | JobState::Cancelled)
+                    && !(st == JobState::Skipped && waiting_for_tool)
+                {
+                    let _ = self.queue.delete_transient_artifacts(&job.id);
+                } else if st == JobState::Failed && !waiting_for_tool && job.source.path.as_deref().is_some_and(|p| Path::new(p).is_file())
+                {
+                    // VK-06 : original encore présent sur disque, inutile de gonfler SQLite avec `raw`/`doc`/`redacted`.
+                    let _ = self.queue.delete_transient_artifacts_for_failed(&job.id);
+                }
+                self.log_stage_breadcrumb(job);
                 self.emit_job(job);
             }
-            Ok(None) => {}
-            Err(e) => self.hub.log("error", e.to_string()),
+            Ok(false) => {}
+            Err(e) => {
+                let msg = e.to_string();
+                self.record_worker_error(&msg);
+                self.hub.log("error", msg);
+            }
         }
     }
 
@@ -294,8 +474,8 @@ impl Engine {
         s
     }
 
-    /// Ne place un original dans le coffre que si le dossier d'archives est au moins aussi protégé.
-    fn archive_if_allowed(&self, job: &Job, vault_id: &str, sensitivity: Sensitivity) -> VkResult<bool> {
+    /// Ne place un original dans le coffre que si le dossier d'archives est au moins aussi protégé (VK-27).
+    fn archive_if_allowed(&self, job: &Job, run_id: i64, vault_id: &str, sensitivity: Sensitivity) -> VkResult<bool> {
         let profile = self.profile();
         let cfg = profile.vault(vault_id).ok_or_else(|| VkError::Config(format!("coffre inconnu : {vault_id}")))?;
         let (name, findings) = self.redactor().redact(&job.source.name);
@@ -306,12 +486,115 @@ impl Engine {
         }
         let id = &job.id;
         let raw = self.queue.get_artifact(id, "raw")?.ok_or_else(|| VkError::Other("contenu brut manquant".into()))?;
-        let (y, m) = year_month();
-        let _gate = self.write_gate(id)?;
+        let existing_pending = self.queue.get_json::<Option<ArchivePending>>(id, "archive_pending")?.flatten();
+        let existing_archive = self.queue.get_json::<String>(id, "archive")?;
+        let existing_archive_vault = self.queue.get_json::<String>(id, "archive_vault")?;
+        let (y, m) = if let Some(pending) = existing_pending.filter(|p| p.vault == vault_id) {
+            parse_archive_ym(&cfg.archive_dir, &pending.rel).unwrap_or_else(year_month)
+        } else if existing_archive_vault.as_deref() == Some(vault_id) {
+            if let Some(rel) = existing_archive.as_deref() {
+                let (y, m) = parse_archive_ym(&cfg.archive_dir, rel).unwrap_or_else(year_month);
+                let pending = ArchivePending { vault: vault_id.to_string(), rel: rel.to_string() };
+                self.put_json_run(id, run_id, "archive_pending", &pending)?;
+                (y, m)
+            } else {
+                let (y, m) = year_month();
+                let target_rel = planned_archive_rel(&cfg.archive_dir, &raw, &name, (&y, &m));
+                let pending = ArchivePending { vault: vault_id.to_string(), rel: target_rel };
+                self.put_json_run(id, run_id, "archive_pending", &pending)?;
+                (y, m)
+            }
+        } else {
+            let (y, m) = year_month();
+            let target_rel = planned_archive_rel(&cfg.archive_dir, &raw, &name, (&y, &m));
+            let pending = ArchivePending { vault: vault_id.to_string(), rel: target_rel };
+            self.put_json_run(id, run_id, "archive_pending", &pending)?;
+            (y, m)
+        };
+        let _gate = self.write_gate_for_run(id, run_id)?;
         let rel = self.open_vault(vault_id)?.archive_raw(&raw, &name, (&y, &m))?;
-        self.queue.put_json(id, "archive", &rel)?;
-        self.queue.put_json(id, "archive_vault", &vault_id)?;
+        if self.queue.job_run_id(id)? != Some(run_id) {
+            return Err(VkError::Cancelled);
+        }
+        let rel_json = json(&rel);
+        let vault_json = json(&vault_id);
+        self.queue.put_artifacts(id, &[("archive", &rel_json), ("archive_vault", &vault_json), ("archive_pending", b"null")])?;
         Ok(true)
+    }
+
+    fn cleanup_old_archive(&self, job: &Job, run_id: i64, old_vault: &str, old_rel: &str) -> VkResult<()> {
+        let _gate = self.write_gate_for_run(&job.id, run_id)?;
+        if self.queue.other_live_job_with_archive(old_vault, old_rel, &job.id)? {
+            return Ok(());
+        }
+        let res = self.open_vault_existing(old_vault).and_then(|src| src.purge_raw_archive(old_rel, &job.source.sha256));
+        if let Err(e) = res {
+            self.hub.log("warn", format!("{} : nettoyage archive obsolète impossible ({old_vault}) : {e}", job.id));
+            let mut stale: Vec<StaleArchive> = self.queue.get_json(&job.id, "stale_archives")?.unwrap_or_default();
+            stale.push(StaleArchive {
+                vault: old_vault.to_string(),
+                rel: old_rel.to_string(),
+                sha: job.source.sha256.clone(),
+                error: e.to_string(),
+            });
+            self.put_json_run(&job.id, run_id, "stale_archives", &stale)?;
+        }
+        Ok(())
+    }
+
+    fn convert_pdf(&self, job: &Job, run_id: i64, raw: &[u8]) -> VkResult<Result<Doc, String>> {
+        let id = &job.id;
+        let title = vk_ingest::title_from_name(&job.source.name);
+        let analysis = vk_ingest::pdf::analyze_pages(raw).map_err(|e| VkError::Other(format!("{} : {e}", job.source.name)))?;
+        match analysis {
+            PdfPageAnalysis::Text(text) => {
+                self.put_artifact_run(id, run_id, "mixed_pdf_uncovered", b"null")?;
+                let mut doc = Doc { title, text, meta: vec![("format".into(), "pdf".into())] };
+                vk_ingest::normalize_doc(&mut doc);
+                Ok(Ok(doc))
+            }
+            PdfPageAnalysis::NeedsOcr => match self.run_needed_tool(job, "ocr", raw)? {
+                Ok(mut doc) => {
+                    self.put_artifact_run(id, run_id, "mixed_pdf_uncovered", b"null")?;
+                    vk_ingest::normalize_doc(&mut doc);
+                    Ok(Ok(doc))
+                }
+                Err(msg) => Ok(Err(msg)),
+            },
+            PdfPageAnalysis::Mixed { pages, missing_pages } => {
+                let ocr_res = if vk_agents::which("tesseract").is_some() {
+                    let cancel = self.cancel_token_for_tools(id);
+                    let lang = self.profile().app.language.clone();
+                    match PdfRaster::open(raw) {
+                        Ok(raster) => {
+                            match ocr_pdf_selected_pages(Arc::new(raster), &missing_pages, &cancel, pdf_limits::OCR_DEADLINE, |png, t| {
+                                vk_agents::tools::ocr_image(png, &lang, t, &cancel)
+                            }) {
+                                Ok(sel) => Some(sel),
+                                Err(VkError::Cancelled) => return Err(VkError::Cancelled),
+                                Err(e) => {
+                                    self.hub.log("warn", format!("{id} : OCR partiel PDF mixte impossible : {e}"));
+                                    None
+                                }
+                            }
+                        }
+                        Err(e) => {
+                            self.hub.log("warn", format!("{id} : rasterisation PDF mixte impossible : {e}"));
+                            None
+                        }
+                    }
+                } else {
+                    None
+                };
+                let (doc, uncovered) = merge_mixed_pdf_pages(title, pages, &missing_pages, ocr_res);
+                if uncovered.is_empty() {
+                    self.put_artifact_run(id, run_id, "mixed_pdf_uncovered", b"null")?;
+                } else {
+                    self.put_json_run(id, run_id, "mixed_pdf_uncovered", &uncovered)?;
+                }
+                Ok(Ok(doc))
+            }
+        }
     }
 
     pub(crate) fn source_paused(&self, job: &Job) -> VkResult<bool> {
@@ -321,50 +604,62 @@ impl Engine {
         Ok(by_watcher || by_vault)
     }
 
-    pub(crate) fn run_stage(&self, job: &mut Job, pipe: &PipelineCfg) -> VkResult<Flow> {
+    pub(crate) fn run_stage(&self, job: &mut Job, pipe: &PipelineCfg, run_id: i64) -> VkResult<Flow> {
         let id = job.id.clone();
         match job.stage {
             Stage::Detect => {
                 let raw = self.queue.get_artifact(&id, "raw")?.ok_or_else(|| VkError::Other("contenu brut manquant".into()))?;
                 let kind = vk_ingest::detect(&job.source.name, &raw);
-                self.queue.put_json(&id, "kind", &kind)?;
-                // Règles « skip » sur le nom : avant toute conversion (rien d'inutile n'est traité).
-                let profile = self.profile();
-                for r in profile.routing.rules.iter().filter(|r| r.action == "skip" && r.on == "name") {
-                    if regex::RegexBuilder::new(&r.pattern)
-                        .case_insensitive(true)
-                        .build()
-                        .map(|re| re.is_match(&job.source.name))
-                        .unwrap_or(false)
-                    {
-                        return Ok(Flow::Stop(JobState::Skipped, Some(format!("règle {}", r.pattern))));
+                self.put_json_run(&id, run_id, "kind", &kind)?;
+                // Règles « skip » sur le nom : uniquement si le pipeline route, dans l'ordre exact
+                // des règles et jamais si le watcher impose un dossier ou un miroir (VK-47).
+                if pipe.stages.contains(&Stage::Route) {
+                    let profile = self.profile_for(job);
+                    let has_forced_or_mirror = match &job.source.origin {
+                        SourceKind::Watcher { id: wid } => profile.watcher(wid).is_some_and(|w| w.mirror || w.folder.is_some()),
+                        _ => false,
+                    };
+                    if let Some(reason) = Router::new(&profile)?.early_skip_on_name(&job.source.name, has_forced_or_mirror) {
+                        return Ok(Flow::Stop(JobState::Skipped, Some(reason)));
                     }
                 }
                 Ok(Flow::Next)
             }
             Stage::Convert => {
                 let raw = self.queue.get_artifact(&id, "raw")?.ok_or_else(|| VkError::Other("contenu brut manquant".into()))?;
-                let (_, conv) = match self.registry().convert(&job.source.name, &raw) {
-                    Ok(x) => x,
-                    Err(VkError::Egress(m)) => return Ok(Flow::Stop(JobState::Skipped, Some(m))),
-                    Err(e) => return Err(e),
-                };
-                let mut docs = match conv {
-                    Converted::Docs(d) => d,
-                    Converted::NeedsTool(tool) => match self.run_needed_tool(job, &tool, &raw)? {
-                        Ok(mut doc) => {
-                            // Même normalisation que `Registry::convert` (borne `MAX_TEXT`, sans `\0`).
-                            vk_ingest::normalize_doc(&mut doc);
-                            vec![doc]
-                        }
+                let kind =
+                    self.queue.get_json::<vk_ingest::FileKind>(&id, "kind")?.unwrap_or_else(|| vk_ingest::detect(&job.source.name, &raw));
+                let mut docs = if kind == vk_ingest::FileKind::Pdf {
+                    match self.convert_pdf(job, run_id, &raw)? {
+                        Ok(doc) => vec![doc],
                         Err(msg) => return Ok(Flow::Stop(JobState::Skipped, Some(msg))),
-                    },
+                    }
+                } else {
+                    let (_, conv) = match self.registry().convert(&job.source.name, &raw) {
+                        Ok(x) => x,
+                        Err(VkError::Egress(m)) => return Ok(Flow::Stop(JobState::Skipped, Some(m))),
+                        Err(e) => return Err(e),
+                    };
+                    match conv {
+                        Converted::Docs(d) => d,
+                        Converted::NeedsTool(tool) => match self.run_needed_tool(job, &tool, &raw)? {
+                            Ok(mut doc) => {
+                                // Même normalisation que `Registry::convert` (borne `MAX_TEXT`, sans `\0`).
+                                vk_ingest::normalize_doc(&mut doc);
+                                vec![doc]
+                            }
+                            Err(msg) => return Ok(Flow::Stop(JobState::Skipped, Some(msg))),
+                        },
+                    }
                 };
                 if docs.is_empty() || docs.iter().all(|d| d.text.trim().is_empty()) {
                     return Ok(Flow::Stop(JobState::Skipped, Some("document vide".into())));
                 }
                 // Un export de conversations produit plusieurs documents : un job par conversation.
                 if docs.len() > 1 {
+                    if self.queue.job_run_id(&id)? != Some(run_id) {
+                        return Err(VkError::Cancelled);
+                    }
                     for d in docs.drain(1..) {
                         let body = format!("# {}\n\n{}", d.title, d.text);
                         let name = format!("{}.md", vk_vault::render::slugify(&d.title, 80));
@@ -372,10 +667,11 @@ impl Engine {
                     }
                 }
                 let d = docs.remove(0);
+                // VK-08 : met à jour l'estimation réelle après extraction (notamment pour les PDF/scans soumis à 0).
                 let classifier_chars = self.profile().llm.classifier.max_input_chars;
                 let doc_tokens = estimate_tokens(&d.text.chars().take(pipe.max_input_chars.max(classifier_chars)).collect::<String>());
                 job.est_tokens = self.estimate_job_tokens(&job.pipeline, doc_tokens);
-                self.queue.put_json(&id, "doc", &d)?;
+                self.put_json_run(&id, run_id, "doc", &d)?;
                 Ok(Flow::Next)
             }
             Stage::Archive => {
@@ -393,10 +689,10 @@ impl Engine {
                     source_sensitivity = source_sensitivity.max(crate::classify::findings_floor(&findings));
                     !findings.is_empty()
                 };
-                self.queue.put_json(&id, "archive_source_sensitivity", &source_sensitivity)?;
+                self.put_json_run(&id, run_id, "archive_source_sensitivity", &source_sensitivity)?;
                 if !routes {
                     let archive_sensitivity = if has_findings { Sensitivity::Secret } else { source_sensitivity };
-                    self.archive_if_allowed(job, job.vault.as_deref().unwrap_or_default(), archive_sensitivity)?;
+                    self.archive_if_allowed(job, run_id, job.vault.as_deref().unwrap_or_default(), archive_sensitivity)?;
                 }
                 Ok(Flow::Next)
             }
@@ -410,8 +706,8 @@ impl Engine {
                     text = self.redactor().scrub(&text);
                 }
                 let title = self.redactor().scrub(&d.title);
-                self.queue.put_json(&id, "redacted", &(title, text))?;
-                self.queue.put_json(&id, "findings", &findings)?;
+                self.put_json_run(&id, run_id, "redacted", &(title, text))?;
+                self.put_json_run(&id, run_id, "findings", &findings)?;
                 if !findings.is_empty() {
                     self.hub.log("info", format!("{} : {} secret(s) masqué(s) avant tout envoi", job.source.name, findings.len()));
                 }
@@ -488,36 +784,26 @@ impl Engine {
                     let old_rel: Option<String> = self.queue.get_json(&id, "archive")?;
                     let old_vault = self.queue.get_json::<String>(&id, "archive_vault")?.unwrap_or(vault.clone());
                     let archive_sensitivity = if findings.is_empty() { sens.max(target_sensitivity) } else { Sensitivity::Secret };
-                    let archived = self.archive_if_allowed(job, v, archive_sensitivity)?;
+                    let archived = self.archive_if_allowed(job, run_id, v, archive_sensitivity)?;
                     if !archived && (matches!(d, RouteDecision::ArchiveOnly { .. }) || old_rel.is_some()) {
                         return Err(VkError::Sensitivity("protection du dossier d'archives insuffisante pour l'original".into()));
                     }
                     if archived && old_vault != *v {
                         if let Some(old_rel) = old_rel {
-                            let _gate = self.write_gate(&id)?;
-                            if !self.queue.other_live_job_with_sha(&job.source.sha256, Some(&old_vault), &id)? {
-                                if let Ok(src) = self.open_vault(&old_vault) {
-                                    let _ = src.purge_raw_archive(&old_rel, &job.source.sha256);
-                                }
-                            }
+                            self.cleanup_old_archive(job, run_id, &old_vault, &old_rel)?;
                         }
                     }
                     job.vault = Some(v.clone());
                 } else if matches!(d, RouteDecision::Skip { .. }) {
                     if let Some(old_rel) = self.queue.get_json::<String>(&id, "archive")? {
                         let av = self.queue.get_json::<String>(&id, "archive_vault")?.or_else(|| job.vault.clone());
-                        let _gate = self.write_gate(&id)?;
                         if let Some(ov) = av.as_deref() {
-                            if !self.queue.other_live_job_with_sha(&job.source.sha256, Some(ov), &id)? {
-                                if let Ok(src) = self.open_vault(ov) {
-                                    let _ = src.purge_raw_archive(&old_rel, &job.source.sha256);
-                                }
-                            }
+                            self.cleanup_old_archive(job, run_id, ov, &old_rel)?;
                         }
                     }
                 }
-                self.queue.put_json(&id, "route", &d)?;
-                self.queue.put_json(&id, "llm_allowed", &llm_allowed)?;
+                self.put_json_run(&id, run_id, "route", &d)?;
+                self.put_json_run(&id, run_id, "llm_allowed", &llm_allowed)?;
                 // Dossier choisi par une règle : sa sensibilité peut relever celle du document.
                 let eff_profile = self.profile_for(job);
                 let route_plan = match (&class, &d) {
@@ -535,11 +821,11 @@ impl Engine {
                     _ => route_plan,
                 };
                 if let Some(rp) = &route_plan {
-                    self.queue.put_json(&id, "route_plan", rp)?;
+                    self.put_json_run(&id, run_id, "route_plan", rp)?;
                 }
                 if !matches!(d, RouteDecision::Skip { .. } | RouteDecision::ArchiveOnly { .. }) {
                     let action = self.choose_action(job, &d, route_plan.as_ref(), llm_allowed)?;
-                    self.queue.put_json(&id, "action", &action)?;
+                    self.put_json_run(&id, run_id, "action", &action)?;
                 }
                 match d {
                     RouteDecision::Skip { reason } => Ok(Flow::Stop(JobState::Skipped, Some(reason))),
@@ -621,17 +907,41 @@ impl Engine {
                         }
                     }
                 }
-                self.queue.put_json(&id, "plan", &plan)?;
+                self.put_json_run(&id, run_id, "plan", &plan)?;
                 Ok(Flow::Next)
             }
             Stage::Review => {
-                if self.queue.get_json::<bool>(&id, "approved")?.unwrap_or(false) {
+                let plan_bytes = self.queue.get_artifact(&id, "plan")?.ok_or_else(|| VkError::Other("plan manquant".into()))?;
+                let plan: WritePlan = serde_json::from_slice(&plan_bytes).map_err(|e| VkError::Other(e.to_string()))?;
+                let plan_sha = vk_vault::sha256_hex(&plan_bytes);
+                if self.queue.get_json::<bool>(&id, "approved")?.unwrap_or(false)
+                    && self.queue.get_artifact(&id, "approved_plan_sha")?.as_deref() == Some(plan_sha.as_bytes())
+                {
                     return Ok(Flow::Next);
                 }
-                let plan: WritePlan = self.queue.get_json(&id, "plan")?.ok_or_else(|| VkError::Other("plan manquant".into()))?;
                 // Désaccord entre deux modèles (mode vote) : revue humaine quelle que soit la politique.
                 if self.queue.get_json::<bool>(&id, "force_review")?.unwrap_or(false) {
                     return Ok(Flow::Stop(JobState::NeedsReview, Some("désaccord entre les modèles : vérifiez l'aperçu".into())));
+                }
+                // VK-29 : PDF mixte dont certaines pages scannées n'ont pas pu être OCRisées.
+                if let Some(uncovered) =
+                    self.queue.get_json::<Option<Vec<usize>>>(&id, "mixed_pdf_uncovered")?.flatten().filter(|v| !v.is_empty())
+                {
+                    let list = uncovered.iter().map(usize::to_string).collect::<Vec<_>>().join(", ");
+                    return Ok(Flow::Stop(
+                        JobState::NeedsReview,
+                        Some(format!("PDF mixte incomplet : pages scannées non OCRisées ({list}) — vérifiez l'aperçu")),
+                    ));
+                }
+                // Synthèse Map-Reduce partielle : revue humaine requise plutôt qu'application silencieuse.
+                if let Some(sp) = self.queue.get_json::<crate::actions::SynthesisPartial>(&id, "synthesis_partial")? {
+                    return Ok(Flow::Stop(
+                        JobState::NeedsReview,
+                        Some(format!(
+                            "synthèse partielle ({}/{} parties, ~{}%) : vérifiez l'aperçu",
+                            sp.parts_done, sp.parts_total, sp.coverage_pct
+                        )),
+                    ));
                 }
                 let (pol, threshold) = self.effective_policy(job);
                 let auto = match pol {
@@ -640,18 +950,28 @@ impl Engine {
                     ReviewPolicy::Review => false,
                 };
                 if auto {
+                    self.put_json_run(&id, run_id, "approved", &true)?;
+                    self.put_artifact_run(&id, run_id, "approved_plan_sha", plan_sha.as_bytes())?;
                     Ok(Flow::Next)
                 } else {
                     Ok(Flow::Stop(JobState::NeedsReview, None))
                 }
             }
             Stage::Apply => {
-                let _gate = self.write_gate(&id)?;
+                let _gate = self.write_gate_for_run(&id, run_id)?;
                 self.rollback_pending_write(&id)?;
-                let mut plan: WritePlan = self.queue.get_json(&id, "plan")?.ok_or_else(|| VkError::Other("plan manquant".into()))?;
+                let plan_bytes = self.queue.get_artifact(&id, "plan")?.ok_or_else(|| VkError::Other("plan manquant".into()))?;
+                let mut plan: WritePlan = serde_json::from_slice(&plan_bytes).map_err(|e| VkError::Other(e.to_string()))?;
                 if let Some(written) = self.queue.get_json::<Vec<String>>(&id, "applied")? {
                     self.index_written(&plan.vault, &written);
+                    self.mark_capture_applied(job);
                     return Ok(Flow::Next);
+                }
+                // VK-65 : refuse d'écrire si le plan ne correspond pas à la révision approuvée.
+                let plan_sha = vk_vault::sha256_hex(&plan_bytes);
+                if self.queue.get_artifact(&id, "approved_plan_sha")? != Some(plan_sha.as_bytes().to_vec()) {
+                    job.stage = Stage::Review;
+                    return Ok(Flow::Stop(JobState::NeedsReview, Some("plan modifié : nouvelle revue requise".into())));
                 }
                 let vault = self.open_vault(&plan.vault)?;
                 if self.profile().vault(&plan.vault).map(|v| v.git_snapshot).unwrap_or(false) {
@@ -664,24 +984,44 @@ impl Engine {
                     Ok(r) => r,
                     Err(VkError::Conflict(path)) => {
                         self.rollback_pending_write(&id)?;
-                        // Modifié entre-temps (Obsidian, synchro) : on replanifie et on redemande une revue.
+                        // Modifié entre-temps (Obsidian, synchro) : on replanifie et on renvoie en revue atomiquement (VK-65).
                         vk_plan::rebase(&mut plan, &vault)?;
-                        self.queue.put_json(&id, "plan", &plan)?;
-                        self.queue.put_json(&id, "approved", &false)?;
-                        return Ok(Flow::Stop(
-                            JobState::NeedsReview,
-                            Some(format!("{path} a changé depuis la planification : vérifiez l'aperçu")),
-                        ));
+                        if self.queue.job_run_id(&id)? != Some(run_id) {
+                            return Err(VkError::Cancelled);
+                        }
+                        let new_bytes = serde_json::to_vec(&plan).map_err(|e| VkError::Other(e.to_string()))?;
+                        let msg = self.redactor().scrub(&format!("{path} a changé depuis la planification : vérifiez l'aperçu"));
+                        match self.queue.rebase_plan_for_review(&id, &new_bytes, &msg) {
+                            Ok(Some(rebased)) => {
+                                *job = rebased;
+                                self.log_stage_breadcrumb(job);
+                                self.emit_job(job);
+                                return Ok(Flow::Done);
+                            }
+                            Ok(None) => return Ok(Flow::Done),
+                            Err(e) => {
+                                let err_msg = e.to_string();
+                                self.record_worker_error(&err_msg);
+                                return Err(e);
+                            }
+                        }
                     }
                     Err(e) => return Err(e),
                 };
                 self.index_written(&plan.vault, &written); // index de recherche (best effort)
+                self.mark_capture_applied(job);
                 Ok(Flow::Next)
             }
             Stage::Garden => {
-                let _gate = self.write_gate(&id)?;
+                let _gate = self.write_gate_for_run(&id, run_id)?;
                 self.rollback_pending_write(&id)?;
-                if self.queue.get_artifact(&id, "garden_applied")?.is_some() {
+                // VK-58 : sur reprise après checkpoint `garden_applied`, réindexe les notes modifiées.
+                if let Some(raw_garden) = self.queue.get_artifact(&id, "garden_applied")? {
+                    let vault_id =
+                        job.vault.clone().or_else(|| self.queue.get_json::<WritePlan>(&id, "plan").ok().flatten().map(|p| p.vault));
+                    if let (Some(v), Ok(garden_written)) = (vault_id.as_deref(), serde_json::from_slice::<Vec<String>>(&raw_garden)) {
+                        self.index_written(v, &garden_written);
+                    }
                     return Ok(Flow::Next);
                 }
                 let written: Vec<String> = self.queue.get_json(&id, "applied")?.unwrap_or_default();
@@ -692,7 +1032,8 @@ impl Engine {
                     let only: Vec<String> = written.iter().map(|w| w.trim_end_matches(".md").to_string()).collect();
                     let r = self.open_vault(v).and_then(|vault| {
                         if let Some(plan) = vk_garden::autolink_plan_with(&vault, vcfg.as_ref(), Some(&only), 5, true)? {
-                            self.apply_journaled(&id, &vault, &plan, "garden_applied")?;
+                            let garden_written = self.apply_journaled(&id, &vault, &plan, "garden_applied")?;
+                            self.index_written(&plan.vault, &garden_written);
                         }
                         Ok(())
                     });
@@ -708,8 +1049,8 @@ impl Engine {
         }
     }
 
-    fn load_plugin(&self, name: &str) -> VkResult<vk_plugins::Plugin> {
-        if !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+    pub(crate) fn load_plugin(&self, name: &str) -> VkResult<vk_plugins::Plugin> {
+        if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
             return Err(VkError::Config(format!("nom de plugin invalide : {name}")));
         }
         let dirs = [self.paths.config_dir.join("plugins"), self.presets_dir.join("../plugins")];

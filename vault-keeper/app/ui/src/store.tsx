@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { api, type Backend, type Event, type Job, type Status } from "./ipc/api";
+import { api, type Backend, type Event, type Job, type StartupRecovery, type Status, type ThermalStatus } from "./ipc/api";
 import { subscribeWithRetry } from "./ipc/eventChannel";
 import type { SceneState } from "./ascii/engine";
 import { fxRipple } from "./ascii/bus";
@@ -19,6 +19,7 @@ export interface FeedItem {
 interface Ctx {
   b: Backend | null;
   status: Status | null;
+  thermal: ThermalStatus | null;
   jobs: Job[];
   feed: FeedItem[];
   scene: Partial<SceneState>;
@@ -30,6 +31,12 @@ interface Ctx {
   ready: boolean;
   startupError: string | null;
   retryStartup: () => void;
+  /** Horodatage (ms) de la dernière synchronisation réussie (statut ou file). */
+  lastSyncedAt: number | null;
+  /** Dernière erreur de synchronisation (y compris échec partiel statut/file). */
+  syncError: string | null;
+  /** Mode récupération au démarrage (VK-40) si profil ou file invalide. */
+  recovery: StartupRecovery | null;
   /** Demande (Réglages, palette) de relancer la visite guidée : compteur incrémenté à chaque demande. */
   tourRequest: number;
   startTour: () => void;
@@ -40,6 +47,7 @@ const C = createContext<Ctx | null>(null);
 export function VkProvider({ children }: { children: ReactNode }) {
   const [b, setB] = useState<Backend | null>(null);
   const [status, setStatus] = useState<Status | null>(null);
+  const [thermal, setThermal] = useState<ThermalStatus | null>(null);
   const [jobs, setJobs] = useState<Job[]>([]);
   const [feed, setFeed] = useState<FeedItem[]>([]);
   const [hover, setHover] = useState(false);
@@ -48,9 +56,14 @@ export function VkProvider({ children }: { children: ReactNode }) {
   const [errorAt, setErrorAt] = useState(0);
   const [ready, setReady] = useState(false);
   const [startupError, setStartupError] = useState<string | null>(null);
+  const [lastSyncedAt, setLastSyncedAt] = useState<number | null>(null);
+  const [syncError, setSyncError] = useState<string | null>(null);
+  const [recovery, setRecovery] = useState<StartupRecovery | null>(null);
   const [startupAttempt, setStartupAttempt] = useState(0);
   const retryStartup = useCallback(() => setStartupAttempt((n) => n + 1), []);
-  const refreshGeneration = useRef(0);
+  const mountGeneration = useRef(0);
+  const inFlight = useRef(false);
+  const pendingRefresh = useRef(false);
   const jobsDuringRefresh = useRef(new Map<string, Job>());
   const [tourRequest, setTourRequest] = useState(0);
   const startTour = useCallback(() => setTourRequest((n) => n + 1), []);
@@ -65,32 +78,85 @@ export function VkProvider({ children }: { children: ReactNode }) {
 
   const refresh = useCallback(async () => {
     if (!b) return;
-    const request = ++refreshGeneration.current;
-    jobsDuringRefresh.current.clear();
+    if (inFlight.current) {
+      pendingRefresh.current = true;
+      return;
+    }
+    inFlight.current = true;
+    const gen = mountGeneration.current;
     try {
-      const [s, j] = await Promise.all([b.status(), b.listJobs(undefined, 300)]);
-      if (request !== refreshGeneration.current) return;
+      do {
+        pendingRefresh.current = false;
+        jobsDuringRefresh.current.clear();
 
-      const nextStatusSig = JSON.stringify(s);
-      if (nextStatusSig !== statusSig.current) {
-        statusSig.current = nextStatusSig;
-        setStatus(s);
+        const [statusRes, jobsRes, thermalRes, recoveryRes] = await Promise.allSettled([
+          b.status(),
+          b.listJobs(undefined, 300),
+          typeof b.thermalStatus === "function" ? b.thermalStatus() : Promise.resolve(null),
+          typeof b.recoveryStatus === "function" ? b.recoveryStatus() : Promise.resolve(null),
+        ]);
+
+        if (gen !== mountGeneration.current) return;
+
+        let anyOk = false;
+        const errors: string[] = [];
+
+        if (recoveryRes.status === "fulfilled") {
+          setRecovery(recoveryRes.value);
+        }
+
+        if (thermalRes.status === "fulfilled" && thermalRes.value !== null) {
+          setThermal(thermalRes.value);
+        }
+
+        if (statusRes.status === "fulfilled") {
+          anyOk = true;
+          const s = statusRes.value;
+          const nextStatusSig = JSON.stringify(s);
+          if (nextStatusSig !== statusSig.current) {
+            statusSig.current = nextStatusSig;
+            setStatus(s);
+          }
+        } else {
+          errors.push(String(statusRes.reason));
+        }
+
+        if (jobsRes.status === "fulfilled") {
+          anyOk = true;
+          const j = jobsRes.value;
+          // Keep live job_updated events delivered while this refresh was in flight.
+          const liveJobs = jobsDuringRefresh.current;
+          const nextJobs = liveJobs.size > 0
+            ? [...Array.from(liveJobs.values()).reverse(), ...j.filter((job) => !liveJobs.has(job.id))].slice(0, 300)
+            : j;
+          const nextJobsSig = JSON.stringify(nextJobs);
+          if (nextJobsSig !== jobsSig.current) {
+            jobsSig.current = nextJobsSig;
+            setJobs(nextJobs);
+          }
+          liveJobs.clear();
+        } else {
+          errors.push(String(jobsRes.reason));
+        }
+
+        if (anyOk) {
+          setLastSyncedAt(Date.now());
+          setReady(true);
+        }
+        if (errors.length === 0) {
+          setSyncError(null);
+          setStartupError(null);
+        } else {
+          const msg = errors.join(" ; ");
+          setSyncError(msg);
+          if (!anyOk) setStartupError(msg);
+          else setStartupError(null);
+        }
+      } while (pendingRefresh.current && gen === mountGeneration.current);
+    } finally {
+      if (gen === mountGeneration.current) {
+        inFlight.current = false;
       }
-      // Keep updates delivered after polling began while still reconciling other jobs.
-      const liveJobs = jobsDuringRefresh.current;
-      const nextJobs = liveJobs.size > 0
-        ? [...Array.from(liveJobs.values()).reverse(), ...j.filter((job) => !liveJobs.has(job.id))].slice(0, 300)
-        : j;
-      const nextJobsSig = JSON.stringify(nextJobs);
-      if (nextJobsSig !== jobsSig.current) {
-        jobsSig.current = nextJobsSig;
-        setJobs(nextJobs);
-      }
-      liveJobs.clear();
-      setStartupError(null);
-      setReady(true);
-    } catch (error) {
-      if (request === refreshGeneration.current) setStartupError(String(error));
     }
   }, [b]);
 
@@ -111,6 +177,9 @@ export function VkProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!b) return;
     let warned = false;
+    let stopped = false;
+    let pollTimer: ReturnType<typeof setTimeout> | undefined;
+
     const unsubscribe = subscribeWithRetry(b.onEvent, (e: Event) => {
       switch (e.type) {
         case "job_updated":
@@ -140,13 +209,16 @@ export function VkProvider({ children }: { children: ReactNode }) {
           break;
         case "pause_changed":
           toast(e.paused ? "Pause activée" : "Reprise", "info");
-          refresh();
+          void refresh();
           break;
         case "egress":
           if (!e.record.allowed) toast(`Réseau refusé : ${e.record.host} (${e.record.reason})`, "error");
           break;
         case "log":
           toast(e.message, e.level === "error" ? "error" : e.level === "warn" ? "warn" : "info");
+          break;
+        case "system_changed":
+          setThermal(e.status);
           break;
       }
     }, () => {
@@ -157,18 +229,29 @@ export function VkProvider({ children }: { children: ReactNode }) {
       warned = true;
       toast("Événements en direct momentanément indisponibles. Reconnexion en cours.", "warn");
     });
-    const id = setInterval(() => {
-      if (typeof document === "undefined" || !document.hidden) void refresh();
-    }, 5000);
+
+    const schedulePoll = () => {
+      if (stopped) return;
+      pollTimer = setTimeout(() => {
+        if (stopped) return;
+        const run = typeof document === "undefined" || !document.hidden ? refresh() : Promise.resolve();
+        void run.finally(schedulePoll);
+      }, 5000);
+    };
+    schedulePoll();
+
     const onVis = () => {
       if (!document.hidden) void refresh();
     };
     document.addEventListener("visibilitychange", onVis);
     return () => {
-      refreshGeneration.current++;
+      stopped = true;
+      mountGeneration.current++;
+      inFlight.current = false;
+      pendingRefresh.current = false;
       jobsDuringRefresh.current.clear();
       unsubscribe();
-      clearInterval(id);
+      clearTimeout(pollTimer);
       document.removeEventListener("visibilitychange", onVis);
       window.clearTimeout(tpsTimer.current);
     };
@@ -193,8 +276,27 @@ export function VkProvider({ children }: { children: ReactNode }) {
   }, [globalPaused, errorAt, hover, tps, active, pulseAt]);
 
   const ctxValue = useMemo<Ctx>(
-    () => ({ b, status, jobs, feed, scene, refresh, toast, setHover, globalPaused, ready, startupError, retryStartup, tourRequest, startTour }),
-    [b, status, jobs, feed, scene, refresh, toast, globalPaused, ready, startupError, retryStartup, tourRequest, startTour],
+    () => ({
+      b,
+      status,
+      thermal,
+      jobs,
+      feed,
+      scene,
+      refresh,
+      toast,
+      setHover,
+      globalPaused,
+      ready,
+      startupError,
+      retryStartup,
+      lastSyncedAt,
+      syncError,
+      recovery,
+      tourRequest,
+      startTour,
+    }),
+    [b, status, thermal, jobs, feed, scene, refresh, toast, globalPaused, ready, startupError, retryStartup, lastSyncedAt, syncError, recovery, tourRequest, startTour],
   );
 
   return <C.Provider value={ctxValue}>{children}</C.Provider>;

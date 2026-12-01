@@ -2,7 +2,7 @@
 //! a été obtenue en exécutant `python3 hooks/guard.py` sur ce JSON. Un code 1 du script
 //! (plantage Python sur entrée inattendue, non bloquant) est noté 0 (autoriser).
 
-use super::check;
+use super::{check, check_bytes};
 
 /// (entrée stdin, code attendu : 2 = bloquer, 0 = autoriser)
 const CORPUS: &[(&str, i32)] = &[
@@ -14,10 +14,11 @@ const CORPUS: &[(&str, i32)] = &[
     (r#"{"tool_name": "Bash", "tool_input": {"command": "cat .env.template"}}"#, 0),
     (r#"{"tool_name": "Bash", "tool_input": {"command": "cat .env.dist"}}"#, 0),
     (r#"{"tool_name": "Bash", "tool_input": {"command": "cat .env.examples"}}"#, 2),
-    (r#"{"tool_name": "Bash", "tool_input": {"command": "cat .env.example.local"}}"#, 0),
+    // Durci (VK-92) : .env.example.local et redirections >/.env bloqués (rejetés au-delà de l'ancien guard.py).
+    (r#"{"tool_name": "Bash", "tool_input": {"command": "cat .env.example.local"}}"#, 2),
     (r#"{"tool_name": "Bash", "tool_input": {"command": "cat .env.example .env"}}"#, 2),
     (r#"{"tool_name": "Bash", "tool_input": {"command": "cat '.env'"}}"#, 2),
-    (r#"{"tool_name": "Bash", "tool_input": {"command": "echo x>.env;ls"}}"#, 0),
+    (r#"{"tool_name": "Bash", "tool_input": {"command": "echo x>.env;ls"}}"#, 2),
     (r#"{"tool_name": "Bash", "tool_input": {"command": "cat ./sub/.env"}}"#, 2),
     (r#"{"tool_name": "Bash", "tool_input": {"command": "cat .environment"}}"#, 0),
     (r#"{"tool_name": "Bash", "tool_input": {"command": "cat foo.env"}}"#, 0),
@@ -42,7 +43,8 @@ const CORPUS: &[(&str, i32)] = &[
     (r#"{"tool_name": "Bash", "tool_input": {"command": "cat secrets.json"}}"#, 2),
     (r#"{"tool_name": "Bash", "tool_input": {"command": "cat my-credentials.json"}}"#, 0),
     (r#"{"tool_name": "Bash", "tool_input": {"command": "cat ~/.ssh/configx"}}"#, 2),
-    (r#"{"tool_name": "Bash", "tool_input": {"command": "cat ~/.ssh/config.bak"}}"#, 0),
+    // Durci (VK-92) : seul `config` exact (fin de jeton) est autorisé dans `.ssh/`.
+    (r#"{"tool_name": "Bash", "tool_input": {"command": "cat ~/.ssh/config.bak"}}"#, 2),
     (r#"{"tool_name": "Bash", "tool_input": {"command": "rm -rf /"}}"#, 2),
     (r#"{"tool_name": "Bash", "tool_input": {"command": "rm -rf ./build"}}"#, 0),
     (r#"{"tool_name": "Bash", "tool_input": {"command": "rm -rf ~"}}"#, 2),
@@ -62,7 +64,8 @@ const CORPUS: &[(&str, i32)] = &[
     (r#"{"tool_name": "Bash", "tool_input": {"command": "git push --force-with-lease origin -f"}}"#, 2),
     (r#"{"tool_name": "Bash", "tool_input": {"command": "git push\n-f"}}"#, 2),
     (r#"{"tool_name": "Bash", "tool_input": {"command": "git push origin main"}}"#, 0),
-    (r#"{"tool_name": "Bash", "tool_input": {"command": "git status && git push -fx"}}"#, 0),
+    // Durci (VK-93) : drapeaux courts combinés contenant `-f` (ex. `-fx`, `-fu`, `-vf`) bloqués.
+    (r#"{"tool_name": "Bash", "tool_input": {"command": "git status && git push -fx"}}"#, 2),
     (r#"{"tool_name": "Bash", "tool_input": {"command": "git push origin main\ngit commit -f"}}"#, 0),
     (r#"{"tool_name": "Bash", "tool_input": {"command": "git reset --hard"}}"#, 2),
     (r#"{"tool_name": "Bash", "tool_input": {"command": "git reset --soft HEAD~1"}}"#, 0),
@@ -137,4 +140,99 @@ fn messages_francais_sans_nom_de_personne() {
     assert!(m.contains("Demande d'abord une confirmation explicite à l'utilisateur."));
     let m = check(r#"{"tool_name":"Read","tool_input":{"file_path":".env"}}"#).unwrap();
     assert!(m.contains("fichier sensible"));
+}
+
+#[test]
+fn vk92_secret_access_bypasses_are_blocked() {
+    let blocked = [
+        // Multi-dot .env suffixes and non-exact example suffixes
+        r#"{"tool_name":"Bash","tool_input":{"command":"cat .env.production.local"}}"#,
+        r#"{"tool_name":"Bash","tool_input":{"command":"cat .env.development.local"}}"#,
+        r#"{"tool_name":"Bash","tool_input":{"command":"cat .env.local.bak"}}"#,
+        r#"{"tool_name":"Bash","tool_input":{"command":"cat .env.example-prod"}}"#,
+        r#"{"tool_name":"Bash","tool_input":{"command":"cat .env.example.local"}}"#,
+        // Shell redirection / substitution / brace expansion boundaries
+        r#"{"tool_name":"Bash","tool_input":{"command":"cat <.env"}}"#,
+        r#"{"tool_name":"Bash","tool_input":{"command":"cat .env>/tmp/x"}}"#,
+        r#"{"tool_name":"Bash","tool_input":{"command":"echo x>.env;ls"}}"#,
+        r#"{"tool_name":"Bash","tool_input":{"command":"echo $(<.env)"}}"#,
+        r#"{"tool_name":"Bash","tool_input":{"command":"cp {.env,/tmp/x}"}}"#,
+        r#"{"tool_name":"Bash","tool_input":{"command":"echo `cat .env`"}}"#,
+        // Key extension with redirect
+        r#"{"tool_name":"Bash","tool_input":{"command":"cat server.key>/tmp/x"}}"#,
+        // .ssh directory access without trailing slash and traversal bypass
+        r#"{"tool_name":"Grep","tool_input":{"path":"/home/user/.ssh"}}"#,
+        r#"{"tool_name":"Bash","tool_input":{"command":"cp -r ~/.ssh /tmp/out"}}"#,
+        r#"{"tool_name":"Bash","tool_input":{"command":"cp -r ~/.ssh config"}}"#,
+        r#"{"tool_name":"Read","tool_input":{"file_path":"/home/user/.ssh/config/../custom_key"}}"#,
+        r#"{"tool_name":"Bash","tool_input":{"command":"cat ~/.ssh/known_hosts/../id_rsa"}}"#,
+    ];
+    for case in blocked {
+        assert!(check(case).is_some(), "expected BLOCKED (2): {case}");
+    }
+
+    let allowed = [
+        r#"{"tool_name":"Read","tool_input":{"file_path":"/home/user/.env.example"}}"#,
+        r#"{"tool_name":"Read","tool_input":{"file_path":"/home/user/.env.sample"}}"#,
+        r#"{"tool_name":"Read","tool_input":{"file_path":"/home/user/.env.template"}}"#,
+        r#"{"tool_name":"Read","tool_input":{"file_path":"/home/user/.env.dist"}}"#,
+        r#"{"tool_name":"Read","tool_input":{"file_path":"/home/user/.ssh/config"}}"#,
+        r#"{"tool_name":"Read","tool_input":{"file_path":"/home/user/.ssh/known_hosts"}}"#,
+        r#"{"tool_name":"Read","tool_input":{"file_path":"/home/user/.ssh/known_hosts.old"}}"#,
+        r#"{"tool_name":"Read","tool_input":{"file_path":"/home/user/.ssh/id_ed25519.pub"}}"#,
+    ];
+    for case in allowed {
+        assert!(check(case).is_none(), "expected ALLOWED (0): {case}");
+    }
+
+    // Invalid UTF-8 bytes must fail-closed, never fail-open.
+    let invalid_utf8_secret = b"{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"cat .env \xff\"}}";
+    assert!(check_bytes(invalid_utf8_secret).is_some(), "invalid UTF-8 with .env must block");
+    let invalid_utf8_safe = b"{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"echo \xff\"}}";
+    assert!(check_bytes(invalid_utf8_safe).is_none(), "invalid UTF-8 without secret/destructive cmd allowed");
+}
+
+#[test]
+fn vk93_destructive_command_bypasses_are_blocked() {
+    let blocked = [
+        // Git global flags before subcommand
+        r#"{"tool_name":"Bash","tool_input":{"command":"git -C /repo reset --hard"}}"#,
+        r#"{"tool_name":"Bash","tool_input":{"command":"git -C /repo push --force"}}"#,
+        r#"{"tool_name":"Bash","tool_input":{"command":"git -C /repo clean -fd"}}"#,
+        r#"{"tool_name":"Bash","tool_input":{"command":"git --git-dir=.git push -f"}}"#,
+        r#"{"tool_name":"Bash","tool_input":{"command":"git --work-tree=/repo --no-pager reset --hard"}}"#,
+        r#"{"tool_name":"Bash","tool_input":{"command":"git -c core.hooksPath=/dev/null push -vf origin main"}}"#,
+        // Combined short push force flags & separate git clean flags
+        r#"{"tool_name":"Bash","tool_input":{"command":"git push -fu origin main"}}"#,
+        r#"{"tool_name":"Bash","tool_input":{"command":"git push -vf origin main"}}"#,
+        r#"{"tool_name":"Bash","tool_input":{"command":"git clean -f -d"}}"#,
+        r#"{"tool_name":"Bash","tool_input":{"command":"git clean -d -f"}}"#,
+        r#"{"tool_name":"Bash","tool_input":{"command":"git -C /repo clean -x -f -d"}}"#,
+        // rm with separated flags, --no-preserve-root, --, and quoted/braced targets
+        r#"{"tool_name":"Bash","tool_input":{"command":"rm -r -f /"}}"#,
+        r#"{"tool_name":"Bash","tool_input":{"command":"rm -f -r ~"}}"#,
+        r#"{"tool_name":"Bash","tool_input":{"command":"rm -R -f /"}}"#,
+        r#"{"tool_name":"Bash","tool_input":{"command":"rm -rf -- /"}}"#,
+        r#"{"tool_name":"Bash","tool_input":{"command":"rm --no-preserve-root -rf /"}}"#,
+        r#"{"tool_name":"Bash","tool_input":{"command":"rm -rf \"$HOME\""}}"#,
+        r#"{"tool_name":"Bash","tool_input":{"command":"rm -rf \"${HOME}\""}}"#,
+        r#"{"tool_name":"Bash","tool_input":{"command":"rm -r --force -- \"${HOME}/docs\""}}"#,
+        r#"{"tool_name":"Bash","tool_input":{"command":"rm -rf /*"}}"#,
+    ];
+    for case in blocked {
+        assert!(check(case).is_some(), "expected BLOCKED (2): {case}");
+    }
+
+    let allowed = [
+        r#"{"tool_name":"Bash","tool_input":{"command":"git -C /repo push --force-with-lease"}}"#,
+        r#"{"tool_name":"Bash","tool_input":{"command":"git push --follow-tags origin main"}}"#,
+        r#"{"tool_name":"Bash","tool_input":{"command":"git -C /repo clean -n"}}"#,
+        r#"{"tool_name":"Bash","tool_input":{"command":"git clean -d && ls -f"}}"#,
+        r#"{"tool_name":"Bash","tool_input":{"command":"rm -r -f ./build"}}"#,
+        r#"{"tool_name":"Bash","tool_input":{"command":"rm -rf \"/tmp/safe-dir\""}}"#,
+        r#"{"tool_name":"Bash","tool_input":{"command":"rm -r -- --force /"}}"#,
+    ];
+    for case in allowed {
+        assert!(check(case).is_none(), "expected ALLOWED (0): {case}");
+    }
 }

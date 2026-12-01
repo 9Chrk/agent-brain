@@ -3,17 +3,57 @@
 //! bloquer sur le fil d'exécution des jobs en cours.
 
 use crate::thermal::sleep_unless_stopped;
-use crate::Engine;
-use std::collections::BTreeSet;
+use crate::{Engine, WatchedBinding};
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
-use vk_types::{SourceKind, VkError, VkResult};
+use vk_types::{VkError, VkResult};
 
 const WATCH_QUEUE_CAPACITY: usize = 512;
-type QueuedWatch = (Arc<AtomicBool>, vk_watch::WatchEvent);
+const ERROR_RESCAN_BACKOFF: Duration = Duration::from_secs(2);
+
+struct QueuedWatch {
+    rig_stop: Arc<AtomicBool>,
+    path: PathBuf,
+    binding: WatchedBinding,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct WatcherSig {
+    id: String,
+    root: PathBuf,
+    include: Vec<String>,
+    exclude: Vec<String>,
+    paused: bool,
+    vault: String,
+    pipeline: String,
+    mirror: bool,
+}
+
+fn profile_watcher_sigs(profile: &vk_config::Profile) -> BTreeMap<String, WatcherSig> {
+    profile
+        .watchers
+        .iter()
+        .map(|w| {
+            (
+                w.id.clone(),
+                WatcherSig {
+                    id: w.id.clone(),
+                    root: w.root(),
+                    include: w.include.clone(),
+                    exclude: w.exclude.clone(),
+                    paused: w.paused,
+                    vault: w.vault.clone(),
+                    pipeline: w.pipeline.clone(),
+                    mirror: w.mirror,
+                },
+            )
+        })
+        .collect()
+}
 
 struct WatcherRig {
     stop: Arc<AtomicBool>,
@@ -40,6 +80,7 @@ pub struct Handle {
     workers: Vec<JoinHandle<()>>,
     _daemon_lock: Option<vk_vault::FileLock>,
     active_watchers: BTreeSet<(String, PathBuf)>,
+    watcher_sigs: BTreeMap<String, WatcherSig>,
 }
 
 impl Handle {
@@ -48,14 +89,19 @@ impl Handle {
         &self.active_watchers
     }
 
-    /// Recharge uniquement les watchers à chaud selon le profil courant, sans interrompre le worker
-    /// ni bloquer l'appelant sur un job LLM/OCR en vol.
+    /// Recharge uniquement les watchers modifiés à chaud selon le profil courant, sans interrompre
+    /// le worker ni rescanner les watchers inchangés (VK-04 / VK-23).
     pub fn reload_watchers(&mut self) -> VkResult<()> {
-        // Les filtres peuvent changer à id et chemin constants. Refaire le scan,
-        // et conserver l'ancien rig si le nouveau ne peut pas démarrer.
-        let (rig, active) = start_rig(&self.engine, &self.tx, None)?;
+        let new_sigs = profile_watcher_sigs(&self.engine.profile());
+        if new_sigs == self.watcher_sigs {
+            return Ok(());
+        }
+        let unchanged_ids: BTreeSet<String> =
+            new_sigs.iter().filter(|(id, sig)| !sig.paused && self.watcher_sigs.get(*id) == Some(*sig)).map(|(id, _)| id.clone()).collect();
+        let (rig, active, sigs) = start_rig(&self.engine, &self.tx, &unchanged_ids);
         self.rig = Some(rig);
         self.active_watchers = active;
+        self.watcher_sigs = sigs;
         Ok(())
     }
 }
@@ -77,36 +123,90 @@ impl Drop for Handle {
 fn start_rig(
     engine: &Arc<Engine>,
     tx: &mpsc::SyncSender<QueuedWatch>,
-    known: Option<&BTreeSet<(String, PathBuf)>>,
-) -> VkResult<(WatcherRig, BTreeSet<(String, PathBuf)>)> {
+    skip_scan_ids: &BTreeSet<String>,
+) -> (WatcherRig, BTreeSet<(String, PathBuf)>, BTreeMap<String, WatcherSig>) {
     let profile = engine.profile();
-    for w in profile.watchers.iter().filter(|w| !w.paused && !w.root().is_dir()) {
-        engine.hub.log("warn", format!("watcher {} : dossier indisponible", w.id));
-    }
-    let watchers: Vec<_> = profile.watchers.iter().filter(|w| !w.paused && w.root().is_dir()).cloned().collect();
-    let active_watchers: BTreeSet<(String, PathBuf)> = watchers.iter().map(|w| (w.id.clone(), w.root())).collect();
+    let profile_rev = engine.profile_rev();
+    let sigs = profile_watcher_sigs(&profile);
+    let active_cfgs: Vec<_> = profile.watchers.iter().filter(|w| !w.paused).cloned().collect();
+    let bindings: Arc<BTreeMap<String, WatchedBinding>> = Arc::new(
+        active_cfgs
+            .iter()
+            .map(|w| {
+                (
+                    w.id.clone(),
+                    WatchedBinding {
+                        watcher_id: w.id.clone(),
+                        root: w.root(),
+                        vault: w.vault.clone(),
+                        pipeline: w.pipeline.clone(),
+                        mirror: w.mirror,
+                        profile_rev,
+                    },
+                )
+            })
+            .collect(),
+    );
     let rstop = Arc::new(AtomicBool::new(false));
     let overflow = Arc::new(AtomicBool::new(false));
-    let (tx_live, s_live, overflow_live) = (tx.clone(), rstop.clone(), overflow.clone());
-    let watch = vk_watch::start_with_handler(&watchers, move |ev| {
-        if !s_live.load(Ordering::SeqCst) && matches!(tx_live.try_send((s_live.clone(), ev)), Err(mpsc::TrySendError::Full(_))) {
-            overflow_live.store(true, Ordering::SeqCst);
-        }
-    })
-    .inspect_err(|_| rstop.store(true, Ordering::SeqCst))?;
-    let (tx_scan, s_scan, e_scan) = (tx.clone(), rstop.clone(), engine.clone());
-    let mut known = known.cloned();
+    let rescan_err = Arc::new(AtomicBool::new(false));
+
+    let (tx_live, s_live, overflow_live, bindings_live) = (tx.clone(), rstop.clone(), overflow.clone(), bindings.clone());
+    let (e_err, s_err, rescan_err_cb) = (engine.clone(), rstop.clone(), rescan_err.clone());
+    let (watch, partial_errors) = vk_watch::start_with_handler_partial(
+        &active_cfgs,
+        move |ev| {
+            if s_live.load(Ordering::SeqCst) {
+                return;
+            }
+            let Some(binding) = bindings_live.get(&ev.watcher_id).cloned() else {
+                return;
+            };
+            let item = QueuedWatch { rig_stop: s_live.clone(), path: ev.path, binding };
+            if matches!(tx_live.try_send(item), Err(mpsc::TrySendError::Full(_))) {
+                overflow_live.store(true, Ordering::SeqCst);
+            }
+        },
+        move |wid, err| {
+            if s_err.load(Ordering::SeqCst) {
+                return;
+            }
+            let msg = err.to_string();
+            e_err.record_watcher_error(&wid, msg.clone());
+            e_err.hub.log("warn", msg);
+            rescan_err_cb.store(true, Ordering::SeqCst);
+        },
+    );
+
+    let mut initial_errors = BTreeMap::new();
+    let mut failed_ids = BTreeSet::new();
+    for (wid, err) in partial_errors {
+        let msg = err.to_string();
+        engine.hub.log("warn", msg.clone());
+        failed_ids.insert(wid.clone());
+        initial_errors.insert(wid, msg);
+    }
+    engine.set_watcher_errors(initial_errors);
+
+    let healthy_watchers: Vec<_> = active_cfgs.into_iter().filter(|w| !failed_ids.contains(&w.id)).collect();
+    let active_watchers: BTreeSet<(String, PathBuf)> = healthy_watchers.iter().map(|w| (w.id.clone(), w.root())).collect();
+
+    let (tx_scan, s_scan, e_scan, bindings_scan) = (tx.clone(), rstop.clone(), engine.clone(), bindings);
+    let mut skip_ids = skip_scan_ids.clone();
     let scan = std::thread::spawn(move || loop {
-        for w in &watchers {
-            if known.as_ref().is_some_and(|k| k.contains(&(w.id.clone(), w.root()))) {
+        for w in &healthy_watchers {
+            if skip_ids.contains(&w.id) {
                 continue;
             }
-            let mut queued = 0;
-            vk_watch::visit_existing(
+            let Some(binding) = bindings_scan.get(&w.id).cloned() else {
+                continue;
+            };
+            let mut queued = 0usize;
+            let report = vk_watch::visit_existing_reported(
                 w,
                 || s_scan.load(Ordering::SeqCst),
                 |path| {
-                    let mut item = (s_scan.clone(), vk_watch::WatchEvent { watcher_id: w.id.clone(), path });
+                    let mut item = QueuedWatch { rig_stop: s_scan.clone(), path, binding: binding.clone() };
                     while !s_scan.load(Ordering::SeqCst) {
                         match tx_scan.try_send(item) {
                             Ok(()) => {
@@ -126,18 +226,42 @@ fn start_rig(
             if s_scan.load(Ordering::SeqCst) {
                 return;
             }
+            if !report.skipped_dirs.is_empty() || !report.skipped_entries.is_empty() {
+                let sample = report.skipped_dirs.first().or_else(|| report.skipped_entries.first()).cloned().unwrap_or_default();
+                let msg = format!(
+                    "watcher {} : scan partiel ({} dossier(s), {} entrée(s) ignorés ; ex. {sample})",
+                    w.id,
+                    report.skipped_dirs.len(),
+                    report.skipped_entries.len()
+                );
+                e_scan.record_watcher_error(&w.id, msg.clone());
+                e_scan.hub.log("warn", msg);
+            } else {
+                e_scan.clear_watcher_error(&w.id);
+            }
             e_scan.hub.log("info", format!("watcher {} : {queued} fichier(s) transmis au contrôle d'ingestion", w.id));
         }
-        known = None;
-        while !overflow.swap(false, Ordering::SeqCst) {
+        skip_ids.clear();
+        loop {
             if s_scan.load(Ordering::SeqCst) {
                 return;
             }
+            if overflow.swap(false, Ordering::SeqCst) {
+                e_scan.hub.log("warn", "file des watchers saturée : nouveau scan des dossiers");
+                break;
+            }
+            if rescan_err.swap(false, Ordering::SeqCst) {
+                e_scan.hub.log("warn", "erreur du backend de surveillance : nouveau scan de rattrapage après délai");
+                sleep_unless_stopped(ERROR_RESCAN_BACKOFF, &s_scan);
+                if s_scan.load(Ordering::SeqCst) {
+                    return;
+                }
+                break;
+            }
             sleep_unless_stopped(Duration::from_millis(200), &s_scan);
         }
-        e_scan.hub.log("warn", "file des watchers saturée : nouveau scan des dossiers");
     });
-    Ok((WatcherRig { stop: rstop, _watch: watch, scan: Some(scan) }, active_watchers))
+    (WatcherRig { stop: rstop, _watch: watch, scan: Some(scan) }, active_watchers, sigs)
 }
 
 pub fn spawn(engine: Arc<Engine>) -> VkResult<Handle> {
@@ -154,17 +278,27 @@ fn spawn_with_known(engine: Arc<Engine>, known: Option<&BTreeSet<(String, PathBu
     let Some(daemon_lock) = vk_vault::try_lock_exclusive(&lock_path)? else {
         return Err(VkError::Other("un autre démon Vault Keeper est déjà actif sur ce profil".into()));
     };
+    // VK-74 : reprise immédiate une fois `daemon.lock` détenu par cette instance.
+    if engine.recover_abandoned_jobs_inner(true).unwrap_or(false) {
+        engine.recovery_needed.store(false, Ordering::Release);
+    }
+    let skip_scan_ids: BTreeSet<String> = match known {
+        Some(k) => {
+            engine.profile().watchers.iter().filter(|w| !w.paused && k.contains(&(w.id.clone(), w.root()))).map(|w| w.id.clone()).collect()
+        }
+        None => BTreeSet::new(),
+    };
     let (tx, rx) = mpsc::sync_channel::<QueuedWatch>(WATCH_QUEUE_CAPACITY);
-    let (rig, active_watchers) = start_rig(&engine, &tx, known)?;
+    let (rig, active_watchers, watcher_sigs) = start_rig(&engine, &tx, &skip_scan_ids);
     let stop = Arc::new(AtomicBool::new(false));
     let (e1, s1) = (engine.clone(), stop.clone());
     let w_ingest = std::thread::spawn(move || {
         while !s1.load(Ordering::SeqCst) {
-            if let Ok((rig_stop, ev)) = rx.recv_timeout(Duration::from_millis(250)) {
-                if rig_stop.load(Ordering::SeqCst) {
+            if let Ok(ev) = rx.recv_timeout(Duration::from_millis(250)) {
+                if ev.rig_stop.load(Ordering::SeqCst) {
                     continue;
                 }
-                if let Err(err) = e1.submit_file(&ev.path, SourceKind::Watcher { id: ev.watcher_id.clone() }, None) {
+                if let Err(err) = e1.submit_watched_file(&ev.path, &ev.binding, &ev.rig_stop) {
                     e1.hub.log("warn", format!("{} : {err}", ev.path.display()));
                 }
             }
@@ -175,6 +309,14 @@ fn spawn_with_known(engine: Arc<Engine>, known: Option<&BTreeSet<(String, PathBu
         let mut last_maint = Instant::now();
         let maint_every = Duration::from_secs(600);
         while !s2.load(Ordering::SeqCst) {
+            // VK-74 : si la reprise a été différée (ex. CLI concurrente sur `jobs.lock`), réessayer avant de réclamer.
+            if e2.recovery_needed.load(Ordering::Acquire) && e2.active_count() == 0 {
+                match e2.recover_abandoned_jobs_inner(true) {
+                    Ok(true) => e2.recovery_needed.store(false, Ordering::Release),
+                    Ok(false) => {}
+                    Err(err) => e2.record_worker_error(&err.to_string()),
+                }
+            }
             // Bridage thermique (Lot E1) : 0 = aucun job ; sinon pause entre deux jobs.
             let t = e2.thermal_throttle();
             if t.max_concurrent_jobs == 0 {
@@ -183,16 +325,26 @@ fn spawn_with_known(engine: Arc<Engine>, known: Option<&BTreeSet<(String, PathBu
             }
             let batch = if t.cooldown_ms > 0 { 1 } else { 50 };
             match e2.run_until_idle_unless(batch, &s2) {
-                Ok(0) | Err(_) => {
-                    // Réindexation incrémentale à froid (toutes les 10 min).
-                    if last_maint.elapsed() >= maint_every {
-                        last_maint = Instant::now();
-                        let _ = e2.reindex(None);
-                    }
+                Err(err) => {
+                    e2.record_worker_error(&err.to_string());
                     sleep_unless_stopped(Duration::from_millis(500), &s2);
                 }
-                Ok(_) if t.cooldown_ms > 0 => sleep_unless_stopped(Duration::from_millis(t.cooldown_ms), &s2),
-                Ok(_) => {}
+                Ok(n) => {
+                    if e2.record_worker_ok() && e2.active_count() == 0 && e2.recover_abandoned_jobs_inner(true).unwrap_or(false) {
+                        e2.recovery_needed.store(false, Ordering::Release);
+                    }
+                    if n == 0 {
+                        // Réindexation incrémentale à froid + compaction SQLite (toutes les 10 min) (VK-06).
+                        if last_maint.elapsed() >= maint_every {
+                            last_maint = Instant::now();
+                            let _ = e2.reindex(None);
+                            let _ = e2.queue.incremental_vacuum(64);
+                        }
+                        sleep_unless_stopped(Duration::from_millis(500), &s2);
+                    } else if t.cooldown_ms > 0 {
+                        sleep_unless_stopped(Duration::from_millis(t.cooldown_ms), &s2);
+                    }
+                }
             }
         }
     });
@@ -207,9 +359,20 @@ fn spawn_with_known(engine: Arc<Engine>, known: Option<&BTreeSet<(String, PathBu
                 continue;
             }
             match e3.run_until_idle_unless(10, &s3) {
-                Ok(0) | Err(_) => sleep_unless_stopped(Duration::from_millis(650), &s3),
-                Ok(_) if t.cooldown_ms > 0 => sleep_unless_stopped(Duration::from_millis(t.cooldown_ms), &s3),
-                Ok(_) => {}
+                Err(err) => {
+                    e3.record_worker_error(&err.to_string());
+                    sleep_unless_stopped(Duration::from_millis(650), &s3);
+                }
+                Ok(n) => {
+                    if e3.record_worker_ok() && e3.active_count() == 0 && e3.recover_abandoned_jobs_inner(true).unwrap_or(false) {
+                        e3.recovery_needed.store(false, Ordering::Release);
+                    }
+                    if n == 0 {
+                        sleep_unless_stopped(Duration::from_millis(650), &s3);
+                    } else if t.cooldown_ms > 0 {
+                        sleep_unless_stopped(Duration::from_millis(t.cooldown_ms), &s3);
+                    }
+                }
             }
         }
     });
@@ -244,5 +407,6 @@ fn spawn_with_known(engine: Arc<Engine>, known: Option<&BTreeSet<(String, PathBu
         workers: vec![w_ingest, w_run, w_run_2, w_backup],
         _daemon_lock: Some(daemon_lock),
         active_watchers,
+        watcher_sigs,
     })
 }

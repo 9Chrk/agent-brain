@@ -82,3 +82,43 @@ fn unknown_permission_and_path_traversal_rejected() {
     std::fs::write(d.path().join("plugin.toml"), "name='x'\nversion='0'\nmodule='../../etc/passwd'\n").unwrap();
     assert!(Plugin::load_dir(d.path()).is_err());
 }
+
+#[test]
+fn multi_memory_and_huge_table_rejected() {
+    let multi_mem = r#"(module (memory (export "memory") 1) (memory 1))"#;
+    assert!(Plugin::from_bytes(manifest("multi"), multi_mem.as_bytes()).is_err());
+
+    let huge_table = r#"(module (memory (export "memory") 1) (table 1000000 funcref) (func (export "process") (param i32 i32) (result i64) i64.const 0))"#;
+    match Plugin::from_bytes(manifest("table_bomb"), huge_table.as_bytes()) {
+        Err(_) => {}
+        Ok(p) => {
+            let err = p.process("x").unwrap_err().to_string();
+            assert!(!err.contains("vk_alloc"), "devrait échouer sur la limite de table : {err}");
+        }
+    }
+}
+
+#[test]
+fn wat_parse_error_does_not_leak_source_content() {
+    let secret = "TOP_SECRET_API_KEY_99887766";
+    let err = Plugin::from_bytes(manifest("bad"), secret.as_bytes()).err().expect("expected parse error").to_string();
+    assert!(!err.contains(secret), "fuite dans l'erreur WAT : {err}");
+}
+
+#[cfg(unix)]
+#[test]
+fn symlink_escape_rejected_without_leaking_file_contents() {
+    let secret_dir = tempfile::tempdir().unwrap();
+    let secret_file = secret_dir.path().join("secret.txt");
+    let secret_body = "CONFIDENTIAL_SECRET_LINE_424242";
+    #[allow(clippy::disallowed_methods)]
+    std::fs::write(&secret_file, secret_body).unwrap();
+
+    let plugin_dir = tempfile::tempdir().unwrap();
+    #[allow(clippy::disallowed_methods)]
+    std::fs::write(plugin_dir.path().join("plugin.toml"), "name='sym'\nversion='0'\nmodule='x.wat'\n").unwrap();
+    std::os::unix::fs::symlink(&secret_file, plugin_dir.path().join("x.wat")).unwrap();
+
+    let err = Plugin::load_dir(plugin_dir.path()).err().expect("expected symlink rejection").to_string();
+    assert!(!err.contains(secret_body), "contenu du fichier secret divulgué : {err}");
+}

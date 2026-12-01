@@ -11,11 +11,13 @@ use crate::Engine;
 use serde::{Deserialize, Serialize};
 use std::io::Read;
 use std::path::PathBuf;
-use vk_ingest::capture::{decide, parse_transcript, project_of, render};
+use vk_ingest::capture::{decide, parse_transcript, project_of, render, render_session_recap};
 use vk_types::*;
 
 /// Taille maximale d'un transcript lu (au-delà : ignoré, jamais de lecture partielle).
 pub const MAX_TRANSCRIPT_BYTES: u64 = 32 * 1024 * 1024;
+/// Budget maximal du contexte complet de session pour un récapitulatif (`VK-56`).
+pub const MAX_RECAP_CHARS: usize = 24_000;
 
 #[derive(Debug, Clone, Default)]
 pub struct CaptureRequest {
@@ -31,6 +33,8 @@ pub struct CaptureRequest {
 pub struct CaptureReport {
     pub queued: Option<JobId>,
     pub message: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
     pub project: String,
     pub session_id: String,
     pub new_user_turns: usize,
@@ -46,6 +50,65 @@ pub struct CaptureJobCtx {
     pub want_facts: bool,
     pub want_recap: bool,
     pub date: String,
+    #[serde(default)]
+    pub cursor_end: usize,
+}
+
+/// Curseur structuré en base (`meta` `capture:<session>`) : vérifie l'empreinte du préfixe
+/// pour détecter un transcript remplacé même à nombre de lignes égal ou supérieur (`VK-20`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct CaptureCursor {
+    pub queued_lines: usize,
+    #[serde(default)]
+    pub prefix_sha256: String,
+    #[serde(default)]
+    pub applied_lines: usize,
+    #[serde(default)]
+    pub last_job_id: Option<String>,
+}
+
+fn parse_cursor(raw: Option<&str>) -> CaptureCursor {
+    let Some(s) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
+        return CaptureCursor::default();
+    };
+    if let Ok(c) = serde_json::from_str::<CaptureCursor>(s) {
+        return c;
+    }
+    if let Ok(n) = s.parse::<usize>() {
+        return CaptureCursor { queued_lines: n, ..Default::default() };
+    }
+    CaptureCursor::default()
+}
+
+fn prefix_hash(text: &str, line_count: usize) -> String {
+    if line_count == 0 {
+        return String::new();
+    }
+    let mut joined = String::new();
+    for line in text.lines().take(line_count) {
+        joined.push_str(line);
+        joined.push('\n');
+    }
+    vk_ingest::sha256_hex(joined.as_bytes())
+}
+
+/// Coupe une chaîne au milieu si elle dépasse `max_chars` pour préserver début et fin.
+fn clip_head_tail(s: &str, max_chars: usize) -> String {
+    const SEP: &str = "\n\n[… tronqué …]\n\n";
+    let len = s.chars().count();
+    if len <= max_chars {
+        return s.to_string();
+    }
+    let sep_len = SEP.chars().count();
+    if max_chars <= sep_len {
+        return s.chars().take(max_chars).collect();
+    }
+    let budget = max_chars - sep_len;
+    let head = budget / 2;
+    let tail = budget - head;
+    let h: String = s.chars().take(head).collect();
+    let t: String = s.chars().skip(len - tail).collect();
+    format!("{h}{SEP}{t}")
 }
 
 /// Identifiant de session sûr pour une clé `meta` (jamais de caractère exotique).
@@ -122,13 +185,13 @@ impl Engine {
         }
         let total_lines = text.lines().count();
         let key = format!("capture:{session}");
-        let mut cursor: usize = self.queue.get_meta(&key)?.and_then(|v| v.parse().ok()).unwrap_or(0);
-        if cursor > total_lines {
-            cursor = 0; // transcript tronqué / remplacé
-        }
-        let turns = parse_transcript(&text);
-        let total_user = turns.iter().filter(|t| t.role == vk_ingest::capture::Role::User).count();
-        let new_turns: Vec<_> = turns.into_iter().filter(|t| t.line >= cursor).collect();
+        let prev_cursor = parse_cursor(self.queue.get_meta(&key)?.as_deref());
+        let reset = total_lines < prev_cursor.queued_lines
+            || (!prev_cursor.prefix_sha256.is_empty() && prefix_hash(&text, prev_cursor.queued_lines) != prev_cursor.prefix_sha256);
+        let cursor = if reset { 0 } else { prev_cursor.queued_lines };
+        let all_turns = parse_transcript(&text);
+        let total_user = all_turns.iter().filter(|t| t.role == vk_ingest::capture::Role::User).count();
+        let new_turns: Vec<_> = all_turns.iter().filter(|t| t.line >= cursor).cloned().collect();
         let d = decide(&req.event, &new_turns, total_user, &cfg, req.force_recap);
         let project = project_of(&req.cwd);
         let mut rep = CaptureReport {
@@ -145,18 +208,47 @@ impl Engine {
             );
             return Ok(rep);
         }
-        let rendered = render(&new_turns, cfg.max_transcript_chars);
-        let (body, _) = self.redactor().redact(&rendered);
+        let rendered = if d.facts { render(&new_turns, cfg.max_transcript_chars) } else { String::new() };
+        let recap_rendered = if d.recap { render_session_recap(&all_turns, MAX_RECAP_CHARS) } else { String::new() };
+        if (!d.facts && recap_rendered.trim().is_empty()) || (rendered.trim().is_empty() && recap_rendered.trim().is_empty()) {
+            let why = "aucun contenu à récapituler".to_string();
+            rep.reason = Some(why.clone());
+            rep.message = why;
+            return Ok(rep);
+        }
+        let redactor = self.redactor();
+        let (facts_body, _) = redactor.redact(&rendered);
+        let (recap_body, _) = redactor.redact(&recap_rendered);
+        let raw_body = if !facts_body.trim().is_empty() { &facts_body } else { &recap_body };
         let short: String = session.chars().take(8).collect();
+        let content_sha = vk_ingest::sha256_hex(format!("{rendered}\0{recap_rendered}").as_bytes());
         let source = SourceRef {
             origin: SourceKind::Hook,
             path: None,
             name: format!("capture-{short}-{total_lines}.md"),
-            sha256: vk_ingest::sha256_hex(format!("capture:{session}:{cursor}:{total_lines}").as_bytes()),
+            sha256: vk_ingest::sha256_hex(
+                format!("capture:{session}:{cursor}:{total_lines}:{}:{}:{content_sha}", d.facts, d.recap).as_bytes(),
+            ),
         };
-        let est = estimate_tokens(&body).min(200_000);
-        let ctx = CaptureJobCtx { project, session_id: session, want_facts: d.facts, want_recap: d.recap, date: today() };
+        let est = if d.facts && d.recap {
+            estimate_tokens(&facts_body).saturating_add(estimate_tokens(&recap_body))
+        } else {
+            estimate_tokens(raw_body)
+        }
+        .min(200_000);
+        let ctx = CaptureJobCtx {
+            project,
+            session_id: session,
+            want_facts: d.facts,
+            want_recap: d.recap,
+            date: today(),
+            cursor_end: total_lines,
+        };
         let ctx_bytes = serde_json::to_vec(&ctx).map_err(|x| VkError::Other(x.to_string()))?;
+        let mut artifacts: Vec<(&str, &[u8])> = vec![("raw", raw_body.as_bytes()), ("capture_ctx", &ctx_bytes)];
+        if d.recap {
+            artifacts.push(("recap_raw", recap_body.as_bytes()));
+        }
         let (job, created) = self.queue.enqueue_with_artifacts(
             JobKind::Text,
             source,
@@ -167,16 +259,50 @@ impl Engine {
             Stage::Detect,
             JobState::Queued,
             None,
-            &[("raw", body.as_bytes()), ("capture_ctx", &ctx_bytes)],
+            &artifacts,
         )?;
         if created {
             self.hub.emit(Event::JobUpdated { job: job.clone() });
         }
-        self.queue.set_meta(&key, &total_lines.to_string())?;
+        let next_cursor = CaptureCursor {
+            queued_lines: total_lines,
+            prefix_sha256: prefix_hash(&text, total_lines),
+            applied_lines: if reset { 0 } else { prev_cursor.applied_lines.min(total_lines) },
+            last_job_id: Some(job.id.clone()),
+        };
+        let cursor_json = serde_json::to_string(&next_cursor).map_err(|x| VkError::Other(x.to_string()))?;
+        self.queue.set_meta(&key, &cursor_json)?;
         rep.cursor = total_lines;
         rep.message = if created { format!("capture en file : {}", job.id) } else { format!("capture déjà en file : {}", job.id) };
         rep.queued = Some(job.id);
         Ok(rep)
+    }
+
+    /// Met à jour `applied_lines` dans le curseur de session une fois un job de capture appliqué (`VK-20`).
+    #[allow(dead_code)] // appelé lors de `Apply` (Wave 3B)
+    pub(crate) fn mark_capture_applied(&self, job: &Job) {
+        if job.pipeline != "capture" {
+            return;
+        }
+        let Ok(Some(ctx)) = self.queue.get_json::<CaptureJobCtx>(&job.id, "capture_ctx") else {
+            return;
+        };
+        let key = format!("capture:{}", ctx.session_id);
+        let Ok(raw) = self.queue.get_meta(&key) else {
+            return;
+        };
+        let mut cur = parse_cursor(raw.as_deref());
+        let applied = ctx.cursor_end.max(cur.applied_lines);
+        let target = if cur.queued_lines > 0 { applied.min(cur.queued_lines) } else { applied };
+        if target != cur.applied_lines || cur.last_job_id.is_none() {
+            cur.applied_lines = target;
+            if cur.last_job_id.is_none() {
+                cur.last_job_id = Some(job.id.clone());
+            }
+            if let Ok(encoded) = serde_json::to_string(&cur) {
+                let _ = self.queue.set_meta(&key, &encoded);
+            }
+        }
     }
 
     /// Politique de revue effective d'un coffre (défaut si inconnu).
@@ -189,19 +315,22 @@ impl Engine {
     /// en pause pour toujours). Renvoie le nombre de jobs remis en file.
     pub(crate) fn recover_derived(&self) -> VkResult<usize> {
         let mut n = 0;
-        for j in self.queue.list(Some(JobState::Paused), 1000)? {
-            let derive = j.stage == Stage::Review
-                && j.last_error.is_none()
-                && j.source.origin == SourceKind::Hook
-                && j.source.name.starts_with("plan-");
+        for j in self.queue.list_in_state_and_stage(JobState::Paused, Stage::Review)? {
+            let derive = j.last_error.is_none() && j.source.origin == SourceKind::Hook && j.source.name.starts_with("plan-");
             if !derive {
                 continue;
             }
             if self.queue.get_artifact(&j.id, "plan")?.is_some() {
-                self.queue.set_state(&j.id, JobState::Queued, None)?;
-                n += 1;
+                if self.queue.transition_state(&j.id, JobState::Paused, JobState::Queued, None)?.is_some() {
+                    n += 1;
+                }
             } else {
-                self.queue.set_state(&j.id, JobState::Failed, Some("plan dérivé perdu après un arrêt inattendu"))?;
+                self.queue.transition_state(
+                    &j.id,
+                    JobState::Paused,
+                    JobState::Failed,
+                    Some("plan dérivé perdu après un arrêt inattendu"),
+                )?;
             }
         }
         Ok(n)
@@ -235,8 +364,13 @@ impl Engine {
         if self.vault_policy(&plan.vault) == ReviewPolicy::NeverLlm {
             self.queue.put_json(&job.id, "force_review", &true)?;
         }
-        let job = self.queue.set_state(&job.id, JobState::Queued, None)?.unwrap_or(job);
-        self.hub.emit(Event::JobUpdated { job: job.clone() });
+        let job = match self.queue.transition_state(&job.id, JobState::Paused, JobState::Queued, None)? {
+            Some(j) => {
+                self.hub.emit(Event::JobUpdated { job: j.clone() });
+                j
+            }
+            None => self.queue.get(&job.id)?.unwrap_or(job),
+        };
         Ok((job, true))
     }
 
@@ -265,21 +399,73 @@ impl Engine {
         let pcfg = profile.provider(&provider_id).cloned();
         Self::check_sensitivity(pcfg.as_ref(), &provider_id, sens)?;
         let (_, text): (String, String) = self.queue.get_json(&id, "redacted")?.unwrap_or_default();
+        let recap_text: Option<String> = if ctx.want_recap {
+            if let Some(raw) = self.queue.get_artifact(&id, "recap_redacted")? {
+                Some(String::from_utf8_lossy(&raw).into_owned())
+            } else if let Some(raw) = self.queue.get_artifact(&id, "recap_raw")? {
+                let raw_str = String::from_utf8_lossy(&raw);
+                let prof_redactor = vk_ingest::redact::Redactor::new(&profile.redact.extra_patterns, profile.redact.entropy);
+                let (cleaned, _) = prof_redactor.redact(&raw_str);
+                self.queue.put_artifact(&id, "recap_redacted", cleaned.as_bytes())?;
+                Some(cleaned)
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        let prompt = match (ctx.want_facts, ctx.want_recap, recap_text) {
+            (false, true, Some(recap)) => {
+                let header = "## Contexte complet de la session (récapitulatif uniquement)\n\n";
+                let budget = pipe.max_input_chars.saturating_sub(header.chars().count());
+                format!("{header}{}", clip_head_tail(&recap, budget))
+            }
+            (false, true, None) => clip_head_tail(&text, pipe.max_input_chars),
+            (true, true, Some(recap)) if !recap.trim().is_empty() && recap.trim() != text.trim() => {
+                let h1 = "## Nouveaux tours (extraction de faits)\n\n";
+                let h2 = "\n\n## Contexte complet de la session (récapitulatif)\n\n";
+                let overhead = h1.chars().count() + h2.chars().count();
+                let budget = pipe.max_input_chars.saturating_sub(overhead);
+                let facts_len = text.chars().count();
+                let recap_len = recap.chars().count();
+                if facts_len + recap_len <= budget {
+                    format!("{h1}{text}{h2}{recap}")
+                } else {
+                    let facts_budget = (budget / 2).min(facts_len);
+                    let recap_budget = budget.saturating_sub(facts_budget);
+                    let facts_part: String =
+                        if facts_len > facts_budget { text.chars().skip(facts_len - facts_budget).collect() } else { text };
+                    let recap_part = clip_head_tail(&recap, recap_budget);
+                    format!("{h1}{facts_part}{h2}{recap_part}")
+                }
+            }
+            _ => text.chars().take(pipe.max_input_chars).collect(),
+        };
         let recap_instruction = match (ctx.want_facts, ctx.want_recap) {
             (_, true) => "Fournis aussi `recap` : synthèse de la session (100-250 mots, décisions et prochaines étapes).",
             _ => "Mets `recap` à null (session en cours).",
         };
-        let mut system = crate::prompts::render(self, &pipe.prompt, &[], "", &profile.app.language, &[])?
-            .replace("{{project}}", if ctx.project.is_empty() { "(sans projet)" } else { &ctx.project })
-            .replace("{{date}}", &ctx.date)
-            .replace("{{recap_instruction}}", recap_instruction);
+        let project = if ctx.project.is_empty() { "(sans projet)" } else { &ctx.project };
+        let lang = crate::prompts::lang_label(&profile.app.language);
+        let mut system = crate::prompts::substitute_once(
+            &crate::prompts::template(self, &pipe.prompt)?,
+            &[
+                ("folders", ""),
+                ("inbox", ""),
+                ("language", lang),
+                ("catalog", "(aucune)"),
+                ("project", project),
+                ("date", &ctx.date),
+                ("recap_instruction", recap_instruction),
+            ],
+        );
         if !ctx.want_facts {
             system.push_str("\n\nCette passe ne demande PAS de faits : `facts` doit être vide.");
         }
         let req = LlmRequest {
             task: LlmTask::Distill,
             system,
-            prompt: text.chars().take(pipe.max_input_chars).collect(),
+            prompt,
             max_output_tokens: pipe.max_output_tokens,
             sensitivity: sens,
             job_id: Some(id.clone()),
@@ -321,9 +507,15 @@ impl Engine {
         let profile = self.profile();
         let cfg = &profile.capture;
         let memory = self.open_vault(job.vault.as_deref().unwrap_or_default())?;
-        let prefs = match cfg.prefs_vault.as_deref() {
+        let prefs_id = cfg.prefs_vault.as_deref().map(str::trim).filter(|p| !p.is_empty());
+        let distinct_prefs = match prefs_id {
             Some(p) if p != memory.id => Some(self.open_vault(p)?),
             _ => None,
+        };
+        let prefs_ref = match prefs_id {
+            Some(p) if p == memory.id => Some(&memory),
+            Some(_) => distinct_prefs.as_ref(),
+            None => None,
         };
         let usage: Vec<Usage> = self.queue.get_json(&id, "usage")?.unwrap_or_default();
         let (plans, skipped) = vk_plan::capture::plans_from_capture_report(
@@ -332,7 +524,7 @@ impl Engine {
                 job_id: &id,
                 cfg,
                 memory: &memory,
-                prefs: prefs.as_ref(),
+                prefs: prefs_ref,
                 project: &ctx.project,
                 session_id: &ctx.session_id,
                 date: &ctx.date,

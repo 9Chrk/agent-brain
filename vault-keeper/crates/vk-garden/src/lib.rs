@@ -16,7 +16,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use unicode_normalization::UnicodeNormalization;
 use vk_config::{GraphCfg, GraphGroup, Profile, VaultCfg};
-use vk_types::{VkResult, WriteOp, WritePlan};
+use vk_types::{VkError, VkResult, WriteOp, WritePlan};
 use vk_vault::{render, Vault};
 
 /// Champs requis par type, valeurs intégrées (profil sans `note_types`).
@@ -48,8 +48,131 @@ impl LintReport {
 
 fn wikilinks(text: &str) -> Vec<String> {
     static RE: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
-    let re = RE.get_or_init(|| Regex::new(r"\[\[([^\]|#^]+)(?:[#^][^\]|]*)?(?:\|[^\]]*)?\]\]").expect("regex"));
-    re.captures_iter(text).map(|c| c[1].trim().to_string()).collect()
+    let re = RE.get_or_init(|| Regex::new(r"\[\[([^\]|#^\r\n]+)(?:[#^][^\]|\r\n]*)?(?:\|[^\]\r\n]*)?\]\]").expect("regex"));
+    re.captures_iter(text).map(|c| c[1].trim().to_string()).filter(|s| !s.is_empty()).collect()
+}
+
+/// Détecte l'ouverture ou la fermeture d'un bloc de code clôturé CommonMark
+/// (0 à 3 espaces initiaux, ≥ 3 backticks ou tildes ; fermeture par le même
+/// caractère de longueur ≥ ouverture suivi uniquement d'espaces/tabs).
+fn update_fence(fence: &mut Option<(char, usize)>, line: &str) -> bool {
+    let line = line.strip_suffix('\r').unwrap_or(line);
+    let leading_spaces = line.bytes().take_while(|&b| b == b' ').count();
+    if leading_spaces > 3 {
+        return false;
+    }
+    let rest = &line[leading_spaces..];
+    let Some(first) = rest.chars().next() else {
+        return false;
+    };
+    if first != '`' && first != '~' {
+        return false;
+    }
+    let run_len = rest.bytes().take_while(|&b| b == first as u8).count();
+    if run_len < 3 {
+        return false;
+    }
+    let after = &rest[run_len..];
+    match *fence {
+        None => {
+            if first == '`' && after.contains('`') {
+                return false;
+            }
+            *fence = Some((first, run_len));
+            true
+        }
+        Some((ch, open_len)) => {
+            if first == ch && run_len >= open_len && after.bytes().all(|b| b == b' ' || b == b'\t') {
+                *fence = None;
+                true
+            } else {
+                false
+            }
+        }
+    }
+}
+
+/// Retire les segments de code inline CommonMark (simple ou multi-backticks).
+fn strip_inline_code(line: &str) -> String {
+    let bytes = line.as_bytes();
+    let mut out = String::with_capacity(line.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'`' {
+            let mut n = 0;
+            while i + n < bytes.len() && bytes[i + n] == b'`' {
+                n += 1;
+            }
+            let mut j = i + n;
+            let mut closed = None;
+            while j < bytes.len() {
+                if bytes[j] == b'`' {
+                    let mut m = 0;
+                    while j + m < bytes.len() && bytes[j + m] == b'`' {
+                        m += 1;
+                    }
+                    if m == n {
+                        closed = Some(j + m);
+                        break;
+                    }
+                    j += m;
+                } else {
+                    j += 1;
+                }
+            }
+            if let Some(end) = closed {
+                out.push(' ');
+                i = end;
+            } else {
+                out.push_str(&line[i..i + n]);
+                i += n;
+            }
+        } else {
+            let start = i;
+            while i < bytes.len() && bytes[i] != b'`' {
+                i += 1;
+            }
+            out.push_str(&line[start..i]);
+        }
+    }
+    out
+}
+
+/// Retire les blocs de code clôturés et le code inline d'un corps Markdown.
+fn strip_code(body: &str) -> String {
+    let mut out = String::with_capacity(body.len());
+    let mut fence = None;
+    for line in body.lines() {
+        if update_fence(&mut fence, line) || fence.is_some() {
+            continue;
+        }
+        out.push_str(&strip_inline_code(line));
+        out.push('\n');
+    }
+    out
+}
+
+/// Extrait les wikilinks d'une note : frontmatter YAML (tel quel) + corps hors code.
+fn note_wikilinks(text: &str) -> Vec<String> {
+    let (_, raw, body) = render::split_frontmatter(text);
+    let mut links = if raw.is_empty() { vec![] } else { wikilinks(raw) };
+    links.extend(wikilinks(&strip_code(body)));
+    links
+}
+
+/// Vrai si la ligne est un titre ATX CommonMark (`1..=6` `#` suivi d'espace/tab ou fin de ligne).
+fn is_atx_heading(line: &str) -> bool {
+    let line = line.strip_suffix('\r').unwrap_or(line);
+    let leading = line.bytes().take_while(|&b| b == b' ').count();
+    if leading > 3 {
+        return false;
+    }
+    let rest = &line[leading..];
+    let hashes = rest.bytes().take_while(|&b| b == b'#').count();
+    if !(1..=6).contains(&hashes) {
+        return false;
+    }
+    rest.as_bytes().get(hashes).is_none_or(|&b| b == b' ' || b == b'\t')
 }
 
 fn norm(s: &str) -> String {
@@ -79,12 +202,10 @@ pub fn duplicate_sections(body: &str) -> Vec<DuplicateSection> {
     let mut first: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     let mut found: Vec<DuplicateSection> = vec![];
     let mut cur: Option<(String, bool)> = None; // (titre, est un doublon)
-    let mut fenced = false;
+    let mut fence = None;
     for line in body.lines() {
-        if line.trim_start().starts_with("```") || line.trim_start().starts_with("~~~") {
-            fenced = !fenced;
-        }
-        if !fenced && line.starts_with('#') {
+        let is_fence_line = update_fence(&mut fence, line);
+        if !is_fence_line && fence.is_none() && is_atx_heading(line) {
             let h = line.trim().to_string();
             if first.contains_key(&h) {
                 if !found.iter().any(|d| d.heading == h) {
@@ -163,11 +284,15 @@ pub fn lint_with(vault: &Vault, profile: &Profile) -> VkResult<LintReport> {
                 r.missing_fields.push((n.clone(), missing));
             }
         }
-        for l in wikilinks(&text) {
+        let mut links = if raw.is_empty() { vec![] } else { wikilinks(raw) };
+        links.extend(wikilinks(&strip_code(body)));
+        for l in links {
             match resolve(&l, &by_path, &by_name) {
                 Some(t) => {
-                    linked.insert(t.clone());
-                    has_out.insert(n.clone());
+                    if t != n {
+                        linked.insert(t.clone());
+                        has_out.insert(n.clone());
+                    }
                 }
                 None if l.contains('.') && !l.ends_with(".md") => {} // pièce jointe (pdf, png…)
                 None => r.broken_links.push((n.clone(), l)),
@@ -253,31 +378,24 @@ const AUTOLINK_STOPWORDS: &[&str] = &[
     "tâches",
 ];
 
-/// Retire les blocs de code clôturés, le code inline et les URLs avant détection de mentions.
+/// Retire les blocs de code clôturés, le code inline, les liens existants et les URLs avant détection de mentions.
 fn strip_code_and_urls(body: &str) -> String {
+    static WIKILINK_RE: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    static MD_DEST_RE: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
     static URL_RE: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    let wl_re = WIKILINK_RE.get_or_init(|| Regex::new(r"\[\[[^\]\r\n]*\]\]").expect("regex"));
+    let md_dest_re = MD_DEST_RE.get_or_init(|| Regex::new(r"\]\([^)\r\n]*\)").expect("regex"));
     let url_re = URL_RE.get_or_init(|| Regex::new(r"https?://\S+").expect("regex"));
     let mut out = String::with_capacity(body.len());
-    let mut fenced = false;
+    let mut fence = None;
     for line in body.lines() {
-        let t = line.trim_start();
-        if t.starts_with("```") || t.starts_with("~~~") {
-            fenced = !fenced;
+        if update_fence(&mut fence, line) || fence.is_some() {
             continue;
         }
-        if fenced {
-            continue;
-        }
-        let mut clean = String::with_capacity(line.len());
-        let mut in_code = false;
-        for ch in line.chars() {
-            if ch == '`' {
-                in_code = !in_code;
-            } else if !in_code {
-                clean.push(ch);
-            }
-        }
-        out.push_str(&url_re.replace_all(&clean, " "));
+        let clean = strip_inline_code(line);
+        let no_wl = wl_re.replace_all(&clean, " ");
+        let no_md = md_dest_re.replace_all(&no_wl, "] ");
+        out.push_str(&url_re.replace_all(&no_md, " "));
         out.push('\n');
     }
     out
@@ -313,7 +431,7 @@ pub fn autolink_plan_with(
         let rel = format!("{n}.md");
         let text = vault.read(&rel)?.unwrap_or_default();
         let locked = render::is_locked(&text);
-        let existing: BTreeSet<String> = wikilinks(&text).into_iter().map(|l| norm(&l)).collect();
+        let existing: BTreeSet<String> = note_wikilinks(&text).into_iter().map(|l| norm(&l).trim_end_matches(".md").to_string()).collect();
         let meta = render::extract_meta(n, &text);
         let stem = n.rsplit('/').next().unwrap_or(n).to_string();
         let mut terms: Vec<String> = vec![];
@@ -336,7 +454,8 @@ pub fn autolink_plan_with(
     let mut ops = vec![];
     let mut base_seen = BTreeSet::new();
     let mut base = vec![];
-    let mut backlinks_added: BTreeMap<String, usize> = BTreeMap::new();
+    let mut planned_edges: BTreeSet<(String, String)> = BTreeSet::new();
+    let mut added_per_note: BTreeMap<String, usize> = BTreeMap::new();
 
     for n in &notes {
         if let Some(o) = only {
@@ -358,10 +477,10 @@ pub fn autolink_plan_with(
         let (_, _, body) = render::split_frontmatter(&text);
         let body_n = norm(&strip_code_and_urls(body));
         let src_sens = vcfg.map(|c| c.sensitivity_of(n));
-        let mut added = 0;
 
         for (target, label, terms) in &index {
-            if target == n || added >= max_links {
+            let src_added = added_per_note.get(n).copied().unwrap_or(0);
+            if target == n || src_added >= max_links {
                 continue;
             }
             // Barrière de confidentialité : une note publique/privée ne reçoit jamais de lien vers un dossier `Secret`.
@@ -374,12 +493,17 @@ pub fn autolink_plan_with(
             if existing.contains(&norm(target))
                 || existing.contains(&norm(target.rsplit('/').next().unwrap_or(target)))
                 || existing.contains(&norm(label))
+                || planned_edges.contains(&(n.clone(), target.clone()))
             {
                 continue;
             }
             if terms.iter().any(|t| mentions(&body_n, t)) {
+                planned_edges.insert((n.clone(), target.clone()));
                 ops.push(WriteOp::AddLink { from: n.clone(), to: target.clone(), label: label.clone() });
-                added += 1;
+                *added_per_note.entry(n.clone()).or_insert(0) += 1;
+                if base_seen.insert(rel.clone()) {
+                    base.push((rel.clone(), vault.fingerprint(&rel)?));
+                }
 
                 if bidirectional && vault.folder_allowed(target) {
                     let ok_sens = match (vcfg, src_sens) {
@@ -388,10 +512,15 @@ pub fn autolink_plan_with(
                     };
                     if ok_sens {
                         if let Some((_, t_locked, t_existing)) = meta_by_note.get(target) {
-                            let count = backlinks_added.get(target).copied().unwrap_or(0);
-                            if !*t_locked && count < max_links && !t_existing.contains(&norm(n)) && !t_existing.contains(&norm(src_label)) {
+                            let count = added_per_note.get(target).copied().unwrap_or(0);
+                            if !*t_locked
+                                && count < max_links
+                                && !t_existing.contains(&norm(n))
+                                && !t_existing.contains(&norm(src_label))
+                                && planned_edges.insert((target.clone(), n.clone()))
+                            {
                                 ops.push(WriteOp::AddLink { from: target.clone(), to: n.clone(), label: src_label.clone() });
-                                *backlinks_added.entry(target.clone()).or_insert(0) += 1;
+                                *added_per_note.entry(target.clone()).or_insert(0) += 1;
                                 let trel = format!("{target}.md");
                                 if base_seen.insert(trel.clone()) {
                                     base.push((trel.clone(), vault.fingerprint(&trel)?));
@@ -401,9 +530,6 @@ pub fn autolink_plan_with(
                     }
                 }
             }
-        }
-        if added > 0 && base_seen.insert(rel.clone()) {
-            base.push((rel.clone(), vault.fingerprint(&rel)?));
         }
     }
     if ops.is_empty() {
@@ -449,8 +575,21 @@ pub fn graph_json(existing: Option<&str>, cfg: &VaultCfg) -> String {
 /// `graph_groups` du coffre (s'il y en a), soit un groupe par dossier déclaré ; les dossiers
 /// sans couleur et (si `root` est fourni) les dossiers présents sur disque mais non déclarés
 /// reçoivent une couleur de `graph.palette`. On remplace `colorGroups`, on garde le reste.
-pub fn graph_json_with(existing: Option<&str>, cfg: &VaultCfg, graph: &GraphCfg, root: Option<&Path>) -> String {
-    let mut v: serde_json::Value = existing.and_then(|e| serde_json::from_str(e).ok()).unwrap_or_else(|| serde_json::json!({}));
+///
+/// Refuse un `existing` non vide qui n'est pas un objet JSON valide plutôt que de l'écraser
+/// silencieusement par `{}`.
+pub fn try_graph_json_with(existing: Option<&str>, cfg: &VaultCfg, graph: &GraphCfg, root: Option<&Path>) -> VkResult<String> {
+    let mut v: serde_json::Value = match existing {
+        Some(s) if !s.trim().is_empty() => {
+            let parsed: serde_json::Value =
+                serde_json::from_str(s).map_err(|e| VkError::InvalidOutput(format!("graph.json invalide : {e}")))?;
+            if !parsed.is_object() {
+                return Err(VkError::InvalidOutput("graph.json invalide : un objet JSON racine est attendu".into()));
+            }
+            parsed
+        }
+        _ => serde_json::json!({}),
+    };
     let mut groups: Vec<serde_json::Value> = graph.extra_groups.iter().filter_map(group_json).collect();
     if !cfg.graph_groups.is_empty() {
         groups.extend(cfg.graph_groups.iter().filter_map(group_json));
@@ -481,7 +620,13 @@ pub fn graph_json_with(existing: Option<&str>, cfg: &VaultCfg, graph: &GraphCfg,
     if let Some(o) = v.as_object_mut() {
         o.insert("colorGroups".into(), serde_json::Value::Array(groups));
     }
-    serde_json::to_string_pretty(&v).unwrap_or_default()
+    serde_json::to_string_pretty(&v).map_err(|e| VkError::InvalidOutput(format!("sérialisation graph.json : {e}")))
+}
+
+/// Variante historique tolérante (retombe sur `{}` si `existing` est corrompu).
+/// Préférer [`try_graph_json_with`] pour préserver un `graph.json` malformé.
+pub fn graph_json_with(existing: Option<&str>, cfg: &VaultCfg, graph: &GraphCfg, root: Option<&Path>) -> String {
+    try_graph_json_with(existing, cfg, graph, root).unwrap_or_else(|_| try_graph_json_with(None, cfg, graph, root).unwrap_or_default())
 }
 
 #[cfg(test)]
@@ -617,5 +762,36 @@ mod tests {
         let j: serde_json::Value = serde_json::from_str(&graph_json_with(None, &cfg2, &graph, Some(d.path()))).unwrap();
         let q: Vec<&str> = j["colorGroups"].as_array().unwrap().iter().map(|g| g["query"].as_str().unwrap()).collect();
         assert_eq!(q, vec!["tag:#auto", "path:INFO"]);
+    }
+
+    #[test]
+    fn try_graph_json_with_rejects_malformed_and_non_object() {
+        let cfg: VaultCfg = toml::from_str("id='m'\npath='/x'\n[folders.'01-Cours']\ncolor='#38bdf8'\n").unwrap();
+        let graph = GraphCfg::default();
+
+        for bad in ["{not valid json", "[]", "[1, 2]", "\"hello\"", "42", "null", "true"] {
+            let err = try_graph_json_with(Some(bad), &cfg, &graph, None).unwrap_err();
+            assert!(matches!(err, VkError::InvalidOutput(_)), "attendu InvalidOutput pour {bad}, obtenu {err:?}");
+        }
+    }
+
+    #[test]
+    fn try_graph_json_with_accepts_none_empty_and_valid_object() {
+        let cfg: VaultCfg = toml::from_str("id='m'\npath='/x'\n[folders.'01-Cours']\ncolor='#38bdf8'\n").unwrap();
+        let graph = GraphCfg::default();
+
+        for empty in [None, Some(""), Some("   \n\t ")] {
+            let out = try_graph_json_with(empty, &cfg, &graph, None).unwrap();
+            let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+            assert_eq!(v["colorGroups"][0]["query"], "path:\"01-Cours\"");
+            assert_eq!(v["colorGroups"][0]["color"]["rgb"], 0x38bdf8);
+        }
+
+        let existing = r#"{"showTags":true,"scale":1.5,"colorGroups":[]}"#;
+        let out = try_graph_json_with(Some(existing), &cfg, &graph, None).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(v["showTags"], true);
+        assert_eq!(v["scale"], 1.5);
+        assert_eq!(v["colorGroups"][0]["query"], "path:\"01-Cours\"");
     }
 }

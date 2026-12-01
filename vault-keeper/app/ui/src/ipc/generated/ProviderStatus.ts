@@ -9,4 +9,12 @@ enabled: boolean,
 /**
  * Plus petit = essayé d'abord, à type égal.
  */
-priority: number, has_key: boolean, tokens_today: number, cost_today: number, tokens_month: number, cost_month: number, calls_today: number, };
+priority: number, has_key: boolean, 
+/**
+ * Erreur trousseau OS lors de la vérification de la clé (VK-37).
+ */
+key_error: string | null, 
+/**
+ * `true` si l'origine ou le protocole du fournisseur a changé depuis l'enregistrement de la clé (VK-48).
+ */
+key_needs_confirm: boolean, tokens_today: number, cost_today: number, tokens_month: number, cost_month: number, calls_today: number, };

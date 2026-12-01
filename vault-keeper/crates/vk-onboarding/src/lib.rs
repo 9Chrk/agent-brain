@@ -153,6 +153,22 @@ impl Questionnaire {
         matches!(answers.get(qid.trim()), Some(Answer::Choices(c)) if c.iter().any(|x| x == opt.trim()))
     }
 
+    /// Suite ordonnée des questions effectivement atteignables pour `answers`
+    /// (en suivant [`Self::next_after`] depuis le début, avec garde-fou anti-cycle).
+    pub fn active_questions(&self, answers: &Answers) -> Vec<&Question> {
+        let mut out = Vec::new();
+        let mut seen = std::collections::BTreeSet::new();
+        let mut cur: Option<&str> = None;
+        while let Some(q) = self.next_after(cur, answers) {
+            if !seen.insert(q.id.as_str()) {
+                break;
+            }
+            out.push(q);
+            cur = Some(q.id.as_str());
+        }
+        out
+    }
+
     /// Construit le profil à partir des réponses (en préservant les coffres/règles de `base` s'il est fourni).
     pub fn build_profile(&self, answers: &Answers, presets_dir: &Path, base: Option<&Profile>) -> VkResult<Profile> {
         let remap_main: Option<String> = base.and_then(|b| {
@@ -172,7 +188,7 @@ impl Questionnaire {
             b.default_vault_id().map(String::from)
         });
         let mut v = toml::Value::try_from(base.cloned().unwrap_or_default()).map_err(|e| VkError::Config(e.to_string()))?;
-        for q in &self.questions {
+        for q in self.active_questions(answers) {
             let Some(a) = answers.get(&q.id) else { continue };
             let effects: Vec<(&Effect, Option<String>)> = match a {
                 Answer::Choices(ids) => {
@@ -185,6 +201,7 @@ impl Questionnaire {
                 }
                 Answer::Free(s) => q.effects.iter().map(|e| (e, Some(s.clone()))).collect(),
             };
+            let mut multi_arrays: BTreeMap<String, Vec<toml::Value>> = BTreeMap::new();
             for (eff, value) in effects {
                 match eff {
                     Effect::Preset { preset } => {
@@ -216,6 +233,14 @@ impl Questionnaire {
                                 }
                                 _ => path.clone(),
                             };
+                            if matches!(q.kind, Kind::Multi) {
+                                if let toml::Value::Array(items) = tv {
+                                    let acc = multi_arrays.entry(mapped_path.clone()).or_default();
+                                    merge_multi_array(acc, items);
+                                    set_path(&mut v, &mapped_path, toml::Value::Array(acc.clone()))?;
+                                    continue;
+                                }
+                            }
                             set_path(&mut v, &mapped_path, tv)?;
                         }
                     }
@@ -228,6 +253,20 @@ impl Questionnaire {
         }
         let text = toml::to_string(&v).map_err(|e| VkError::Config(e.to_string()))?;
         Profile::parse(&text)
+    }
+}
+
+fn merge_multi_array(acc: &mut Vec<toml::Value>, items: Vec<toml::Value>) {
+    let has_wildcard = acc.iter().any(|x| x.as_str() == Some("*")) || items.iter().any(|x| x.as_str() == Some("*"));
+    if has_wildcard {
+        acc.clear();
+        acc.push(toml::Value::String("*".into()));
+        return;
+    }
+    for item in items {
+        if !acc.contains(&item) {
+            acc.push(item);
+        }
     }
 }
 
@@ -357,16 +396,146 @@ pub fn set_path(root: &mut toml::Value, path: &str, val: toml::Value) -> VkResul
     Ok(())
 }
 
+fn is_builtin_pipeline(name: &str) -> bool {
+    matches!(name, "ingest-default" | "archive-only" | "capture" | "cours-pdf" | "cours-sync" | "transcript")
+}
+
+/// Produit une copie entièrement anonymisée d'un [`Profile`] pour export ou partage
+/// (ex. `CUSTOM_NEEDS.md`) : pseudonymise de manière cohérente les identifiants de coffres,
+/// watchers et fournisseurs, masque tous les chemins, noms de dossiers, descriptions, motifs,
+/// URLs et commandes, tout en conservant les métadonnées diagnostiques (politiques, modèles,
+/// priorités, budgets).
+pub fn anonymize_profile_for_export(profile: &Profile) -> Profile {
+    let mut anon = profile.clone();
+
+    let vault_map: BTreeMap<String, String> =
+        anon.vaults.iter().enumerate().map(|(i, v)| (v.id.clone(), format!("vault-{}", i + 1))).collect();
+    let provider_map: BTreeMap<String, String> =
+        anon.providers.iter().enumerate().map(|(i, p)| (p.id.clone(), format!("provider-{}", i + 1))).collect();
+
+    let map_vault = |id: &str| vault_map.get(id).cloned().unwrap_or_else(|| "vault-unknown".into());
+    let map_provider = |id: &str| provider_map.get(id).cloned().unwrap_or_else(|| "provider-unknown".into());
+
+    anon.default_vault = anon.default_vault.as_deref().map(&map_vault);
+
+    for v in &mut anon.vaults {
+        let new_id = map_vault(&v.id);
+        v.id = new_id.clone();
+        v.path = format!("<chemin du coffre {new_id}>");
+        if v.archive_dir != "99-Archives" {
+            v.archive_dir = "<masqué>".into();
+        }
+        if v.inbox_dir != "00-Inbox" {
+            v.inbox_dir = "<masqué>".into();
+        }
+        if v.desc.is_some() {
+            v.desc = Some("<masqué>".into());
+        }
+        let redacted_folders = v
+            .folders
+            .values()
+            .enumerate()
+            .map(|(i, f)| {
+                (
+                    format!("folder-{}", i + 1),
+                    vk_config::FolderCfg { color: f.color.clone(), default_type: None, sensitivity: f.sensitivity, desc: None },
+                )
+            })
+            .collect();
+        v.folders = redacted_folders;
+        v.graph_groups.clear();
+        for pid in v.llm_routing.values_mut() {
+            *pid = map_provider(pid);
+        }
+        v.note_types.clear();
+    }
+
+    for (i, w) in anon.watchers.iter_mut().enumerate() {
+        let new_id = format!("watcher-{}", i + 1);
+        w.id = new_id.clone();
+        w.path = format!("<dossier surveillé {new_id}>");
+        w.vault = map_vault(&w.vault);
+        if !is_builtin_pipeline(&w.pipeline) {
+            w.pipeline = "<masqué>".into();
+        }
+        if w.folder.is_some() {
+            w.folder = Some("<masqué>".into());
+        }
+        if !w.include.is_empty() {
+            w.include = vec!["<masqué>".into()];
+        }
+        if !w.exclude.is_empty() {
+            w.exclude = vec!["<masqué>".into()];
+        }
+    }
+
+    for p in &mut anon.providers {
+        p.id = map_provider(&p.id);
+        if p.base_url.is_some() {
+            p.base_url = Some("<masqué>".into());
+        }
+        if p.command.is_some() {
+            p.command = Some("<masqué>".into());
+        }
+    }
+
+    for pid in anon.llm.routing.values_mut() {
+        *pid = map_provider(pid);
+    }
+    anon.llm.classifier.provider = anon.llm.classifier.provider.as_deref().map(&map_provider);
+    for (i, r) in anon.llm.routes.iter_mut().enumerate() {
+        r.name = format!("route-{}", i + 1);
+        r.provider = map_provider(&r.provider);
+        if let Some(rv) = &mut r.review {
+            rv.provider = map_provider(&rv.provider);
+        }
+    }
+
+    for r in &mut anon.routing.rules {
+        r.pattern = "<masqué>".into();
+        r.vault = r.vault.as_deref().map(&map_vault);
+        if r.folder.is_some() {
+            r.folder = Some("<masqué>".into());
+        }
+        if r.note_type.is_some() {
+            r.note_type = Some("<masqué>".into());
+        }
+    }
+
+    if !anon.redact.extra_patterns.is_empty() {
+        anon.redact.extra_patterns = vec!["<masqué>".into()];
+    }
+
+    if !is_builtin_pipeline(&anon.app.default_pipeline) {
+        anon.app.default_pipeline = "<masqué>".into();
+    }
+    if anon.app.whisper_model.is_some() {
+        anon.app.whisper_model = Some("<configuré>".into());
+    }
+
+    let default_capture = vk_config::CaptureCfg::default();
+    anon.capture.vault = anon.capture.vault.as_deref().map(&map_vault);
+    anon.capture.prefs_vault = anon.capture.prefs_vault.as_deref().map(&map_vault);
+    anon.capture.prefs_note = "<masqué>".into();
+    anon.capture.projects_dir = "<masqué>".into();
+    anon.capture.sessions_dir = "<masqué>".into();
+    anon.capture.runbooks_dir = "<masqué>".into();
+    anon.capture.architecture_dir = "<masqué>".into();
+    anon.capture.index_note = "<masqué>".into();
+    if anon.capture.milestone_patterns != default_capture.milestone_patterns && !anon.capture.milestone_patterns.is_empty() {
+        anon.capture.milestone_patterns = vec!["<masqué>".into()];
+    }
+
+    anon.graph.extra_groups.clear();
+    anon.note_types.clear();
+
+    anon
+}
+
 /// Contenu de `CUSTOM_NEEDS.md` : besoin, profil anonymisé, points d'extension
 /// pertinents (tirés de `docs/extending/`) et prompt prêt à coller dans un agent.
 pub fn custom_needs_md(need: &str, profile: &Profile, extending_docs: &[(String, String)]) -> String {
-    let mut anon = profile.clone();
-    for v in anon.vaults.iter_mut() {
-        v.path = format!("<chemin du coffre {}>", v.id);
-    }
-    for w in anon.watchers.iter_mut() {
-        w.path = format!("<dossier surveillé {}>", w.id);
-    }
+    let anon = anonymize_profile_for_export(profile);
     let profile_toml = anon.to_toml().unwrap_or_default();
     let need_l = need.to_lowercase();
     let keywords: &[(&str, &[&str])] = &[
@@ -389,6 +558,10 @@ pub fn custom_needs_md(need: &str, profile: &Profile, extending_docs: &[(String,
     let points = relevant.iter().map(|(f, t)| format!("- `docs/extending/{f}` — {t}")).collect::<Vec<_>>().join("\n");
     format!(
         "# Besoin non couvert — Vault Keeper\n\n\
+         > **Confidentialité de cet export** : ce fichier inclut le texte de besoin que vous avez saisi \
+         ci-dessous ainsi qu'une version anonymisée de votre profil (identifiants pseudonymisés `vault-1`, \
+         `watcher-1`, `provider-1`, chemins locaux, noms de dossiers, descriptions, motifs de routage, \
+         URLs et commandes masqués). **Aucun secret** (clé API, jeton, trousseau OS) n'y est inclus.\n\n\
          ## Besoin exprimé\n\n{need}\n\n\
          ## Points d'extension pertinents\n\n{points}\n\n\
          Règle d'or : commencer par la configuration (`profile.toml`), puis une recette (`presets/`), \

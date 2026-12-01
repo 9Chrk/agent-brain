@@ -532,15 +532,16 @@ export function applyOp(before: string | null, op: WriteOp): string {
 
 export function historyEntryFor(w: World, job: Job, plan: WritePlan, r: Rng): HistoryEntry {
   const v = w.profile.vaults.find((x) => x.id === plan.vault);
+  const vaultName = v ? (v.path.split("/").pop() ?? v.id) : plan.vault;
   const seen = new Set<string>();
   const files: HistoryEntry["files"] = [];
   for (const op of plan.ops) {
     const p = opPath(op);
     if (seen.has(p)) continue;
     seen.add(p);
-    files.push({ path: p, kind: opKind(op), reverted: chance(r, 0.05) });
+    files.push({ vault: plan.vault, vault_name: vaultName, path: p, kind: opKind(op), reverted: chance(r, 0.05) });
   }
-  return { job_id: job.id, source_name: job.source.name, state: "applied", updated_at: job.updated_at, vault_id: plan.vault, vault_name: v ? (v.path.split("/").pop() ?? v.id) : plan.vault, last_error: null, files };
+  return { job_id: job.id, source_name: job.source.name, state: "applied", updated_at: job.updated_at, vault_id: plan.vault, vault_name: vaultName, last_error: null, files };
 }
 
 export function buildHistory(w: World): HistoryEntry[] {

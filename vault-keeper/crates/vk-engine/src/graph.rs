@@ -85,6 +85,12 @@ pub struct CortexGraphData {
     pub nodes: Vec<CortexNoteNode>,
     pub edges: Vec<CortexNoteEdge>,
     pub total_notes: usize,
+    #[serde(default)]
+    pub truncated: bool,
+    #[serde(default)]
+    pub ambiguous_links: usize,
+    #[serde(default)]
+    pub unresolved_links: usize,
 }
 
 fn wikilinks(body: &str) -> Vec<String> {
@@ -164,6 +170,8 @@ impl Engine {
         let mut total_notes = 0usize;
         let read_budget = (cap * 2).max(400);
         let per_vault_scan = read_budget.div_ceil(profile.vaults.len().max(1));
+        let scan_limit = per_vault_scan.saturating_mul(2).max(1);
+        let mut truncated = false;
 
         for vcfg in &profile.vaults {
             let root = vcfg.root();
@@ -175,8 +183,15 @@ impl Engine {
             let Ok(v) = self.open_vault(&vcfg.id) else {
                 continue;
             };
-            let notes: Vec<String> = v.iter_notes().into_iter().filter(|rel| !SKIP_PREFIXES.iter().any(|p| rel.starts_with(p))).collect();
+            let (raw_list, vault_truncated) = v.iter_notes_bounded(scan_limit);
+            if vault_truncated {
+                truncated = true;
+            }
+            let notes: Vec<String> = raw_list.into_iter().filter(|rel| !SKIP_PREFIXES.iter().any(|p| rel.starts_with(p))).collect();
             let count = notes.len();
+            if count > per_vault_scan {
+                truncated = true;
+            }
             total_notes += count;
             vaults_info.push(CortexVaultInfo { id: vcfg.id.clone(), name: vname, path: vcfg.path.clone(), note_count: count });
 
@@ -232,25 +247,38 @@ impl Engine {
             }
         }
 
-        // Index de résolution des wikilinks par coffre (chemin exact puis nom de fichier).
+        // Index de résolution des wikilinks par coffre (chemin exact puis nom de fichier non ambigu).
         let mut by_path: BTreeMap<(String, String), usize> = BTreeMap::new();
-        let mut by_stem: BTreeMap<(String, String), usize> = BTreeMap::new();
+        let mut by_stem: BTreeMap<(String, String), Option<usize>> = BTreeMap::new();
         for (i, (node, _)) in raw_nodes.iter().enumerate() {
             by_path.insert((node.vault.clone(), node.path.to_lowercase()), i);
             let stem = node.path.rsplit('/').next().unwrap_or(&node.path).to_lowercase();
-            by_stem.entry((node.vault.clone(), stem)).or_insert(i);
+            by_stem.entry((node.vault.clone(), stem)).and_modify(|slot| *slot = None).or_insert(Some(i));
         }
 
         let mut resolved_edges: Vec<(usize, usize)> = Vec::new();
         let mut seen_edges: BTreeSet<(usize, usize)> = BTreeSet::new();
+        let mut ambiguous_links = 0usize;
+        let mut unresolved_links = 0usize;
         for (src_idx, (node, links)) in raw_nodes.iter().enumerate() {
             for target in links {
                 let low = target.to_lowercase();
-                let dst = by_path.get(&(node.vault.clone(), low.clone())).or_else(|| by_stem.get(&(node.vault.clone(), low))).copied();
-                if let Some(dst_idx) = dst {
+                if let Some(&dst_idx) = by_path.get(&(node.vault.clone(), low.clone())) {
                     if dst_idx != src_idx && seen_edges.insert((src_idx, dst_idx)) {
                         resolved_edges.push((src_idx, dst_idx));
                     }
+                } else if !low.contains('/') {
+                    match by_stem.get(&(node.vault.clone(), low)) {
+                        Some(Some(dst_idx)) => {
+                            if *dst_idx != src_idx && seen_edges.insert((src_idx, *dst_idx)) {
+                                resolved_edges.push((src_idx, *dst_idx));
+                            }
+                        }
+                        Some(None) => ambiguous_links += 1,
+                        None => unresolved_links += 1,
+                    }
+                } else {
+                    unresolved_links += 1;
                 }
             }
         }
@@ -289,7 +317,10 @@ impl Engine {
                 .then_with(|| nb.updated_at.cmp(&na.updated_at))
                 .then_with(|| na.path.cmp(&nb.path))
         });
-        order.truncate(cap);
+        if order.len() > cap {
+            truncated = true;
+            order.truncate(cap);
+        }
         let kept: BTreeSet<usize> = order.iter().copied().collect();
 
         let nodes: Vec<CortexNoteNode> = order.iter().map(|&i| raw_nodes[i].0.clone()).collect();
@@ -300,7 +331,7 @@ impl Engine {
             .map(|(s, d)| CortexNoteEdge { from: raw_nodes[s].0.id.clone(), to: raw_nodes[d].0.id.clone(), kind: "wikilink".into() })
             .collect();
 
-        Ok(CortexGraphData { vaults: vaults_info, nodes, edges, total_notes })
+        Ok(CortexGraphData { vaults: vaults_info, nodes, edges, total_notes, truncated, ambiguous_links, unresolved_links })
     }
 }
 
@@ -352,6 +383,9 @@ mod tests {
         assert_eq!(g.total_notes, 3);
         assert_eq!(g.nodes.len(), 3);
         assert_eq!(g.edges.len(), 2, "deux wikilinks réels attendus");
+        assert!(!g.truncated);
+        assert_eq!(g.ambiguous_links, 0);
+        assert_eq!(g.unresolved_links, 0);
         let groupes = g.nodes.iter().find(|n| n.path == "01-Cours/Groupes").unwrap();
         assert_eq!(groupes.title, "Théorie des groupes");
         assert!(groupes.is_hub);
@@ -361,5 +395,66 @@ mod tests {
         let secret = g.nodes.iter().find(|n| n.path == "09-Secret/Banque").unwrap();
         assert!(!secret.excerpt.contains("FR76"), "un extrait secret ne doit jamais fuiter");
         assert!(secret.excerpt.contains("confidentielle"));
+    }
+
+    #[test]
+    fn vk18_homonyms_explicit_path_and_unresolved_links() {
+        let dir = tempfile::tempdir().unwrap();
+        let vroot = dir.path().join("vault");
+        std::fs::create_dir_all(vroot.join("A")).unwrap();
+        std::fs::create_dir_all(vroot.join("B")).unwrap();
+        std::fs::create_dir_all(vroot.join("Hub")).unwrap();
+        std::fs::write(vroot.join("A/Notes.md"), "# Notes A\nContenu du dossier A.\n").unwrap();
+        std::fs::write(vroot.join("B/Notes.md"), "# Notes B\nContenu du dossier B.\n").unwrap();
+        std::fs::write(
+            vroot.join("Hub/Index.md"),
+            "# Index\n\nLien ambigu [[Notes]], lien explicite [[A/Notes]], et lien cassé [[Z/Absente]].\n",
+        )
+        .unwrap();
+
+        let vcfg = VaultCfg::new_existing("main", &vroot.display().to_string(), &["A".into(), "B".into(), "Hub".into()]);
+        let mut p = Profile::default();
+        p.vaults.push(vcfg);
+        let paths = AppPaths { config_dir: dir.path().join("cfg"), data_dir: dir.path().join("data"), logs_dir: dir.path().join("logs") };
+        paths.ensure().unwrap();
+        p.save(&paths.profile()).unwrap();
+
+        let eng = Engine::open(paths, dir.path().join("presets"), Arc::new(MemoryStore::default())).unwrap();
+        let g = eng.cortex_graph(100).unwrap();
+        assert!(!g.truncated);
+        assert_eq!(g.ambiguous_links, 1, "[[Notes]] doit être compté ambigu et non relié");
+        assert_eq!(g.unresolved_links, 1, "[[Z/Absente]] doit être compté non résolu");
+        assert_eq!(g.edges.len(), 1, "seul le lien explicite [[A/Notes]] doit produire une arête");
+        assert_eq!(g.edges[0].from, "main::Hub/Index");
+        assert_eq!(g.edges[0].to, "main::A/Notes");
+    }
+
+    #[test]
+    fn vk18_large_vault_bounded_scan_marks_truncated_and_counts_out_of_sample_links() {
+        let dir = tempfile::tempdir().unwrap();
+        let vroot = dir.path().join("vault");
+        std::fs::create_dir_all(vroot.join("A")).unwrap();
+        std::fs::create_dir_all(vroot.join("Z")).unwrap();
+        // Pour max_nodes = 24 -> cap = 24, read_budget = 400, per_vault_scan = 400, scan_limit = 800.
+        // 820 notes dans A + 1 note dans Z dépassent largement scan_limit (800).
+        std::fs::write(vroot.join("A/0000.md"), "# Racine\nLien hors échantillon : [[Z/Lointaine]].\n").unwrap();
+        for i in 1..820 {
+            std::fs::write(vroot.join(format!("A/{i:04}.md")), format!("# Note {i}\nTexte de la note {i}.\n")).unwrap();
+        }
+        std::fs::write(vroot.join("Z/Lointaine.md"), "# Lointaine\nNote au-delà de la borne de scan.\n").unwrap();
+
+        let vcfg = VaultCfg::new_existing("main", &vroot.display().to_string(), &["A".into(), "Z".into()]);
+        let mut p = Profile::default();
+        p.vaults.push(vcfg);
+        let paths = AppPaths { config_dir: dir.path().join("cfg"), data_dir: dir.path().join("data"), logs_dir: dir.path().join("logs") };
+        paths.ensure().unwrap();
+        p.save(&paths.profile()).unwrap();
+
+        let eng = Engine::open(paths, dir.path().join("presets"), Arc::new(MemoryStore::default())).unwrap();
+        let g = eng.cortex_graph(24).unwrap();
+        assert!(g.truncated, "un coffre dépassant la borne de parcours doit être marqué truncated");
+        assert!(g.total_notes <= 800, "le parcours disque doit rester borné (obtenu {})", g.total_notes);
+        assert_eq!(g.nodes.len(), 24);
+        assert!(g.unresolved_links >= 1, "le lien vers [[Z/Lointaine]] hors échantillon doit être compté non résolu");
     }
 }

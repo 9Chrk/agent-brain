@@ -7,7 +7,7 @@ use serde_json::Value;
 use std::path::{Path, PathBuf};
 use vk_plan::actions::{build_action, ActionInput};
 use vk_types::actions::{ActionCtx, ActionKind, ActionOutput};
-use vk_types::{today, WritePlan};
+use vk_types::{today, WriteOp, WritePlan};
 use vk_vault::Vault;
 
 const DAY: &str = "2026-11-21";
@@ -63,10 +63,22 @@ fn plan_for(name: &str, input: &Value, v: &Vault) -> WritePlan {
     .unwrap_or_else(|e| panic!("{name}: {e}"))
 }
 
-/// `create` délègue à `from_distill` qui lit l'horloge : on fige la date.
+/// `create` délègue à `from_distill` qui lit l'horloge (`created` / `updated` du frontmatter) :
+/// on ne fige que ces champs de métadonnées pour ne jamais altérer une date dans le contenu
+/// (p. ex. une échéance `📅 2026-12-01` quand l'horloge système tombe ce jour-là).
 fn normalized(plan: &WritePlan) -> String {
-    let json = serde_json::to_string_pretty(plan).unwrap();
-    format!("{}\n", json.replace(&today(), DAY))
+    let now = today();
+    let mut plan = plan.clone();
+    for op in &mut plan.ops {
+        if let WriteOp::CreateNote { frontmatter, .. } = op {
+            for (k, v) in frontmatter {
+                if (k == "created" || k == "updated") && v == &now {
+                    *v = DAY.to_string();
+                }
+            }
+        }
+    }
+    format!("{}\n", serde_json::to_string_pretty(&plan).unwrap())
 }
 
 fn check_golden(name: &str, plan: &WritePlan) {
@@ -250,4 +262,37 @@ fn malicious_or_mismatched_inputs_never_become_plans() {
         });
         assert!(r.is_err(), "{dir}");
     }
+}
+
+#[test]
+fn normalized_preserves_body_dates_matching_today() {
+    let now = today();
+    let plan = WritePlan {
+        job_id: "j".into(),
+        vault: "main".into(),
+        ops: vec![
+            WriteOp::CreateNote {
+                path: "00-Inbox/Tâches.md".into(),
+                frontmatter: vec![("created".into(), now.clone()), ("updated".into(), now.clone())],
+                body: format!("# Tâches\n- [ ] Échéance 📅 {now}"),
+            },
+            WriteOp::AppendSection {
+                path: "00-Inbox/Tâches.md".into(),
+                heading: format!("Tâches — {DAY}"),
+                body: format!("- [ ] Réserver la salle 📅 {now}"),
+            },
+        ],
+        confidence: 1.0,
+        rationale: "test".into(),
+        provider_usage: vec![],
+        base: vec![],
+    };
+    let got = normalized(&plan);
+    let parsed: WritePlan = serde_json::from_str(&got).unwrap();
+    let WriteOp::CreateNote { frontmatter, body, .. } = &parsed.ops[0] else { panic!() };
+    assert!(frontmatter.contains(&("created".into(), DAY.into())));
+    assert!(frontmatter.contains(&("updated".into(), DAY.into())));
+    assert!(body.contains(&format!("📅 {now}")), "date du corps altérée : {body}");
+    let WriteOp::AppendSection { body: sec_body, .. } = &parsed.ops[1] else { panic!() };
+    assert!(sec_body.contains(&format!("📅 {now}")), "échéance de tâche altérée : {sec_body}");
 }

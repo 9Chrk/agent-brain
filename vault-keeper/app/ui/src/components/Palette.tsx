@@ -104,7 +104,12 @@ export function Palette({
         icon: "history",
         group: "Actions",
         where: "Historique",
-        run: async () => toast(`${(await b!.undoHours(1))[0]} écriture(s) annulée(s)`, "ok"),
+        run: async () => {
+          const r = await b!.undoHours(1);
+          const { undoFeedback } = await import("../features/history/model");
+          const fb = undoFeedback(r);
+          toast(fb.text, fb.level);
+        },
       },
       { id: "act-tour", label: TOUR_UI.restart, icon: "onboarding", group: "Actions", run: startTour },
       { id: "act-refresh", label: "Rafraîchir", icon: "refresh", group: "Actions", run: refresh },

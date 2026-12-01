@@ -97,29 +97,69 @@ pub fn initial_scan(cfg: &WatcherCfg, max: usize) -> Vec<PathBuf> {
     out
 }
 
+/// Rapport de scan initial : fichiers visités et erreurs rencontrées sans interrompre le parcours.
+#[derive(Debug, Clone, Default)]
+pub struct ScanReport {
+    pub visited: usize,
+    pub skipped_dirs: Vec<String>,
+    pub skipped_entries: Vec<String>,
+}
+
 /// Parcourt sans matérialiser tous les chemins. `visit` renvoie `false` pour interrompre le scan.
-pub fn visit_existing(cfg: &WatcherCfg, stopped: impl Fn() -> bool, mut visit: impl FnMut(PathBuf) -> bool) {
+pub fn visit_existing(cfg: &WatcherCfg, stopped: impl Fn() -> bool, visit: impl FnMut(PathBuf) -> bool) {
+    let _ = visit_existing_reported(cfg, stopped, visit);
+}
+
+/// Comme [`visit_existing`], en enregistrant chaque erreur (`read_dir`, lecture d'entrée, `file_type`).
+pub fn visit_existing_reported(cfg: &WatcherCfg, stopped: impl Fn() -> bool, mut visit: impl FnMut(PathBuf) -> bool) -> ScanReport {
+    let mut report = ScanReport::default();
     let root = cfg.root();
     let matcher = cfg.compile_matcher();
     let mut stack = vec![root.clone()];
     while let Some(d) = stack.pop() {
-        let Ok(rd) = std::fs::read_dir(&d) else { continue };
-        for e in rd.flatten() {
-            if stopped() {
-                return;
+        if stopped() {
+            return report;
+        }
+        let rd = match std::fs::read_dir(&d) {
+            Ok(rd) => rd,
+            Err(err) => {
+                report.skipped_dirs.push(format!("{}: {err}", d.display()));
+                continue;
             }
+        };
+        for entry_res in rd {
+            if stopped() {
+                return report;
+            }
+            let e = match entry_res {
+                Ok(e) => e,
+                Err(err) => {
+                    report.skipped_entries.push(format!("{}: {err}", d.display()));
+                    continue;
+                }
+            };
             let p = e.path();
-            let Ok(ft) = e.file_type() else { continue };
+            let ft = match e.file_type() {
+                Ok(ft) => ft,
+                Err(err) => {
+                    report.skipped_entries.push(format!("{}: {err}", p.display()));
+                    continue;
+                }
+            };
             if ft.is_symlink() || is_noise(p.strip_prefix(&root).unwrap_or(&p)) {
                 continue;
             }
             if ft.is_dir() {
                 stack.push(p);
-            } else if accepts_compiled(&matcher, &root, &p) && !visit(p) {
-                return;
+            } else if accepts_compiled(&matcher, &root, &p) {
+                report.visited += 1;
+                if !visit(p) {
+                    return report;
+                }
             }
         }
     }
+    report
 }
 
 /// Garde vivant(s) le(s) watcher(s) ; les arrêter = le `drop`.
@@ -137,18 +177,39 @@ pub fn start(cfgs: &[WatcherCfg], tx: Sender<WatchEvent>) -> VkResult<WatchHandl
 
 /// Variante permettant à l'appelant de borner sa file d'événements.
 pub fn start_with_handler(cfgs: &[WatcherCfg], on_event: impl Fn(WatchEvent) + Clone + Send + 'static) -> VkResult<WatchHandle> {
+    let (handle, errors) = start_with_handler_partial(cfgs, on_event, |_, _| {});
+    if let Some((_, err)) = errors.into_iter().next() {
+        return Err(err);
+    }
+    Ok(handle)
+}
+
+/// Démarre tous les watchers sains même si certains échouent, renvoie les erreurs de démarrage
+/// attribuées par `watcher_id` et transmet les erreurs asynchrones du backend `notify` à `on_error`.
+pub fn start_with_handler_partial<F, E>(watchers: &[WatcherCfg], on_event: F, on_error: E) -> (WatchHandle, Vec<(String, VkError)>)
+where
+    F: Fn(WatchEvent) + Clone + Send + 'static,
+    E: Fn(String, VkError) + Clone + Send + 'static,
+{
     let mut ds = vec![];
-    for cfg in cfgs.iter().filter(|c| !c.paused) {
+    let mut errors = vec![];
+    for cfg in watchers.iter().filter(|c| !c.paused) {
         // Racine canonique : FSEvents rapporte des chemins résolus (/private/var/… sur macOS).
-        let root =
-            vk_canon(&cfg.root()).map_err(|_| VkError::Config(format!("watcher {} : {} introuvable", cfg.id, cfg.root().display())))?;
+        let root = match vk_canon(&cfg.root()) {
+            Ok(root) => root,
+            Err(_) => {
+                errors.push((cfg.id.clone(), VkError::Config(format!("watcher {} : {} introuvable", cfg.id, cfg.root().display()))));
+                continue;
+            }
+        };
         if !root.is_dir() {
-            return Err(VkError::Config(format!("watcher {} : {} n'est pas un dossier", cfg.id, root.display())));
+            errors.push((cfg.id.clone(), VkError::Config(format!("watcher {} : {} n'est pas un dossier", cfg.id, root.display()))));
+            continue;
         }
         let matcher = cfg.compile_matcher();
-        let (id, r, notify) = (cfg.id.clone(), root.clone(), on_event.clone());
-        let mut deb = new_debouncer(Duration::from_millis(1500), move |res: DebounceEventResult| {
-            if let Ok(events) = res {
+        let (id, r, notify, report_err) = (cfg.id.clone(), root.clone(), on_event.clone(), on_error.clone());
+        let mut deb = match new_debouncer(Duration::from_millis(1500), move |res: DebounceEventResult| match res {
+            Ok(events) => {
                 for ev in events {
                     if ev.kind == DebouncedEventKind::AnyContinuous {
                         continue; // attendre l'événement final après stabilisation
@@ -159,12 +220,23 @@ pub fn start_with_handler(cfgs: &[WatcherCfg], on_event: impl Fn(WatchEvent) + C
                     }
                 }
             }
-        })
-        .map_err(|e| VkError::Other(format!("watcher {} : {e}", cfg.id)))?;
-        deb.watcher().watch(&root, RecursiveMode::Recursive).map_err(|e| VkError::Other(format!("watcher {} : {e}", cfg.id)))?;
+            Err(err) => {
+                report_err(id.clone(), VkError::Other(format!("watcher {id} : {err}")));
+            }
+        }) {
+            Ok(deb) => deb,
+            Err(e) => {
+                errors.push((cfg.id.clone(), VkError::Other(format!("watcher {} : {e}", cfg.id))));
+                continue;
+            }
+        };
+        if let Err(e) = deb.watcher().watch(&root, RecursiveMode::Recursive) {
+            errors.push((cfg.id.clone(), VkError::Other(format!("watcher {} : {e}", cfg.id))));
+            continue;
+        }
         ds.push(deb);
     }
-    Ok(WatchHandle { _debouncers: ds })
+    (WatchHandle { _debouncers: ds }, errors)
 }
 
 #[cfg(test)]
@@ -243,6 +315,74 @@ mod tests {
         );
         assert_eq!(visited, 1);
         visit_existing(&cfg, || true, |_| panic!("le parcours est déjà terminé"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn visit_existing_reported_records_unreadable_subdir() {
+        use std::os::unix::fs::PermissionsExt;
+
+        struct RestorePerm(PathBuf);
+        impl Drop for RestorePerm {
+            fn drop(&mut self) {
+                let _ = std::fs::set_permissions(&self.0, std::fs::Permissions::from_mode(0o755));
+            }
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let readable = dir.path().join("ok.md");
+        let locked = dir.path().join("locked");
+        std::fs::write(&readable, "x").unwrap();
+        std::fs::create_dir_all(&locked).unwrap();
+        std::fs::write(locked.join("hidden.md"), "x").unwrap();
+
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+        let _guard = RestorePerm(locked.clone());
+
+        let mut seen = vec![];
+        let report = visit_existing_reported(
+            &cfg(dir.path()),
+            || false,
+            |p| {
+                seen.push(p);
+                true
+            },
+        );
+
+        assert_eq!(report.visited, 1);
+        assert_eq!(seen.len(), 1);
+        assert!(!report.skipped_dirs.is_empty(), "attendu au moins un dossier ignoré : {report:?}");
+        assert!(report.skipped_dirs.iter().any(|s| s.contains("locked")), "{:?}", report.skipped_dirs);
+    }
+
+    #[test]
+    fn start_with_handler_partial_starts_healthy_watcher_and_reports_bad_one() {
+        let good_dir = tempfile::tempdir().unwrap();
+        let missing = good_dir.path().join("n-existe-pas");
+
+        let mut bad_cfg = cfg(&missing);
+        bad_cfg.id = "bad-watcher".into();
+        let mut good_cfg = cfg(good_dir.path());
+        good_cfg.id = "good-watcher".into();
+
+        let (tx, rx) = std::sync::mpsc::channel();
+        let (_handle, errors) = start_with_handler_partial(
+            &[bad_cfg, good_cfg],
+            move |ev| {
+                let _ = tx.send(ev);
+            },
+            |_, _| {},
+        );
+
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert_eq!(errors[0].0, "bad-watcher");
+        assert!(matches!(errors[0].1, VkError::Config(_)));
+
+        std::thread::sleep(Duration::from_millis(300));
+        std::fs::write(good_dir.path().join("ok.md"), "x").unwrap();
+        let ev = rx.recv_timeout(Duration::from_secs(8)).expect("événement du watcher sain");
+        assert_eq!(ev.watcher_id, "good-watcher");
+        assert!(ev.path.ends_with("ok.md"));
     }
 
     #[test]

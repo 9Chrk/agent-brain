@@ -250,3 +250,87 @@ fn normalize_doc_borne_et_retire_les_nuls() {
     assert!(d.text.chars().count() <= MAX_TEXT && !d.text.contains('\0'));
     assert!(d.meta.contains(&("tronque".into(), "oui".into())));
 }
+
+#[test]
+fn html_eml_epub_handle_deep_blockquotes_and_wide_tables_without_panic() {
+    let reg = Registry::default();
+    let deep_bq = format!("{}Profond{}", "<blockquote>".repeat(60), "</blockquote>".repeat(60));
+    let wide_cells = (0..60).map(|i| format!("<td>c{i}</td>")).collect::<String>();
+    let payload = format!("<html><body>{deep_bq}<table><tr>{wide_cells}</tr></table></body></html>");
+
+    // HTML
+    let (_, c) = reg.convert("deep.html", payload.as_bytes()).unwrap();
+    assert!(docs(c)[0].text.contains("Profond"));
+
+    // EML
+    let eml = format!("From: a@b.test\r\nSubject: Deep\r\n\r\n{payload}");
+    let (_, c) = reg.convert("deep.eml", eml.as_bytes()).unwrap();
+    assert!(docs(c)[0].text.contains("Profond"));
+
+    // EPUB
+    let container = r#"<container><rootfiles><rootfile full-path="OEBPS/content.opf"/></rootfiles></container>"#;
+    let opf = r#"<package><manifest><item id="c1" href="ch1.xhtml"/></manifest></package>"#;
+    let epub = make_zip(&[("META-INF/container.xml", container), ("OEBPS/content.opf", opf), ("OEBPS/ch1.xhtml", &payload)]);
+    let (_, c) = reg.convert("deep.epub", &epub).unwrap();
+    assert!(docs(c)[0].text.contains("Profond"));
+}
+
+#[test]
+fn epub_deduplicates_chapters_and_enforces_cumulative_budget() {
+    let reg = Registry::default();
+    let container = r#"<container><rootfiles><rootfile full-path="OEBPS/content.opf"/></rootfiles></container>"#;
+    let opf_dup = r#"<package><manifest>
+        <item id="a" href="ch1.xhtml"/>
+        <item id="b" href="ch1.xhtml"/>
+        <item id="c" href="ch1.xhtml"/>
+    </manifest></package>"#;
+    let ch1 = "<html><body><p>ChapitreUnique42</p></body></html>";
+    let epub_dup = make_zip(&[("META-INF/container.xml", container), ("OEBPS/content.opf", opf_dup), ("OEBPS/ch1.xhtml", ch1)]);
+    let (_, c) = reg.convert("dup.epub", &epub_dup).unwrap();
+    assert_eq!(docs(c)[0].text.matches("ChapitreUnique42").count(), 1);
+
+    // Bombe cumulée : 3 chapitres de 24 Mio (< MAX_UNZIPPED chacun, > MAX_INPUT = 64 Mio au total)
+    let big_comment = format!("<html><body><!--{}--><p>ok</p></body></html>", "x".repeat(24 * 1024 * 1024));
+    let opf_bomb = r#"<package><manifest>
+        <item id="a" href="c1.xhtml"/>
+        <item id="b" href="c2.xhtml"/>
+        <item id="c" href="c3.xhtml"/>
+    </manifest></package>"#;
+    let epub_bomb = make_zip(&[
+        ("META-INF/container.xml", container),
+        ("OEBPS/content.opf", opf_bomb),
+        ("OEBPS/c1.xhtml", &big_comment),
+        ("OEBPS/c2.xhtml", &big_comment),
+        ("OEBPS/c3.xhtml", &big_comment),
+    ]);
+    assert!(epub_bomb.len() < MAX_INPUT, "archive compressée doit rester sous MAX_INPUT");
+    assert!(reg.convert("bomb.epub", &epub_bomb).is_err());
+}
+
+#[test]
+fn html_void_embed_does_not_swallow_following_body() {
+    let html = r#"<html><body><p>Intro</p><embed src="x.pdf"><p>Important body</p><script>track()</script></body></html>"#;
+    let d = docs(Registry::default().convert("embed.html", html.as_bytes()).unwrap().1);
+    assert!(d[0].text.contains("Intro"), "{}", d[0].text);
+    assert!(d[0].text.contains("Important body"), "{}", d[0].text);
+    assert!(!d[0].text.contains("track()"), "{}", d[0].text);
+}
+
+#[test]
+fn xlsx_and_ods_decode_xml_entities_and_preserve_empty_ods_cells() {
+    let reg = Registry::default();
+
+    // XLSX : entités dans sharedStrings et dans une cellule inline
+    let shared = r#"<?xml version="1.0"?><sst><si><t>R&amp;D &lt; 100&#x20AC;</t></si></sst>"#;
+    let sheet = r#"<?xml version="1.0"?><worksheet><sheetData><row><c t="s"><v>0</v></c><c t="inlineStr"><is><t>A &amp; B &gt; 0</t></is></c></row></sheetData></worksheet>"#;
+    let xlsx = make_zip(&[("xl/sharedStrings.xml", shared), ("xl/worksheets/sheet1.xml", sheet)]);
+    let d = docs(reg.convert("budget.xlsx", &xlsx).unwrap().1);
+    assert!(d[0].text.contains("R&D < 100€"), "{}", d[0].text);
+    assert!(d[0].text.contains("A & B > 0"), "{}", d[0].text);
+
+    // ODS : entités + cellule vide <table:table-cell/> entre A et C + répétition en fin de ligne
+    let ods_xml = r#"<?xml version="1.0"?><office:document-content xmlns:office="o" xmlns:table="tb" xmlns:text="tx"><office:body><office:spreadsheet><table:table table:name="Budget"><table:table-row><table:table-cell><text:p>A &amp; B</text:p></table:table-cell><table:table-cell/><table:table-cell><text:p>C</text:p></table:table-cell><table:table-cell table:number-columns-repeated="16380"/></table:table-row></table:table></office:spreadsheet></office:body></office:document-content>"#;
+    let ods = make_zip(&[("content.xml", ods_xml)]);
+    let d = docs(reg.convert("budget.ods", &ods).unwrap().1);
+    assert!(d[0].text.contains("| A & B |  | C |"), "{}", d[0].text);
+}

@@ -78,3 +78,64 @@ fn context_reads_project_note_or_tracking_files() {
     let (code, _, _) = vk(&home, &["context", "--hook"], "n'importe quoi");
     assert_eq!(code, Some(0));
 }
+
+#[test]
+fn codex_hook_and_doctor_surface_diagnostics_storage_and_updates_notice() {
+    let d = tempfile::tempdir().unwrap();
+    let (home, vault) = setup(d.path());
+    std::fs::write(
+        home.join("config/profile.toml"),
+        format!(
+            "version = 2\n[app]\nupdates = true\n[[vaults]]\nid='mem'\npath='{}'\n[vaults.folders.\"01-Projets\"]\n[capture]\nvault='mem'\n",
+            vault.display()
+        ),
+    )
+    .unwrap();
+
+    // 1. Codex rollout Stop -> 1 job en file, status=queued.
+    let rollout = d.path().join("codex-rollout.jsonl");
+    let codex_jsonl = [
+        serde_json::json!({"type":"session_meta","payload":{"id":"codex-1","cwd":"/home/u/mon-projet"}}).to_string(),
+        serde_json::json!({"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"Corrige le parser Codex."}]}}).to_string(),
+        serde_json::json!({"type":"response_item","payload":{"type":"function_call","name":"exec_command","arguments":"{\"cmd\":\"cargo test\"}"}}).to_string(),
+        serde_json::json!({"type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Fait."}]}}).to_string(),
+        serde_json::json!({"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"Ajoute les diagnostics locaux."}]}}).to_string(),
+        serde_json::json!({"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"Vérifie doctor."}]}}).to_string(),
+    ]
+    .join("\n")
+        + "\n";
+    std::fs::write(&rollout, codex_jsonl).unwrap();
+    let codex_env =
+        serde_json::json!({"rollout_path": rollout, "event": "Stop", "thread_id": "t-codex", "workspace": "/home/u/mon-projet"})
+            .to_string();
+    let (code, _, err) = vk(&home, &["capture", "--hook", "--client", "codex"], &codex_env);
+    assert_eq!(code, Some(0), "{err}");
+
+    // 2. Format JSONL inconnu -> exit 0, status=unknown_transcript_format, 0 job supplémentaire.
+    let unknown = d.path().join("unknown.jsonl");
+    std::fs::write(&unknown, "{\"weird\":\"value\",\"secret\":\"NE_DOIT_PAS_FUITER\"}\n").unwrap();
+    let unknown_env = serde_json::json!({"rollout_path": unknown, "event": "Stop"}).to_string();
+    let (code, _, _) = vk(&home, &["capture", "--hook", "--client", "codex"], &unknown_env);
+    assert_eq!(code, Some(0));
+
+    let diag = std::fs::read_to_string(home.join("hook-diagnostics.log")).unwrap();
+    assert!(diag.contains("client=codex event=Stop status=queued"), "{diag}");
+    assert!(diag.contains("client=codex event=Stop status=unknown_transcript_format"), "{diag}");
+    assert!(!diag.contains("NE_DOIT_PAS_FUITER"), "{diag}");
+
+    // 3. `vk doctor` affiche le stockage SQLite (VK-06), la notice app.updates (VK-64) et le résumé des incidents hooks (VK-62).
+    let (code, out, err) = vk(&home, &["doctor"], "");
+    assert_eq!(code, Some(0), "{out}{err}");
+    assert!(out.contains("stockage SQLite : pages="), "{out}");
+    assert!(out.contains("freelist=") && out.contains("auto_vacuum="), "{out}");
+    assert!(out.contains("app.updates = true") && out.contains("GitHub Releases"), "{out}");
+    assert!(out.contains("diagnostics hooks : 1 incident(s) récent(s)") && out.contains("unknown_transcript_format=1"), "{out}");
+
+    // 4. `vk doctor --bundle` inclut aussi storage_stats, app_updates_notice et hook_diagnostics.
+    let (code, bundle_out, err) = vk(&home, &["doctor", "--bundle"], "");
+    assert_eq!(code, Some(0), "{bundle_out}{err}");
+    let v: serde_json::Value = serde_json::from_str(&bundle_out).unwrap();
+    assert!(v["storage_stats"]["page_count"].as_u64().unwrap_or(0) > 0);
+    assert!(v["app_updates_notice"].as_str().unwrap().contains("GitHub Releases"));
+    assert_eq!(v["hook_diagnostics"]["failure_count"].as_u64(), Some(1));
+}

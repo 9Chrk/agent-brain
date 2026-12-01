@@ -129,13 +129,32 @@ export function mockBackend(): Backend {
     pending_jobs: 1,
     pending_tokens: 1800,
     paused: paused ? [{ scope: "global" }] : [],
-    providers: [
-      { id: "ollama", kind: "local", model: "qwen2.5:7b", paused: false, enabled: !disabled.has("ollama"), priority: 100, has_key: true, tokens_today: 12400, cost_today: 0, tokens_month: 230000, cost_month: 0, calls_today: 9 },
-      { id: "anthropic", kind: "api", model: "modèle-fort", paused: false, enabled: !disabled.has("anthropic"), priority: 100, has_key: true, tokens_today: 4100, cost_today: 0.03, tokens_month: 61000, cost_month: 0.41, calls_today: 2 },
-    ],
+    providers: profile.providers.map((p) => {
+      const isOllama = p.id === "ollama";
+      return {
+        id: p.id,
+        kind: p.kind,
+        model: p.model_smart ?? p.model_fast ?? p.adapter ?? "—",
+        paused: false,
+        enabled: !disabled.has(p.id),
+        priority: p.priority ?? 100,
+        has_key: true,
+        key_error: null,
+        key_needs_confirm: false,
+        tokens_today: isOllama ? 12400 : 4100,
+        cost_today: isOllama ? 0 : 0.03,
+        tokens_month: isOllama ? 230000 : 61000,
+        cost_month: isOllama ? 0 : 0.41,
+        calls_today: isOllama ? 9 : 2,
+      };
+    }),
     vaults: profile.vaults.map((v) => [v.id, v.path, true] as [string, string, boolean]),
     allowed_hosts: [["anthropic", "https://api.anthropic.com:443"], ["ollama", "http://127.0.0.1:11434"]],
     profile_errors: [],
+    worker_error: null,
+    watcher_errors: {},
+    audit_errors: 0,
+    tool_missing: 0,
     ...notifCounts(),
   });
   const notifCounts = () => {
@@ -150,6 +169,10 @@ export function mockBackend(): Backend {
   const b: Backend = {
     status: async () => status(),
     listJobs: async (state, limit) => jobs.filter((j) => !state || j.state === state).slice(0, limit),
+    listJobsByStates: async (states, limit = 200, offset = 0) => {
+      const set = new Set(states);
+      return jobs.filter((j) => set.has(j.state)).slice(offset, offset + limit);
+    },
     submitPaths: async (paths, vault) => {
       const created = paths.map((p, i) => job(`${Date.now().toString(16)}${i}`.slice(0, 16).padEnd(16, "0"), p.split(/[\\/]/).pop() ?? p, "queued", "detect"));
       created.forEach((j) => (j.vault = vault ?? "etude"));
@@ -158,7 +181,7 @@ export function mockBackend(): Backend {
         emit({ type: "job_updated", job: j });
         simulate(j);
       });
-      return created;
+      return { added: created, duplicates: [], rejected: [], directories: [], truncated: 0 };
     },
     submitText: async (title) => {
       const j = job(Date.now().toString(16).padEnd(16, "0"), `${title}.md`, "queued", "detect");
@@ -193,7 +216,7 @@ export function mockBackend(): Backend {
       const j = jobs.find((x) => x.id === id);
       if (j) j.state = "cancelled";
     },
-    sendToInbox: async (id) => b.approve(id),
+    sendToInbox: async (id, _expectedRevision) => b.approve(id),
     retry: async () => {},
     ackJobs: async (ids, acked) => {
       const set = new Set(ids);
@@ -235,17 +258,17 @@ export function mockBackend(): Backend {
         j.last_error = "purgé";
         emit({ type: "job_updated", job: j });
       }
-      return { reverted, kept: [], archive_removed: true, archive_note: null };
+      return { reverted, kept: [], archive_removed: true, archive_note: null, errors: [] };
     },
     setPriority: async () => {},
     history: async () => MOCK_HISTORY,
-    historyDiff: async (_job, path) =>
+    historyDiff: async (_job, path, vault) =>
       path.startsWith("01-Cours/Algèbre")
-        ? { path, kind: "created", before: null, after: "# Algèbre — chapitre 3\n\n## Définitions\n- Un sous-groupe…", changed_since: false }
-        : { path, kind: "modified", before: "# Groupes\n", after: "# Groupes\n\nVoir [[Algèbre — chapitre 3]].\n", changed_since: false },
-    openInObsidian: async () => {},
-    undoJob: async () => [1, []],
-    undoHours: async () => [3, []],
+        ? { vault: vault ?? "etude", path, kind: "created", before: null, after: "# Algèbre — chapitre 3\n\n## Définitions\n- Un sous-groupe…", changed_since: false }
+        : { vault: vault ?? "etude", path, kind: "modified", before: "# Groupes\n", after: "# Groupes\n\nVoir [[Algèbre — chapitre 3]].\n", changed_since: false },
+    openInObsidian: async (_job, _path, _vault) => {},
+    undoJob: async () => ({ reverted: 1, reverted_paths: [], conflicts: [], errors: [] }),
+    undoHours: async () => ({ reverted: 3, reverted_paths: [], conflicts: [], errors: [] }),
     explainRoute: async (fileName, text) => ({
       classification: { kind: /\.(rs|py|ts)$/.test(fileName) ? "code" : "cours", lang: "fr", sensitivity: "public", length: text.length > 20000 ? "long" : text.length > 2000 ? "medium" : "short", has_code: false, has_math: false, source: "heuristic" },
       route: null,
@@ -275,6 +298,15 @@ export function mockBackend(): Backend {
       if (enabled) disabled.delete(id);
       else disabled.add(id);
     },
+    confirmSecretBinding: async () => {},
+    removeProvider: async (id, _deleteSecret) => {
+      if (!profile.providers.some((x) => x.id === id)) throw new Error(`fournisseur inconnu : ${id}`);
+      profile = { ...profile, providers: profile.providers.filter((x) => x.id !== id) };
+      disabled.delete(id);
+    },
+    recoveryStatus: async () => null,
+    readRawProfile: async () => b.getProfile(),
+    repairProfile: async (toml) => b.saveProfile(toml),
     setPause: async (scope, p) => {
       if ("scope" in scope && scope.scope === "global") paused = p;
       emit({ type: "pause_changed", scope, paused: p });
@@ -361,9 +393,11 @@ export function mockBackend(): Backend {
       acked_at: null,
       last_error: null,
     }),
-    backupVaults: async (vault) => [`${vault ?? "perso"} : instantané Git enregistré (démo)`],
+    backupVaults: async (vault) => [
+      { vault: vault ?? "perso", files: 2, committed: true, skipped_no_repo: false, pushed: null, error: null },
+    ],
     reindexNotes: async () => MOCK_NOTE_COUNT,
-    cortexGraph: async () => ({ vaults: [], nodes: [], edges: [], total_notes: 0 }),
+    cortexGraph: async () => ({ vaults: [], nodes: [], edges: [], total_notes: 0, truncated: false, ambiguous_links: 0, unresolved_links: 0 }),
     questionnaire: async () => questions,
     finishOnboarding: async () => null,
     scanVaultPath: async (path) => {
@@ -413,8 +447,8 @@ const MOCK_HISTORY: HistoryEntry[] = [
     vault_id: "etude",
     last_error: null,
     files: [
-      { path: "01-Cours/Algèbre — chapitre 3.md", kind: "created", reverted: false },
-      { path: "01-Cours/Groupes.md", kind: "modified", reverted: false },
+      { vault: "etude", vault_name: "ULBVault", path: "01-Cours/Algèbre — chapitre 3.md", kind: "created", reverted: false },
+      { vault: "etude", vault_name: "ULBVault", path: "01-Cours/Groupes.md", kind: "modified", reverted: false },
     ],
   },
   {
@@ -425,6 +459,6 @@ const MOCK_HISTORY: HistoryEntry[] = [
     vault_name: "PersonalVault",
     vault_id: "perso",
     last_error: null,
-    files: [{ path: "04-Admin/Facture EDF.md", kind: "created", reverted: true }],
+    files: [{ vault: "perso", vault_name: "PersonalVault", path: "04-Admin/Facture EDF.md", kind: "created", reverted: true }],
   },
 ];

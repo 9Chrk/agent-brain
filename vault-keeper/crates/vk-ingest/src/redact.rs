@@ -16,11 +16,17 @@ pub const BUILTIN: &[(&str, &str)] = &[
     ("github_token", r"gh[pousr]_[A-Za-z0-9]{30,}"),
     ("github_pat", r"github_pat_[A-Za-z0-9_]{40,}"),
     ("aws_access_key", r"\bAKIA[0-9A-Z]{16}\b"),
+    ("aws_sts_key", r"\bASIA[0-9A-Z]{16}\b"),
     ("google_api_key", r"\bAIza[0-9A-Za-z_-]{35}\b"),
     ("slack_token", r"xox[baprs]-[A-Za-z0-9-]{10,}"),
     ("jwt", r"eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{10,}"),
-    ("assignment", r#"(?i)(password|mot de passe|passwd|api[_-]?key|secret|token)\s*[:=]\s*["']?[A-Za-z0-9_\-+/=.]{12,}"#),
-    ("private_key", r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|\z)"),
+    ("bearer_token", r"(?i)authorization\s*:\s*bearer\s+\S{12,}"),
+    ("url_credentials", r#"[a-zA-Z][a-zA-Z0-9+.-]*://[^:\s/@"']+:[^@\s/"']+@"#),
+    (
+        "assignment",
+        r##"(?i)(?:password|mot de passe|passwd|api[_-]?key|secret|token)["']?\s*[:=]\s*(?:"[^"\r\n]{8,}"|'[^'\r\n]{8,}'|[^\s"'`]{8,})"##,
+    ),
+    ("private_key", r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|\z)"),
     ("credit_card", r"\b(?:\d[ -]?){13,19}\b"),
 ];
 
@@ -113,7 +119,8 @@ impl Redactor {
             found.extend(hits);
         }
         if self.entropy {
-            let tok = Regex::new(r"[A-Za-z0-9+/_=-]{32,}").expect("regex");
+            static ENTROPY_RE: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+            let tok = ENTROPY_RE.get_or_init(|| Regex::new(r"[A-Za-z0-9+/_=-]{32,}").expect("regex"));
             let mut hits = vec![];
             let replaced = tok.replace_all(&out, |c: &regex::Captures<'_>| {
                 let m = &c[0];
@@ -165,6 +172,28 @@ mod tests {
                 assert!(fi.preview.chars().count() <= 5);
             }
         }
+    }
+
+    #[test]
+    fn masks_extended_secret_formats() {
+        let r = Redactor::default();
+        let cases = [
+            (r#"{"password": "my_secret_pass_123"}"#, "my_secret_pass_123"),
+            ("password = P@ssw0rd!2026#Secret", "P@ssw0rd!2026#Secret"),
+            ("-----BEGIN PGP PRIVATE KEY BLOCK-----\nlQOYBFtestkey\n-----END PGP PRIVATE KEY BLOCK-----", "lQOYBFtestkey"),
+            ("postgres://admin:S3cr3t!Pass@db.internal:5432/prod", "S3cr3t!Pass"),
+            ("Authorization: Bearer opaque_token_9876543210", "opaque_token_9876543210"),
+            ("clé temporaire ASIAIOSFODNN7EXAMPLE ici", "ASIAIOSFODNN7EXAMPLE"),
+        ];
+        for (input, secret) in cases {
+            let (out, findings) = r.redact(input);
+            assert!(out.contains(MASK), "non masqué : {input} → {out}");
+            assert!(!out.contains(secret), "secret résiduel : {input} → {out}");
+            assert!(!findings.is_empty(), "aucun finding pour {input}");
+        }
+        // Faux positifs : URL normale avec port et @ dans le chemin non masquée
+        let safe_url = "https://example.com:8080/users/@alice";
+        assert_eq!(r.redact(safe_url).0, safe_url);
     }
 
     #[test]

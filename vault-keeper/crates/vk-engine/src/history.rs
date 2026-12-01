@@ -59,9 +59,12 @@ impl Engine {
             .collect()
     }
 
-    fn entry_for(&self, job: &str, path: &str) -> VkResult<(bool, UndoEntry)> {
+    fn entry_for(&self, job: &str, vault: Option<&str>, path: &str) -> VkResult<(bool, UndoEntry)> {
         let want = path.replace('\\', "/");
-        self.job_entries(job)?.into_iter().find(|(_, u)| u.path == want).ok_or_else(|| VkError::Other("fichier étranger à ce job".into()))
+        self.job_entries(job)?
+            .into_iter()
+            .find(|(_, u)| u.path == want && vault.is_none_or(|v| u.vault == v))
+            .ok_or_else(|| VkError::Other("fichier étranger à ce job".into()))
     }
 
     /// Jobs terminés (appliqués, échoués, annulés), plus récents d'abord, avec leurs fichiers écrits.
@@ -70,10 +73,11 @@ impl Engine {
         for j in self.queue.list_states(&HISTORY_STATES, limit)? {
             let mut files: Vec<HistoryFile> = vec![];
             for (reverted, u) in self.job_entries(&j.id)? {
-                if files.iter().any(|f| f.path == u.path) {
+                if files.iter().any(|f| f.vault == u.vault && f.path == u.path) {
                     continue;
                 }
-                files.push(HistoryFile { path: u.path.clone(), kind: kind_of(&u), reverted });
+                let vault_name = self.vault_folder_name(&u.vault);
+                files.push(HistoryFile { vault: u.vault.clone(), vault_name, path: u.path.clone(), kind: kind_of(&u), reverted });
             }
             out.push(HistoryEntry {
                 job_id: j.id.clone(),
@@ -89,17 +93,31 @@ impl Engine {
         Ok(out)
     }
 
-    /// Diff d'un fichier écrit par `job`. `path` doit figurer dans le journal du job.
+    /// Diff d'un fichier écrit par `job` (compatible sans coffre explicite).
     pub fn history_diff(&self, job: &str, path: &str) -> VkResult<HistoryDiff> {
-        let (_, u) = self.entry_for(job, path)?;
-        let after = self.open_vault(&u.vault)?.read(&u.path)?;
-        let changed_since = after.as_deref().map(|c| vk_vault::sha256_hex(c.as_bytes())) != Some(u.after_sha.clone());
-        Ok(HistoryDiff { path: u.path.clone(), kind: kind_of(&u), before: u.before.clone(), after, changed_since })
+        self.history_diff_in(job, None, path)
     }
 
-    /// URL `obsidian://` d'un fichier écrit par `job` (chemin validé contre le journal du job).
+    /// Diff d'un fichier écrit par `job` dans un coffre optionnellement précisé.
+    /// `after` reflète l'état courant du coffre ; `changed_since` signale toute
+    /// édition ou suppression ultérieure (empreinte calculée sur les octets bruts).
+    pub fn history_diff_in(&self, job: &str, vault: Option<&str>, path: &str) -> VkResult<HistoryDiff> {
+        let (_, u) = self.entry_for(job, vault, path)?;
+        let v = self.open_vault(&u.vault)?;
+        let after = v.read(&u.path)?;
+        let current_sha = v.fingerprint(&u.path)?;
+        let changed_since = current_sha.as_deref() != Some(u.after_sha.as_str());
+        Ok(HistoryDiff { vault: u.vault.clone(), path: u.path.clone(), kind: kind_of(&u), before: u.before.clone(), after, changed_since })
+    }
+
+    /// URL `obsidian://` d'un fichier écrit par `job` (compatible sans coffre explicite).
     pub fn obsidian_url_for(&self, job: &str, path: &str) -> VkResult<String> {
-        let (_, u) = self.entry_for(job, path)?;
+        self.obsidian_url_for_in(job, None, path)
+    }
+
+    /// URL `obsidian://` d'un fichier écrit par `job` dans un coffre optionnellement précisé.
+    pub fn obsidian_url_for_in(&self, job: &str, vault: Option<&str>, path: &str) -> VkResult<String> {
+        let (_, u) = self.entry_for(job, vault, path)?;
         let name = self.vault_folder_name(&u.vault).ok_or_else(|| VkError::Config(format!("coffre inconnu : {}", u.vault)))?;
         Ok(obsidian_url(&name, &u.path))
     }

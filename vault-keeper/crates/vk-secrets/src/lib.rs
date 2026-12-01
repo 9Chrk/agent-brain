@@ -53,6 +53,11 @@ pub trait SecretStore: Send + Sync {
     fn set(&self, provider_id: &str, value: &str) -> VkResult<()>;
     fn delete(&self, provider_id: &str) -> VkResult<()>;
     fn has(&self, provider_id: &str) -> bool;
+    /// Vérifie si une clé est présente sans jamais retourner ni loguer sa valeur.
+    /// Distingue l'absence (`Ok(false)`) d'une erreur du trousseau (`Err`).
+    fn check(&self, id: &str) -> VkResult<bool> {
+        self.reveal_for_provider(id).map(|s| s.is_some())
+    }
     /// Lecture : réservée au client HTTP de `vk-llm`.
     fn reveal_for_provider(&self, provider_id: &str) -> VkResult<Option<Secret>>;
 }
@@ -69,6 +74,14 @@ fn check_value(v: &str) -> VkResult<()> {
         return Err(VkError::Config("clé vide, trop longue ou avec retour à la ligne".into()));
     }
     Ok(())
+}
+
+fn map_keyring_lookup(res: Result<String, keyring::Error>) -> VkResult<Option<Secret>> {
+    match res {
+        Ok(p) => Ok(Some(Secret::new(p))),
+        Err(keyring::Error::NoEntry) => Ok(None),
+        Err(e) => Err(VkError::Other(format!("trousseau : {e}"))),
+    }
 }
 
 /// Implémentation trousseau OS.
@@ -89,15 +102,14 @@ impl SecretStore for Keyring {
         }
     }
     fn has(&self, id: &str) -> bool {
-        self.reveal_for_provider(id).map(|s| s.is_some()).unwrap_or(false)
+        self.check(id).unwrap_or(false)
+    }
+    fn check(&self, id: &str) -> VkResult<bool> {
+        self.reveal_for_provider(id).map(|s| s.is_some())
     }
     fn reveal_for_provider(&self, id: &str) -> VkResult<Option<Secret>> {
         check_id(id)?;
-        match keyring::Entry::new(SERVICE, id).and_then(|e| e.get_password()) {
-            Ok(p) => Ok(Some(Secret::new(p))),
-            Err(keyring::Error::NoEntry) => Ok(None),
-            Err(e) => Err(VkError::Other(format!("trousseau : {e}"))),
-        }
+        map_keyring_lookup(keyring::Entry::new(SERVICE, id).and_then(|e| e.get_password()))
     }
 }
 
@@ -118,6 +130,9 @@ impl SecretStore for MemoryStore {
     }
     fn has(&self, id: &str) -> bool {
         self.0.lock().unwrap_or_else(|p| p.into_inner()).contains_key(id)
+    }
+    fn check(&self, id: &str) -> VkResult<bool> {
+        Ok(self.0.lock().unwrap_or_else(|p| p.into_inner()).contains_key(id))
     }
     fn reveal_for_provider(&self, id: &str) -> VkResult<Option<Secret>> {
         Ok(self.0.lock().unwrap_or_else(|p| p.into_inner()).get(id).cloned().map(Secret::new))
@@ -149,13 +164,66 @@ mod tests {
     fn memory_store_roundtrip_and_validation() {
         let m = MemoryStore::default();
         assert!(!m.has("anthropic"));
+        assert!(!m.check("anthropic").unwrap());
         m.set("anthropic", "  key-123  ").unwrap();
         assert!(m.has("anthropic"));
+        assert!(m.check("anthropic").unwrap());
         assert_eq!(m.reveal_for_provider("anthropic").unwrap().unwrap().expose(), "key-123");
         assert!(m.set("../evil", "x").is_err());
         assert!(m.set("ok", "a\nb").is_err());
         assert!(m.set("ok", "   ").is_err());
         m.delete("anthropic").unwrap();
         assert!(!m.has("anthropic"));
+        assert!(!m.check("anthropic").unwrap());
+    }
+
+    struct StubStore {
+        mode: &'static str,
+    }
+
+    impl SecretStore for StubStore {
+        fn set(&self, _: &str, _: &str) -> VkResult<()> {
+            Ok(())
+        }
+        fn delete(&self, _: &str) -> VkResult<()> {
+            Ok(())
+        }
+        fn has(&self, id: &str) -> bool {
+            self.check(id).unwrap_or(false)
+        }
+        fn reveal_for_provider(&self, _: &str) -> VkResult<Option<Secret>> {
+            match self.mode {
+                "present" => Ok(Some(Secret::new("secret-value"))),
+                "missing" => Ok(None),
+                _ => Err(VkError::Other("trousseau verrouillé".into())),
+            }
+        }
+    }
+
+    #[test]
+    fn default_check_distinguishes_missing_present_and_error() {
+        let present = StubStore { mode: "present" };
+        assert!(present.check("openai").unwrap());
+        assert!(present.has("openai"));
+
+        let missing = StubStore { mode: "missing" };
+        assert!(!missing.check("openai").unwrap());
+        assert!(!missing.has("openai"));
+
+        let locked = StubStore { mode: "locked" };
+        assert!(matches!(locked.check("openai"), Err(VkError::Other(msg)) if msg.contains("verrouillé")));
+        assert!(!locked.has("openai"));
+    }
+
+    #[test]
+    fn keyring_lookup_distinguishes_no_entry_from_error() {
+        assert!(map_keyring_lookup(Ok("tok".into())).unwrap().is_some());
+        assert!(map_keyring_lookup(Err(keyring::Error::NoEntry)).unwrap().is_none());
+        let err = map_keyring_lookup(Err(keyring::Error::NoStorageAccess(Box::new(std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            "keyring locked",
+        )))));
+        assert!(matches!(err, Err(VkError::Other(msg)) if msg.contains("trousseau")));
+        assert!(matches!(Keyring.check("../bad"), Err(VkError::Config(_))));
     }
 }

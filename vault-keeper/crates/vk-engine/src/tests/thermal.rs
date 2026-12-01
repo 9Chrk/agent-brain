@@ -189,3 +189,51 @@ fn local_first_without_routing_waits_instead_of_using_cloud() {
     assert_eq!(job(&env, &j.id).state, JobState::Paused);
     assert_eq!((cloud.calls(), local.calls()), (0, 0));
 }
+
+#[test]
+fn transient_requeue_failure_reconciles_on_next_cool_tick_and_keeps_source_paused() {
+    let (env, cloud, local) = routed_to_local();
+    env.e.set_system_probe(probe(&[ThermalLevel::Critical, ThermalLevel::Nominal]));
+    assert!(env.e.thermal_tick_at(1_000).unwrap());
+    assert_eq!(env.e.thermal_status().regime, Regime::Paused);
+
+    // Un job sur source active (bloqué uniquement par la pause thermique) et un job sur source en pause.
+    let j_thermal = drop_file(&env, "thermal.md", "texte court");
+    let src_file = env.inbox.join("source_paused.md");
+    std::fs::write(&src_file, "autre texte court").unwrap();
+    let (j_source, _) = env.e.submit_file(&src_file, SourceKind::Watcher { id: "inbox".into() }, None).unwrap();
+    env.e.set_pause(PauseScope::Source("inbox".into()), true).unwrap();
+
+    env.e.run_until_idle(10).unwrap();
+    assert_eq!(job(&env, &j_thermal.id).state, JobState::Paused);
+    assert_eq!(job(&env, &j_source.id).state, JobState::Paused);
+    assert!(job(&env, &j_source.id).stage >= Stage::Classify);
+
+    // Refroidissement avec échec transitoire de la remise en file : le gouverneur sort de `Paused`,
+    // mais `pending_requeue` reste armé.
+    assert!(!env.e.thermal_tick_at(2_000).unwrap());
+    env.e.fail_next_thermal_requeue();
+    let t1 = 2_000 + MIN_DWELL_MS;
+    let err = env.e.thermal_tick_at(t1).unwrap_err();
+    assert!(err.to_string().contains("reprise thermique"), "{err}");
+    assert_eq!(env.e.thermal_status().regime, Regime::Minimal);
+    assert_eq!(job(&env, &j_thermal.id).state, JobState::Paused);
+    assert_eq!(job(&env, &j_source.id).state, JobState::Paused);
+
+    // Tick suivant à la MÊME température froide (`changed == false`) : réconcilie la reprise,
+    // remet en file le job bloqué thermiquement tout en laissant le job de la source en pause.
+    assert!(!env.e.thermal_tick_at(t1 + 1_000).unwrap());
+    assert_eq!(env.e.thermal_status().regime, Regime::Minimal);
+    assert_eq!(job(&env, &j_thermal.id).state, JobState::Queued);
+    assert_eq!(job(&env, &j_source.id).state, JobState::Paused);
+
+    // Une fois la réconciliation réussie, `pending_requeue` est bien remis à `false` :
+    // un tick suivant n'invoque plus `requeue_paused_jobs`.
+    env.e.fail_next_thermal_requeue();
+    assert!(!env.e.thermal_tick_at(t1 + 2_000).unwrap());
+
+    env.e.run_until_idle(10).unwrap();
+    assert_eq!(job(&env, &j_thermal.id).state, JobState::Applied, "{:?}", job(&env, &j_thermal.id).last_error);
+    assert_eq!(job(&env, &j_source.id).state, JobState::Paused);
+    assert_eq!((local.calls(), cloud.calls()), (1, 0));
+}

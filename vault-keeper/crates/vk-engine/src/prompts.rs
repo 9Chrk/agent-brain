@@ -18,16 +18,40 @@ pub fn template(e: &Engine, name: &str) -> VkResult<String> {
     Err(VkError::Config(format!("prompt introuvable : {name}")))
 }
 
-pub fn render(e: &Engine, name: &str, folders: &[String], inbox: &str, language: &str, catalog: &[String]) -> VkResult<String> {
-    let lang = match language {
+pub(crate) fn lang_label(language: &str) -> &str {
+    match language {
         "en" => "anglais",
         "fr" => "français",
         other => other,
-    };
+    }
+}
+
+/// Remplacement en une seule passe (gauche → droite) des jetons `{{cle}}` :
+/// une valeur substituée contenant elle-même `{{autre}}` n'est jamais ré-interprétée (VK-96).
+pub(crate) fn substitute_once(tpl: &str, vars: &[(&str, &str)]) -> String {
+    let mut out = String::with_capacity(tpl.len());
+    let mut rest = tpl;
+    while let Some(start) = rest.find("{{") {
+        out.push_str(&rest[..start]);
+        let after_open = &rest[start + 2..];
+        if let Some(end) = after_open.find("}}") {
+            let key = &after_open[..end];
+            if let Some((_, val)) = vars.iter().find(|(k, _)| *k == key) {
+                out.push_str(val);
+                rest = &after_open[end + 2..];
+                continue;
+            }
+        }
+        out.push('{');
+        rest = &rest[start + 1..];
+    }
+    out.push_str(rest);
+    out
+}
+
+pub fn render(e: &Engine, name: &str, folders: &[String], inbox: &str, language: &str, catalog: &[String]) -> VkResult<String> {
+    let lang = lang_label(language);
+    let folders_str = folders.join(", ");
     let cat = if catalog.is_empty() { "(aucune)".to_string() } else { catalog.join(", ") };
-    Ok(template(e, name)?
-        .replace("{{folders}}", &folders.join(", "))
-        .replace("{{inbox}}", inbox)
-        .replace("{{language}}", lang)
-        .replace("{{catalog}}", &cat))
+    Ok(substitute_once(&template(e, name)?, &[("folders", &folders_str), ("inbox", inbox), ("language", lang), ("catalog", &cat)]))
 }

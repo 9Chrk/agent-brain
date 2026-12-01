@@ -97,6 +97,12 @@ pub struct ApplyReport {
     pub undo: Vec<UndoEntry>,
 }
 
+#[derive(Debug, Clone, Default)]
+pub struct NoteScan {
+    pub notes: Vec<String>,
+    pub errors: Vec<String>,
+}
+
 #[derive(Debug, Clone)]
 pub struct Vault {
     pub id: String,
@@ -250,13 +256,24 @@ impl Vault {
         Ok(out)
     }
 
-    pub fn read(&self, rel: &str) -> VkResult<Option<String>> {
+    pub fn read_bytes(&self, rel: &str) -> VkResult<Option<Vec<u8>>> {
         let p = self.jail(rel)?;
         match fs::read(&p) {
-            Ok(b) => Ok(Some(String::from_utf8_lossy(&b).into_owned())),
+            Ok(b) => Ok(Some(b)),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
             Err(e) => Err(VkError::Other(format!("{rel}: {e}"))),
         }
+    }
+
+    pub fn read_utf8_strict(&self, rel: &str) -> VkResult<Option<String>> {
+        match self.read_bytes(rel)? {
+            Some(b) => String::from_utf8(b).map(Some).map_err(|_| VkError::InvalidOutput(format!("{rel} : encodage non UTF-8"))),
+            None => Ok(None),
+        }
+    }
+
+    pub fn read(&self, rel: &str) -> VkResult<Option<String>> {
+        Ok(self.read_bytes(rel)?.map(|b| String::from_utf8_lossy(&b).into_owned()))
     }
 
     pub fn exists(&self, rel: &str) -> bool {
@@ -265,7 +282,7 @@ impl Vault {
 
     /// Empreinte actuelle d'un fichier (None s'il n'existe pas).
     pub fn fingerprint(&self, rel: &str) -> VkResult<Option<String>> {
-        Ok(self.read(rel)?.map(|c| sha256_hex(c.as_bytes())))
+        Ok(self.read_bytes(rel)?.map(|b| sha256_hex(&b)))
     }
 
     /// Verrou exclusif du coffre (utile pour sérialiser `git` avec les écritures atomiques).
@@ -304,18 +321,36 @@ impl Vault {
     }
 
     /// Archive le fichier brut, **immuable** : `archive_dir/AAAA/MM/<sha8>-<nom>`.
-    /// Si l'archive existe déjà (même contenu), ne fait rien.
+    /// Si l'archive existe déjà avec le même contenu (SHA-256 identique), la réutilise ;
+    /// en cas de collision ou fichier modifié, alloue un chemin disambigué sans écraser.
     pub fn archive_raw(&self, bytes: &[u8], name: &str, date_ym: (&str, &str)) -> VkResult<String> {
         let sha = sha256_hex(bytes);
         let safe = render::slugify(name, 100);
-        let rel = format!("{}/{}/{}/{}-{}", self.archive_dir, date_ym.0, date_ym.1, &sha[..8], safe);
-        let abs = self.jail(&rel)?;
-        if abs.exists() {
-            return Ok(rel);
-        }
+        let dir = format!("{}/{}/{}", self.archive_dir, date_ym.0, date_ym.1);
         let _g = self.lock()?;
-        self.atomic_write(&abs, bytes)?;
-        Ok(rel)
+        for attempt in 0u32.. {
+            let rel = match attempt {
+                0 => format!("{dir}/{}-{safe}", &sha[..8]),
+                1 => format!("{dir}/{sha}-{safe}"),
+                n => format!("{dir}/{sha}-{n}-{safe}"),
+            };
+            let abs = self.jail(&rel)?;
+            match fs::read(&abs) {
+                Ok(existing) => {
+                    if sha256_hex(&existing) == sha {
+                        return Ok(rel);
+                    }
+                    continue;
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    self.atomic_write(&abs, bytes)?;
+                    return Ok(rel);
+                }
+                Err(_) if abs.is_dir() => continue,
+                Err(e) => return Err(VkError::Other(format!("{rel}: {e}"))),
+            }
+        }
+        Err(VkError::Other("impossible d'allouer un chemin d'archive".into()))
     }
 
     /// « Purger » : supprime l'archive brute d'un job. **Seule suppression hors
@@ -369,7 +404,7 @@ impl Vault {
             }
             let current: Option<String> = match state.get(&target) {
                 Some((_, after, _)) => Some(after.clone()),
-                None => self.read(&target)?,
+                None => self.read_utf8_strict(&target)?,
             };
             if let Some(c) = &current {
                 if render::is_locked(c) {
@@ -577,78 +612,243 @@ impl Vault {
         self.revert_unlocked(u)
     }
 
+    /// Annule une op appliquée de manière idempotente : si le disque est déjà dans
+    /// l'état restauré, renvoie `Ok(())` ; sinon délègue à `revert_unlocked` (qui
+    /// refuse `Conflict` en cas de modification externe).
+    pub fn revert_reconciling(&self, u: &UndoEntry) -> VkResult<()> {
+        if u.vault != self.id {
+            return Err(VkError::Other("mauvais coffre".into()));
+        }
+        let _g = self.lock()?;
+        let abs = self.jail(&u.path)?;
+        let dst = match fs::read(&abs) {
+            Ok(bytes) => Some(bytes),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(e) => return Err(VkError::Other(format!("{}: {e}", u.path))),
+        };
+        if let Some(src) = &u.moved_from {
+            if dst.is_none() {
+                let src_abs = self.jail(src)?;
+                match fs::read(&src_abs) {
+                    Ok(bytes) if sha256_hex(&bytes) == u.after_sha => return Ok(()),
+                    Ok(_) => {}
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(e) => return Err(VkError::Other(format!("{src}: {e}"))),
+                }
+            }
+        } else {
+            match (&u.before, &dst) {
+                (None, None) => return Ok(()),
+                (Some(b), Some(bytes)) if bytes.as_slice() == b.as_bytes() => return Ok(()),
+                _ => {}
+            }
+        }
+        self.revert_unlocked(u)
+    }
+
     fn revert_unlocked(&self, u: &UndoEntry) -> VkResult<()> {
         if u.vault != self.id {
             return Err(VkError::Other("mauvais coffre".into()));
         }
         let abs = self.jail(&u.path)?;
-        let current = fs::read(&abs).ok();
-        match &current {
-            Some(c) if sha256_hex(c) == u.after_sha => {}
-            Some(_) => return Err(VkError::Conflict(u.path.clone())),
-            None => return Ok(()), // déjà supprimé par l'utilisateur
+        let current = match fs::read(&abs) {
+            Ok(bytes) => bytes,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()), // déjà supprimé par l'utilisateur
+            Err(e) => return Err(VkError::Other(format!("{}: {e}", u.path))),
+        };
+        if sha256_hex(&current) != u.after_sha {
+            return Err(VkError::Conflict(u.path.clone()));
         }
         if let Some(src) = &u.moved_from {
             let src_abs = self.jail(src)?;
-            if src_abs.exists() {
-                return Err(VkError::Conflict(src.clone()));
+            match fs::read(&src_abs) {
+                Ok(existing) => {
+                    if sha256_hex(&existing) != u.after_sha {
+                        return Err(VkError::Conflict(src.clone()));
+                    }
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    self.atomic_write(&src_abs, &current)?;
+                }
+                Err(e) => return Err(VkError::Other(format!("{src}: {e}"))),
             }
-            if let Some(c) = &current {
-                self.atomic_write(&src_abs, c)?;
-            }
-            let _ = fs::remove_file(&abs);
-            return Ok(());
+            return match fs::remove_file(&abs) {
+                Ok(()) => Ok(()),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                Err(e) => Err(VkError::Other(format!("{}: {e}", u.path))),
+            };
         }
         match &u.before {
             Some(b) => self.atomic_write(&abs, b.as_bytes()),
             // Fichier créé par l'app : l'annulation le retire (seule suppression autorisée).
-            None => fs::remove_file(&abs).map_err(|e| VkError::Other(e.to_string())),
+            None => match fs::remove_file(&abs) {
+                Ok(()) => Ok(()),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                Err(e) => Err(VkError::Other(format!("{}: {e}", u.path))),
+            },
         }
+    }
+
+    /// Met à jour `.obsidian/graph.json` sous verrou avec vérification d'empreinte
+    /// optionnelle, lecture UTF-8 stricte, validation JSON et journal d'intention
+    /// persisté **avant** l'écriture atomique (rollback en cas d'échec disque).
+    pub fn update_graph_config_with_intent<T, P>(
+        &self,
+        expected_before_sha: Option<&str>,
+        transform: T,
+        persist: P,
+    ) -> VkResult<Option<UndoEntry>>
+    where
+        T: FnOnce(Option<&str>) -> VkResult<String>,
+        P: FnOnce(&ApplyReport) -> VkResult<()>,
+    {
+        let rel = ".obsidian/graph.json";
+        let abs = self.jail(rel)?;
+        let _g = self.lock()?;
+        let before = self.read_utf8_strict(rel)?;
+        if let Some(expected) = expected_before_sha {
+            let actual = before.as_deref().map(|s| sha256_hex(s.as_bytes()));
+            if actual.as_deref() != Some(expected) {
+                return Err(VkError::Conflict(rel.into()));
+            }
+        }
+        let after = transform(before.as_deref())?;
+        serde_json::from_str::<serde_json::Value>(&after).map_err(|e| VkError::InvalidOutput(format!("graph.json : {e}")))?;
+        if before.as_deref() == Some(after.as_str()) {
+            return Ok(None);
+        }
+        let entry =
+            UndoEntry { vault: self.id.clone(), path: rel.into(), before, after_sha: sha256_hex(after.as_bytes()), moved_from: None };
+        let report = ApplyReport { written: vec![rel.into()], skipped: vec![], undo: vec![entry.clone()] };
+        persist(&report)?;
+        if let Err(e) = self.atomic_write(&abs, after.as_bytes()) {
+            self.rollback_intent_unlocked(&report.undo)?;
+            return Err(e);
+        }
+        Ok(Some(entry))
     }
 
     /// Écrit `.obsidian/graph.json` (couleurs du graphe). Seul fichier hors
     /// note que l'app touche ; contenu JSON validé ; annulable.
     pub fn write_graph_config(&self, json: &str) -> VkResult<Option<UndoEntry>> {
         serde_json::from_str::<serde_json::Value>(json).map_err(|e| VkError::InvalidOutput(format!("graph.json : {e}")))?;
-        let rel = ".obsidian/graph.json";
-        let abs = self.jail(rel)?;
-        let _g = self.lock()?;
-        let before = fs::read_to_string(&abs).ok();
-        if before.as_deref() == Some(json) {
-            return Ok(None);
-        }
-        self.atomic_write(&abs, json.as_bytes())?;
-        Ok(Some(UndoEntry { vault: self.id.clone(), path: rel.into(), before, after_sha: sha256_hex(json.as_bytes()), moved_from: None }))
+        self.update_graph_config_with_intent(None, |_| Ok(json.to_string()), |_| Ok(()))
     }
 
-    /// Liste des notes `.md` (chemins relatifs sans extension), dossiers cachés exclus.
-    pub fn iter_notes(&self) -> Vec<String> {
-        let mut out = vec![];
+    fn display_rel(&self, p: &Path) -> String {
+        p.strip_prefix(&self.root)
+            .ok()
+            .filter(|r| !r.as_os_str().is_empty())
+            .map(|r| r.to_string_lossy().replace('\\', "/"))
+            .unwrap_or_else(|| ".".into())
+    }
+
+    /// Parcourt le coffre pour lister les notes `.md` (chemins relatifs sans extension,
+    /// dossiers cachés et symlinks exclus) tout en signalant les erreurs de parcours.
+    pub fn scan_notes(&self) -> NoteScan {
+        let mut notes = vec![];
+        let mut errors = vec![];
         let mut stack = vec![self.root.clone()];
         while let Some(d) = stack.pop() {
-            let Ok(rd) = fs::read_dir(&d) else { continue };
-            for e in rd.flatten() {
+            let rd = match fs::read_dir(&d) {
+                Ok(rd) => rd,
+                Err(e) => {
+                    errors.push(format!("{}: {e}", self.display_rel(&d)));
+                    continue;
+                }
+            };
+            for entry in rd {
+                let e = match entry {
+                    Ok(e) => e,
+                    Err(err) => {
+                        errors.push(format!("{}: {err}", self.display_rel(&d)));
+                        continue;
+                    }
+                };
                 let name = e.file_name().to_string_lossy().into_owned();
                 if name.starts_with('.') {
                     continue;
                 }
-                let Ok(ft) = e.file_type() else { continue };
+                let p = e.path();
+                let ft = match e.file_type() {
+                    Ok(ft) => ft,
+                    Err(err) => {
+                        errors.push(format!("{}: {err}", self.display_rel(&p)));
+                        continue;
+                    }
+                };
                 if ft.is_symlink() {
                     continue; // ne jamais suivre un lien hors coffre
                 }
-                let p = e.path();
                 if ft.is_dir() {
                     stack.push(p);
                 } else if name.ends_with(".md") {
                     if let Ok(rel) = p.strip_prefix(&self.root) {
                         let r = rel.to_string_lossy().replace('\\', "/");
-                        out.push(r.trim_end_matches(".md").to_string());
+                        notes.push(r.trim_end_matches(".md").to_string());
                     }
                 }
             }
         }
-        out.sort();
-        out
+        notes.sort();
+        errors.sort();
+        NoteScan { notes, errors }
+    }
+
+    /// Liste des notes `.md` (chemins relatifs sans extension), dossiers cachés exclus.
+    pub fn iter_notes(&self) -> Vec<String> {
+        self.scan_notes().notes
+    }
+
+    /// Parcourt les notes `.md` de manière déterministe et s'arrête dès que `max_entries`
+    /// notes sont collectées (renvoie `truncated = true` si d'autres notes existent,
+    /// sans parcourir le reste de l'arborescence).
+    pub fn iter_notes_bounded(&self, max_entries: usize) -> (Vec<String>, bool) {
+        enum Item {
+            Dir(PathBuf),
+            Note(String),
+        }
+        let mut out = Vec::with_capacity(max_entries.min(256));
+        let mut stack = vec![Item::Dir(self.root.clone())];
+        while let Some(item) = stack.pop() {
+            match item {
+                Item::Note(rel) => {
+                    if out.len() >= max_entries {
+                        return (out, true);
+                    }
+                    out.push(rel);
+                }
+                Item::Dir(d) => {
+                    let Ok(rd) = fs::read_dir(&d) else { continue };
+                    let mut children: Vec<(String, Item)> = vec![];
+                    for e in rd.flatten() {
+                        let name = e.file_name().to_string_lossy().into_owned();
+                        if name.starts_with('.') {
+                            continue;
+                        }
+                        let Ok(ft) = e.file_type() else { continue };
+                        if ft.is_symlink() {
+                            continue; // ne jamais suivre un lien hors coffre
+                        }
+                        let p = e.path();
+                        if ft.is_dir() {
+                            children.push((format!("{name}/"), Item::Dir(p)));
+                        } else if name.ends_with(".md") {
+                            if let Ok(rel) = p.strip_prefix(&self.root) {
+                                let r = rel.to_string_lossy().replace('\\', "/");
+                                let stem = name.trim_end_matches(".md").to_string();
+                                children.push((stem, Item::Note(r.trim_end_matches(".md").to_string())));
+                            }
+                        }
+                    }
+                    children.sort_by(|a, b| a.0.cmp(&b.0));
+                    for (_, child) in children.into_iter().rev() {
+                        stack.push(child);
+                    }
+                }
+            }
+        }
+        (out, false)
     }
 }
 

@@ -242,10 +242,13 @@ fn presets_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../presets")
 }
 
-fn engine() -> Result<Arc<Engine>> {
-    let paths = AppPaths::resolve()?;
+fn engine_for(paths: AppPaths) -> Result<Arc<Engine>> {
     let secrets: Arc<dyn vk_secrets::SecretStore> = Arc::from(vk_secrets::default_store());
     Ok(Engine::open(paths, presets_dir(), secrets)?)
+}
+
+fn engine() -> Result<Arc<Engine>> {
+    engine_for(AppPaths::resolve()?)
 }
 
 fn out<T: serde::Serialize>(json: bool, v: &T, human: impl FnOnce()) {
@@ -337,6 +340,9 @@ fn cmd_init(e: &Engine, answers: Option<PathBuf>, force: bool) -> Result<()> {
     let mut p = q.build_profile(&a, &presets, base)?;
     vk_onboarding::detect_folders(&mut p);
     e.set_profile(p.clone())?;
+    for v in &p.vaults {
+        e.bootstrap_vault(&v.id)?;
+    }
     println!("✓ profil écrit : {}", e.paths.profile().display());
     if let Some(Answer::Free(need)) = a.get(vk_onboarding::CUSTOM_NEEDS_ID) {
         if !need.trim().is_empty() {
@@ -731,31 +737,79 @@ fn export_profile(p: &Profile, path: &Path) -> Result<()> {
     Ok(())
 }
 
+fn auto_vacuum_label(v: u32) -> &'static str {
+    match v {
+        0 => "none",
+        1 => "full",
+        2 => "incremental",
+        _ => "unknown",
+    }
+}
+
+fn format_storage_stats(stats: &vk_queue::StorageStats) -> String {
+    let total_bytes = stats.page_count.saturating_mul(stats.page_size);
+    let by_state = if stats.artifacts_by_state.is_empty() {
+        "aucun".to_string()
+    } else {
+        stats.artifacts_by_state.iter().map(|(st, bytes)| format!("{st}={bytes} B")).collect::<Vec<_>>().join(", ")
+    };
+    format!(
+        "pages={} ({total_bytes} B), freelist={}, auto_vacuum={} ({}), artefacts par état : {by_state}",
+        stats.page_count,
+        stats.freelist_count,
+        auto_vacuum_label(stats.auto_vacuum),
+        stats.auto_vacuum
+    )
+}
+
+fn app_updates_notice(p: &Profile) -> Option<&'static str> {
+    p.app.updates.then_some(
+        "app.updates = true : ce réglage est actuellement réservé et ne déclenche aucune mise à jour automatique — les mises à jour s'effectuent manuellement via GitHub Releases",
+    )
+}
+
+fn format_hook_diag_notice(summary: &capture::HookDiagSummary) -> Option<String> {
+    if summary.failure_count == 0 {
+        return None;
+    }
+    let breakdown = summary.by_status.iter().map(|(st, n)| format!("{st}={n}")).collect::<Vec<_>>().join(", ");
+    Some(format!("{} incident(s) récent(s) dans {} ({breakdown})", summary.failure_count, summary.path.display()))
+}
+
+fn doctor_bundle_json(e: &Engine) -> Result<serde_json::Value> {
+    let p = e.profile();
+    let status = e.status()?;
+    let ocr = vk_agents::tools::ocr_status();
+    let storage_stats = e.queue.storage_stats().ok();
+    let hook_diagnostics = capture::summarize_hook_diagnostics(&e.paths);
+    let log_file = e.paths.logs_dir.join("vk.log");
+    let recent_logs: Vec<String> = std::fs::read_to_string(&log_file)
+        .map(|s| s.lines().rev().take(80).map(String::from).collect::<Vec<_>>().into_iter().rev().collect())
+        .unwrap_or_default();
+    Ok(serde_json::json!({
+        "version": env!("CARGO_PKG_VERSION"),
+        "os": std::env::consts::OS,
+        "arch": std::env::consts::ARCH,
+        "profile_exists": e.paths.profile().exists(),
+        "profile_errors": p.validate(),
+        "counts": status.counts,
+        "failed_open": status.failed_open,
+        "storage_stats": storage_stats,
+        "app_updates_notice": app_updates_notice(&p),
+        "hook_diagnostics": hook_diagnostics,
+        "vaults": p.vaults_health(),
+        "providers": status.providers,
+        "tools": vk_agents::tools::available(),
+        "agent_sandbox": vk_agents::agent_sandbox_label(),
+        "ocr": { "tesseract": ocr.tesseract, "fra": ocr.fra },
+        "legacy_coexistence": detect_legacy_coexistence(),
+        "recent_logs": recent_logs,
+    }))
+}
+
 fn doctor(e: &Engine, bundle: bool) -> Result<()> {
     if bundle {
-        let p = e.profile();
-        let status = e.status()?;
-        let ocr = vk_agents::tools::ocr_status();
-        let log_file = e.paths.logs_dir.join("vk.log");
-        let recent_logs: Vec<String> = std::fs::read_to_string(&log_file)
-            .map(|s| s.lines().rev().take(80).map(String::from).collect::<Vec<_>>().into_iter().rev().collect())
-            .unwrap_or_default();
-        let report = serde_json::json!({
-            "version": env!("CARGO_PKG_VERSION"),
-            "os": std::env::consts::OS,
-            "arch": std::env::consts::ARCH,
-            "profile_exists": e.paths.profile().exists(),
-            "profile_errors": p.validate(),
-            "counts": status.counts,
-            "failed_open": status.failed_open,
-            "vaults": p.vaults_health(),
-            "providers": status.providers,
-            "tools": vk_agents::tools::available(),
-            "agent_sandbox": vk_agents::agent_sandbox_label(),
-            "ocr": { "tesseract": ocr.tesseract, "fra": ocr.fra },
-            "legacy_coexistence": detect_legacy_coexistence(),
-            "recent_logs": recent_logs,
-        });
+        let report = doctor_bundle_json(e)?;
         println!("{}", serde_json::to_string_pretty(&report)?);
         return Ok(());
     }
@@ -814,6 +868,18 @@ fn doctor(e: &Engine, bundle: bool) -> Result<()> {
     println!("· agents détectés : {:?}", vk_agents::detect_agents().iter().map(|a| a.0.clone()).collect::<Vec<_>>());
     println!("· presets : {}", presets_dir().display());
     println!("· données : {}", e.paths.data_dir.display());
+    match e.queue.storage_stats() {
+        Ok(stats) => println!("· stockage SQLite : {}", format_storage_stats(&stats)),
+        Err(err) => println!("! stockage SQLite : indisponible ({err})"),
+    }
+    if let Some(notice) = app_updates_notice(&p) {
+        println!("! {notice}");
+    }
+    if let Some(summary) = capture::summarize_hook_diagnostics(&e.paths) {
+        if let Some(notice) = format_hook_diag_notice(&summary) {
+            println!("! diagnostics hooks : {notice}");
+        }
+    }
     for w in detect_legacy_coexistence() {
         println!("! coexistence legacy : {w}");
     }
@@ -853,4 +919,66 @@ fn detect_legacy_coexistence() -> Vec<String> {
         }
     }
     warns
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::disallowed_methods)]
+    use super::*;
+
+    #[test]
+    fn doctor_helpers_cover_storage_updates_and_hook_diagnostics() {
+        let stats = vk_queue::StorageStats {
+            page_count: 10,
+            freelist_count: 2,
+            page_size: 4096,
+            auto_vacuum: 2,
+            artifacts_by_key: vec![("raw".into(), 512)],
+            artifacts_by_state: vec![("queued".into(), 512), ("applied".into(), 128)],
+        };
+        let rendered = format_storage_stats(&stats);
+        assert!(rendered.contains("pages=10 (40960 B)"), "{rendered}");
+        assert!(rendered.contains("freelist=2"), "{rendered}");
+        assert!(rendered.contains("auto_vacuum=incremental (2)"), "{rendered}");
+        assert!(rendered.contains("queued=512 B, applied=128 B"), "{rendered}");
+
+        let p_default = Profile::parse("version = 2\n").unwrap();
+        assert!(app_updates_notice(&p_default).is_none());
+        let p_updates = Profile::parse("version = 2\n[app]\nupdates = true\n").unwrap();
+        let notice = app_updates_notice(&p_updates).unwrap();
+        assert!(notice.contains("app.updates") && notice.contains("GitHub Releases"), "{notice}");
+
+        let d = tempfile::tempdir().unwrap();
+        let paths = AppPaths::under(&d.path().join("vk-home"));
+        capture::record_hook_diag(&paths, "claude", "Stop", "queued", Some("job1"));
+        capture::record_hook_diag(&paths, "claude", "Stop", "skipped", Some("below_threshold"));
+        let clean = capture::summarize_hook_diagnostics(&paths).unwrap();
+        assert!(format_hook_diag_notice(&clean).is_none());
+
+        capture::record_hook_diag(&paths, "codex", "Stop", "unknown_transcript_format", None);
+        capture::record_hook_diag(&paths, "codex", "Stop", "engine_unavailable", None);
+        let with_failures = capture::summarize_hook_diagnostics(&paths).unwrap();
+        let diag_line = format_hook_diag_notice(&with_failures).unwrap();
+        assert!(diag_line.contains("2 incident(s) récent(s)"), "{diag_line}");
+        assert!(diag_line.contains("engine_unavailable=1"), "{diag_line}");
+        assert!(diag_line.contains("unknown_transcript_format=1"), "{diag_line}");
+    }
+
+    #[test]
+    fn doctor_bundle_includes_storage_updates_notice_and_hook_diag_summary() {
+        let d = tempfile::tempdir().unwrap();
+        let vault = d.path().join("Mem");
+        std::fs::create_dir_all(&vault).unwrap();
+        let paths = AppPaths::under(&d.path().join("vk-home"));
+        paths.ensure().unwrap();
+        let profile = format!("version = 2\n[app]\nupdates = true\n[[vaults]]\nid = 'mem'\npath = '{}'\n", vault.display());
+        std::fs::write(paths.profile(), profile).unwrap();
+        capture::record_hook_diag(&paths, "codex", "Stop", "missing_transcript_path", None);
+
+        let e = Engine::open(paths, presets_dir(), Arc::new(vk_secrets::MemoryStore::default())).unwrap();
+        let bundle = doctor_bundle_json(&e).unwrap();
+        assert!(bundle["storage_stats"]["page_count"].as_u64().unwrap_or(0) > 0);
+        assert!(bundle["app_updates_notice"].as_str().unwrap().contains("GitHub Releases"));
+        assert_eq!(bundle["hook_diagnostics"]["failure_count"].as_u64(), Some(1));
+    }
 }

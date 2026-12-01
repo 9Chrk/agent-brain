@@ -20,7 +20,9 @@ const ACTION_LABEL: Record<string, string> = { create: "créer une note", enrich
 export function Routing({ go }: ScreenProps) {
   const { b, toast } = useVk();
   const [p, setP] = useState<ProfileJson | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
+  const [profileRev, setProfileRev] = useState(0);
   const [tab, setTab] = useState<"dest" | "models">("dest");
   const [name, setName] = useState("");
   const [content, setContent] = useState("");
@@ -28,8 +30,33 @@ export function Routing({ go }: ScreenProps) {
   const [run, setRun] = useState(0);
 
   useEffect(() => {
-    b?.profileJson().then(setP);
-  }, [b]);
+    if (!b) return;
+    let cancelled = false;
+    setLoadError(null);
+    b.profileJson()
+      .then((prof) => {
+        if (cancelled) return;
+        setP(prof);
+      })
+      .catch((er) => {
+        if (cancelled) return;
+        setLoadError(String(er));
+        toast(String(er), "error");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [b, toast]);
+
+  if (loadError && !p) {
+    return (
+      <Panel title="Aiguillage" help="routage">
+        <div className="callout warn" role="alert">
+          Impossible de charger le profil : {loadError}
+        </div>
+      </Panel>
+    );
+  }
   if (!p) return <div className="skeleton" style={{ height: 240 }} />;
   const edit = (np: ProfileJson) => {
     setP(np);
@@ -54,6 +81,7 @@ export function Routing({ go }: ScreenProps) {
       .saveProfileJson(p)
       .then(() => {
         setDirty(false);
+        setProfileRev((n) => n + 1);
         toast("Aiguillage enregistré", "ok");
       })
       .catch((er) => toast(String(er), "error"));
@@ -86,8 +114,9 @@ export function Routing({ go }: ScreenProps) {
       </Panel>
       <Presets
         dirty={dirty}
+        profileRev={profileRev}
         onApplied={() => {
-          void b?.profileJson().then(setP);
+          void b?.profileJson().then(setP).catch((er) => toast(String(er), "error"));
         }}
       />
       <Panel title="Tester un fichier" id="simulateur" actions={<span className="hint">sans appel au modèle, sans réseau</span>}>
@@ -208,7 +237,13 @@ function ModelRoutes({ p, setP, go }: { p: ProfileJson; setP: (p: ProfileJson) =
               <td>
                 <select
                   value={r.review?.provider ?? ""}
-                  onChange={(e) => upd(i, { review: e.target.value ? { provider: e.target.value, mode: r.review?.mode ?? "review" } : undefined })}
+                  onChange={(e) =>
+                    upd(i, {
+                      review: e.target.value
+                        ? { ...r.review, provider: e.target.value, mode: r.review?.mode ?? "review" }
+                        : undefined,
+                    })
+                  }
                   aria-label="Relecteur"
                 >
                   <option value="">aucune</option>

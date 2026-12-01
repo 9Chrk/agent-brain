@@ -130,7 +130,9 @@ impl Governor {
     }
 
     /// Intègre un échantillon. Retourne `true` si le régime a changé.
-    pub fn observe(&mut self, sample: SystemSample, now_ms: u64) -> bool {
+    pub fn observe(&mut self, mut sample: SystemSample, now_ms: u64) -> bool {
+        sample.cpu_load = sample.cpu_load.filter(|v| v.is_finite()).map(|v| v.clamp(0.0, 100.0));
+        sample.battery_percent = sample.battery_percent.filter(|v| v.is_finite()).map(|v| v.clamp(0.0, 100.0));
         if let Some(cpu) = sample.cpu_load {
             let ema = match self.ema {
                 Some(prev) => EMA_ALPHA * cpu + (1.0 - EMA_ALPHA) * prev,
@@ -176,7 +178,7 @@ impl Governor {
             }
         };
         if mode == ThermalMode::Auto {
-            match (s.power, s.battery_percent) {
+            match (s.power, s.battery_percent.filter(|v| v.is_finite())) {
                 (PowerSource::Battery, Some(p)) if p <= LOW_BATTERY_PERCENT => {
                     consider(Regime::Paused, format!("batterie faible ({p:.0} %)"));
                 }

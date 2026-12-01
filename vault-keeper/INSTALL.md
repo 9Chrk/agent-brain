@@ -10,6 +10,12 @@ Les installateurs et leurs sommes SHA-256 sont disponibles après publication d'
 
 > Tant que les binaires ne sont pas signés, macOS demande un clic droit → Ouvrir (Windows : « Informations complémentaires » → Exécuter quand même).
 
+## Mises à jour manuelles
+Vault Keeper n'effectue **aucune mise à jour automatique** : les montées de version sont manuelles.
+1. Télécharger le nouvel installeur depuis les Releases GitHub et vérifier sa somme dans `SHA256SUMS` (ou recompiler avec `just build` / `just cli`).
+2. Installer la nouvelle version par-dessus la précédente : `profile.toml`, la file SQLite, le trousseau de l'OS et les coffres Obsidian sont conservés tels quels.
+3. Le champ `app.updates` de `profile.toml` est actuellement **réservé** et ne déclenche ni vérification réseau ni téléchargement automatique.
+
 ## Depuis les sources (macOS, Windows, Linux)
 Prérequis :
 - Rust stable (`rustup`), Node.js 24 LTS (24.15.0 ou plus récent), [`just`](https://github.com/casey/just).
@@ -70,22 +76,32 @@ Pour retrouver l'envoi distant depuis `kb`, activer aussi `git_push = true` sur 
 et planifier explicitement `vk backup`.
 Correspondance complète : [`docs/architecture/MIGRATION-KB.md`](docs/architecture/MIGRATION-KB.md).
 
-## Hooks Claude Code
+## Hooks Claude Code et Codex
 Les hooks sont de petits scripts shell (aucun Python) qui appellent `vk` :
 
 | Événement | Script | Commande |
 |---|---|---|
 | `SessionStart` | `agent-config/hooks/vk-session-start.sh` | `vk context --hook` (fiche projet / fichiers de suivi) |
-| `PreToolUse` | `agent-config/hooks/vk-guard.sh` | `vk guard` (code 2 = bloqué) |
-| `Stop`, `PreCompact`, `SessionEnd` | `agent-config/hooks/vk-capture.sh <Event>` | `vk capture --hook --event <Event>` (mise en file, quelques ms) |
-| `PostToolUse` (`Write\|Edit`) | `agent-config/hooks/post-tool-format.sh` | ruff / prettier (facultatif) |
+| `PreToolUse` (Claude Code) | `agent-config/hooks/vk-guard.sh` | `vk guard` (code 2 = bloqué) |
+| `Stop`, `PreCompact`, `SessionEnd` | `agent-config/hooks/vk-capture.sh [--client codex] <Event>` | `vk capture --hook --event <Event>` (mise en file, quelques ms) |
+| `PostToolUse` (`Write\|Edit`, Claude Code) | `agent-config/hooks/post-tool-format.sh` | ruff / prettier (facultatif) |
 
 ```bash
-sh ../agent-config/hooks/install-vk-hooks.sh   # vérifie ~/.agents/agent-config/hooks et affiche le bloc pour ~/.claude/settings.json
+sh ../agent-config/hooks/install-vk-hooks.sh                   # vérifie ~/.agents/agent-config/hooks et affiche les gabarits Claude Code et Codex
+sh ../agent-config/hooks/install-vk-hooks.sh --client claude   # gabarit Claude Code seul
+sh ../agent-config/hooks/install-vk-hooks.sh --client codex    # gabarit Codex seul
 ```
-Fusionner le bloc affiché (aussi dans `agent-config/hooks/claude-settings.vk.json`) dans
-`~/.claude/settings.json` (et `~/.codex/hooks.json`, qui appelle aussi `lifecycle.sh`) à la place des entrées `lifecycle.sh` / `guard.py`.
+
+- **Claude Code** : fusionner `agent-config/hooks/claude-settings.vk.json` dans `~/.claude/settings.json` à la place des entrées `lifecycle.sh` / `guard.py` / `post_tool_format.py`.
+- **Codex** : fusionner `agent-config/hooks/codex-hooks.vk.json` dans `~/.codex/hooks.json` (gabarit dédié appelant `vk-session-start.sh` sur `SessionStart` et `vk-capture.sh --client codex Stop` sur `Stop`).
+
 `vk` doit être dans le `PATH` (`just cli`, puis copier `target/release/vk` dans `~/.local/bin`),
 ou indiqué par `VK_BIN`. Les jobs de capture sont traités par l'app ou `vk daemon` ; sans eux,
 `VK_CAPTURE_RUN=1` fait lancer `vk run` en arrière-plan par le hook. Les agents lancés par
 Vault Keeper portent `VK_CHILD=1` : leurs propres hooks ne relancent pas de capture.
+
+**Diagnostic local (non bloquant)** : `vk-capture.sh` sort toujours avec le code `0` afin de ne
+jamais bloquer le client hôte. En cas d'anomalie (par ex. `status=binary_missing`), il écrit une
+ligne structurée sans contenu de conversation dans
+`${VK_HOME:-${XDG_STATE_HOME:-~/.local/state}/vault-keeper}/hook-diagnostics.log` (borné à
+200 lignes ; surchargeable via `VK_HOOK_LOG`).

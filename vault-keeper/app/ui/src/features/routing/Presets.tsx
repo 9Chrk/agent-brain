@@ -8,7 +8,7 @@ import { canAdd, countLabel, keptLabel, previewHeadline, resultHeadline, ruleLin
  * Règles préfaites par usage : on voit ce qu'un preset ajoute, puis on confirme.
  * L'ajout ne remplace rien (dossiers et règles déjà là restent) et peut être refait sans doublon.
  */
-export function Presets({ dirty, onApplied }: { dirty: boolean; onApplied: () => void }) {
+export function Presets({ dirty, profileRev = 0, onApplied }: { dirty: boolean; profileRev?: number; onApplied: () => void }) {
   const { b, toast } = useVk();
   const [list, setList] = useState<PresetInfo[] | null>(null);
   const [open, setOpen] = useState<{ id: string; diff: PresetDiff } | null>(null);
@@ -17,8 +17,9 @@ export function Presets({ dirty, onApplied }: { dirty: boolean; onApplied: () =>
 
   const refresh = useCallback(() => b?.listPresets().then(setList).catch((er) => toast(String(er), "error")), [b, toast]);
   useEffect(() => {
+    setOpen(null);
     void refresh();
-  }, [refresh]);
+  }, [refresh, profileRev]);
 
   const preview = (id: string) =>
     b!

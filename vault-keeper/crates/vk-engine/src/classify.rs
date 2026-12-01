@@ -42,11 +42,15 @@ pub(crate) fn deterministic_target(
             let s = profile.vault(&v).map(|vc| vc.sensitivity.max(vc.sensitivity_of(&folder))).unwrap_or(Sensitivity::Public);
             (v, s, false)
         }
-        Some(
-            vk_route::RouteDecision::Inbox { vault: v, .. }
-            | vk_route::RouteDecision::NeedsLlm { vault: v }
-            | vk_route::RouteDecision::ArchiveOnly { vault: v },
-        ) => {
+        Some(vk_route::RouteDecision::ArchiveOnly { vault: v }) => {
+            let s = profile.vault(&v).map(|vc| vc.sensitivity_of(&vc.archive_dir)).unwrap_or(Sensitivity::Public);
+            (v, s, true)
+        }
+        Some(vk_route::RouteDecision::Inbox { vault: v, .. }) => {
+            let s = profile.vault(&v).map(|vc| vc.sensitivity_of(&vc.inbox_dir)).unwrap_or(Sensitivity::Public);
+            (v, s, false)
+        }
+        Some(vk_route::RouteDecision::NeedsLlm { vault: v }) => {
             let s = profile.vault(&v).map(|vc| vc.sensitivity).unwrap_or(Sensitivity::Public);
             (v, s, false)
         }

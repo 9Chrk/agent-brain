@@ -283,3 +283,34 @@ fn sysfs_alimentation() {
     put(e.path(), "class/power_supply/BAT0/capacity", "100");
     assert_eq!(power_from_sysfs(e.path()), (PowerSource::Ac, Some(100.0)));
 }
+
+#[test]
+fn non_finite_samples_do_not_poison_ema_and_governor_recovers() {
+    // Premier échantillon non fini : EMA reste None et régime Full.
+    let mut fresh = Governor::new(ThermalMode::Balanced, 0);
+    fresh.observe(sample(ThermalLevel::Nominal, Some(f32::NAN)), 0);
+    fresh.observe(sample(ThermalLevel::Nominal, Some(f32::INFINITY)), 5 * S);
+    assert!(fresh.status().cpu_load_smoothed.is_none());
+    assert_eq!(fresh.regime(), Regime::Full);
+
+    // Batterie non finie en mode Auto : ignorée (pas de pause abusive sur -inf).
+    assert_eq!(first_regime(ThermalMode::Auto, battery(Some(f32::NAN))), Regime::Reduced);
+    assert_eq!(first_regime(ThermalMode::Auto, battery(Some(f32::NEG_INFINITY))), Regime::Reduced);
+
+    // Montée en Reduced puis injection de NaN / ±inf : EMA reste finie et redescend à Full.
+    let mut g = Governor::new(ThermalMode::Balanced, 0);
+    g.observe(sample(ThermalLevel::Nominal, Some(95.0)), 0);
+    assert_eq!(g.regime(), Regime::Reduced);
+    g.observe(sample(ThermalLevel::Nominal, Some(f32::NAN)), 5 * S);
+    g.observe(sample(ThermalLevel::Nominal, Some(f32::INFINITY)), 10 * S);
+    g.observe(sample(ThermalLevel::Nominal, Some(f32::NEG_INFINITY)), 15 * S);
+    assert!(g.status().cpu_load_smoothed.is_some_and(f32::is_finite));
+
+    let mut t = 20;
+    while t < 600 {
+        g.observe(sample(ThermalLevel::Nominal, Some(20.0)), t * S);
+        t += 5;
+    }
+    assert!(g.status().cpu_load_smoothed.is_some_and(f32::is_finite));
+    assert_eq!(g.regime(), Regime::Full);
+}

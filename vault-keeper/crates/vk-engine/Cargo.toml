@@ -19,6 +19,7 @@ vk-vault.workspace = true
 vk-garden.workspace = true
 vk-secrets.workspace = true
 vk-plugins.workspace = true
+vk-onboarding.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 toml.workspace = true

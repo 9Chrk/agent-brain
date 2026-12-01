@@ -34,11 +34,17 @@ impl Pricing {
             .or_else(|| self.models.iter().filter(|(k, _)| model.starts_with(k.as_str())).max_by_key(|(k, _)| k.len()).map(|(_, v)| v))
     }
 
-    pub fn cost(&self, model: &str, input: u64, output: u64, cached: u64) -> f64 {
-        let Some(p) = self.price(model) else { return 0.0 };
+    /// Coût estimé en USD, ou `None` si le modèle est absent du barème
+    /// (distingue « prix inconnu » d'un modèle explicitement gratuit `Some(0.0)`).
+    pub fn cost_opt(&self, model: &str, input: u64, output: u64, cached: u64) -> Option<f64> {
+        let p = self.price(model)?;
         let uncached = input.saturating_sub(cached) as f64;
         let cached_price = p.cached_input_per_mtok.unwrap_or(p.input_per_mtok);
-        (uncached * p.input_per_mtok + cached as f64 * cached_price + output as f64 * p.output_per_mtok) / 1_000_000.0
+        Some((uncached * p.input_per_mtok + cached as f64 * cached_price + output as f64 * p.output_per_mtok) / 1_000_000.0)
+    }
+
+    pub fn cost(&self, model: &str, input: u64, output: u64, cached: u64) -> f64 {
+        self.cost_opt(model, input, output, cached).unwrap_or(0.0)
     }
 }
 
@@ -64,5 +70,30 @@ output_per_mtok = 10.0
         assert!((p.cost("fam-fast", 1_000_000, 0, 1_000_000) - 0.1).abs() < 1e-9);
         assert!((p.cost("fam-x", 1_000_000, 0, 0) - 2.0).abs() < 1e-9);
         assert_eq!(p.cost("inconnu", 10, 10, 0), 0.0);
+    }
+
+    #[test]
+    fn cost_opt_distinguishes_unknown_free_and_priced() {
+        let p = Pricing::parse(
+            r#"
+[models."free-local"]
+input_per_mtok = 0.0
+output_per_mtok = 0.0
+[models."paid-model"]
+input_per_mtok = 2.0
+output_per_mtok = 8.0
+"#,
+        )
+        .unwrap();
+        assert_eq!(p.cost_opt("inconnu", 1_000, 1_000, 0), None);
+        assert_eq!(p.cost("inconnu", 1_000, 1_000, 0), 0.0);
+
+        assert_eq!(p.cost_opt("free-local", 1_000, 1_000, 0), Some(0.0));
+        assert_eq!(p.cost("free-local", 1_000, 1_000, 0), 0.0);
+
+        let paid = p.cost_opt("paid-model", 1_000_000, 500_000, 0).unwrap();
+        assert!(paid > 0.0);
+        assert!((paid - 6.0).abs() < 1e-9);
+        assert!((p.cost("paid-model", 1_000_000, 500_000, 0) - paid).abs() < 1e-9);
     }
 }

@@ -24,7 +24,7 @@ const hhmm = (at: number) => new Date(at).toLocaleTimeString("fr-FR", { hour: "2
  * (elle s'efface quand l'inspecteur d'une note s'ouvre), action principale en bas à gauche.
  */
 export function Dashboard({ go }: ScreenProps) {
-  const { b, jobs, feed, globalPaused, status, toast, refresh } = useVk();
+  const { b, jobs, feed, globalPaused, status, thermal, toast, refresh } = useVk();
   const { failures, failureGroups, openCenter } = useNotifications();
   const [inspecting, setInspecting] = useState(false);
   const [feedOpen, setFeedOpen] = useState(false);
@@ -46,6 +46,15 @@ export function Dashboard({ go }: ScreenProps) {
   const failed = failures; // compteur serveur (`failed_open`) affiné par le centre de notifications
   const recent = activityOrder(jobs.filter((j) => isInProgress(j.state)).slice(0, 8));
   const scopedPauses = (status?.paused ?? []).filter((p) => p.scope !== "global");
+  const workerError = status?.worker_error ?? null;
+  const watcherErrors = Object.entries(status?.watcher_errors ?? {}).filter(
+    (entry): entry is [string, string] => typeof entry[1] === "string" && entry[1].length > 0,
+  );
+  const auditErrors = status?.audit_errors ?? 0;
+  const toolMissing = status?.tool_missing ?? 0;
+  const thermalInfo = thermal ?? (status as (typeof status & { thermal?: typeof thermal }) | null)?.thermal ?? null;
+  const thermalRegime = thermalInfo?.regime;
+  const thermalThrottled = thermalRegime === "paused" || thermalRegime === "minimal" || thermalRegime === "reduced";
 
   // En mode navigateur dev hors Tauri, charge le jeu de démo 3D à la demande (exclu du bundle prod).
   useEffect(() => {
@@ -155,19 +164,32 @@ export function Dashboard({ go }: ScreenProps) {
     [b, toast, refresh],
   );
 
-  const state = globalPaused
-    ? "En pause — l'IA attend, la conversion continue."
-    : scopedPauses.length
-      ? `${scopedPauses.length} pause(s) ciblée(s) active(s)`
-      : running
-        ? `${running} fichier(s) en route vers tes coffres`
-        : "Au repos";
+  const state = workerError
+    ? "Moteur en erreur — traitement interrompu"
+    : globalPaused
+      ? "En pause — l'IA attend, la conversion continue."
+      : thermalRegime === "paused"
+        ? "Pause thermique — traitement suspendu"
+        : scopedPauses.length
+          ? `${scopedPauses.length} pause(s) ciblée(s) active(s)`
+          : running
+            ? `${running} fichier(s) en route vers tes coffres`
+            : thermalThrottled
+              ? `Au repos · régime thermique ${thermalRegime === "minimal" ? "minimal" : "réduit"}`
+              : "Au repos";
 
   const resumeScope = (scope: (typeof scopedPauses)[number]) =>
     b
       ?.setPause(scope, false)
       .then(() => refresh())
       .catch((e) => toast(String(e), "error"));
+
+  const alertCount =
+    (workerError ? 1 : 0) +
+    watcherErrors.length +
+    (auditErrors > 0 ? 1 : 0) +
+    (toolMissing > 0 ? 1 : 0) +
+    (thermalThrottled ? 1 : 0);
 
   return (
     <div className={`hm${inspecting ? " inspecting" : ""}`}>
@@ -231,7 +253,7 @@ export function Dashboard({ go }: ScreenProps) {
       </nav>
 
       <div className="hm-cta" data-ascii-mask>
-        <span className={`hm-state${running ? " live" : ""}${globalPaused || scopedPauses.length ? " paused" : ""}`}>
+        <span className={`hm-state${running && !workerError ? " live" : ""}${globalPaused || scopedPauses.length || workerError || thermalThrottled ? " paused" : ""}`}>
           <i aria-hidden="true" />
           {state}
         </span>
@@ -259,17 +281,86 @@ export function Dashboard({ go }: ScreenProps) {
         aria-expanded={feedOpen}
         onClick={() => setFeedOpen((v) => !v)}
       >
-        Activité{running + failed > 0 ? ` (${running + failed})` : ""}
+        Activité{running + failed + alertCount > 0 ? ` (${running + failed + alertCount})` : ""}
       </button>
 
       <aside className={`hm-feed${feedOpen ? " open" : ""}`} aria-label="Fil d'activité" aria-hidden={inspecting} data-ascii-mask>
         <header className="hm-feed-head">
           <h3>Activité</h3>
-          <span className={`hm-live${running ? " on" : ""}`}>
+          <span className={`hm-live${running && !workerError ? " on" : ""}`}>
             <i aria-hidden="true" />
-            {running ? `${running} en route` : "au repos"}
+            {workerError ? "erreur moteur" : running ? `${running} en route` : "au repos"}
           </span>
         </header>
+        {workerError && (
+          <div className="callout warn" role="alert" style={{ marginBottom: 10 }}>
+            <p>
+              <b>Erreur du moteur :</b> {workerError}
+            </p>
+            <div className="row" style={{ marginTop: 6, gap: 6 }}>
+              <button type="button" className="btn btn-sm" tabIndex={inspecting ? -1 : 0} onClick={() => void refresh()}>
+                Rafraîchir
+              </button>
+              <button type="button" className="btn btn-sm btn-ghost" tabIndex={inspecting ? -1 : 0} onClick={() => go("queue")}>
+                Voir la file ›
+              </button>
+            </div>
+          </div>
+        )}
+        {watcherErrors.length > 0 && (
+          <div className="callout warn" role="alert" style={{ marginBottom: 10 }}>
+            <p>
+              <b>Surveillance de dossiers ({watcherErrors.length})</b>
+            </p>
+            <ul style={{ margin: "4px 0 6px", paddingLeft: 16 }}>
+              {watcherErrors.map(([watcherId, message]) => (
+                <li key={watcherId}>
+                  <code>{watcherId}</code> : {message}
+                </li>
+              ))}
+            </ul>
+            <button type="button" className="btn btn-sm btn-ghost" tabIndex={inspecting ? -1 : 0} onClick={() => go("watch")}>
+              Gérer les sources ›
+            </button>
+          </div>
+        )}
+        {auditErrors > 0 && (
+          <div className="callout warn" role="alert" style={{ marginBottom: 10 }}>
+            <p>
+              <b>Journal d'audit réseau :</b> {auditErrors} erreur{auditErrors > 1 ? "s" : ""} d'écriture.
+            </p>
+            <button type="button" className="btn btn-sm btn-ghost" tabIndex={inspecting ? -1 : 0} onClick={() => go("audit")}>
+              Ouvrir Sécurité ›
+            </button>
+          </div>
+        )}
+        {toolMissing > 0 && (
+          <div className="callout warn" role="status" style={{ marginBottom: 10 }}>
+            <p>
+              <b>Outil local manquant :</b> {toolMissing} fichier{toolMissing > 1 ? "s" : ""} ignoré{toolMissing > 1 ? "s" : ""} (OCR / audio).
+            </p>
+            <button type="button" className="btn btn-sm btn-ghost" tabIndex={inspecting ? -1 : 0} onClick={() => go("history")}>
+              Voir les ignorés ›
+            </button>
+          </div>
+        )}
+        {thermalThrottled && (
+          <div className="callout warn" role="status" style={{ marginBottom: 10 }}>
+            <p>
+              <b>
+                {thermalRegime === "paused"
+                  ? "Pause thermique"
+                  : thermalRegime === "minimal"
+                    ? "Régime thermique minimal"
+                    : "Régime thermique réduit"}
+              </b>
+              {thermalInfo?.reason ? ` — ${thermalInfo.reason}` : ""}
+            </p>
+            <button type="button" className="btn btn-sm btn-ghost" tabIndex={inspecting ? -1 : 0} onClick={() => go("machine")}>
+              Réglages Machine ›
+            </button>
+          </div>
+        )}
         {failed > 0 && (
           <button className="hm-fail" onClick={() => openCenter(undefined, "error")} tabIndex={inspecting ? -1 : 0}>
             <span className="hm-fail-head"><span aria-hidden="true">⨯</span> {headline(failed)}</span>

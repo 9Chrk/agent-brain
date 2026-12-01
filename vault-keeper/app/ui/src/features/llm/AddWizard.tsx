@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { LlmDetection, ProfileJson, ProviderCfg } from "../../ipc/api";
 import { useVk } from "../../store";
 import { Panel } from "../../components/ui";
@@ -25,30 +25,83 @@ export function AddWizard({ profile, onClose }: { profile: ProfileJson; onClose:
   const [cfg, setCfg] = useState<ProviderCfg | null>(null);
   const [saving, setSaving] = useState(false);
   const [test, setTest] = useState<TestState>({ state: "idle" });
+  const detectGen = useRef(0);
+  const dirtyFields = useRef<Set<string>>(new Set());
   const taken = profile.providers.map((p) => p.id);
+
+  useEffect(() => {
+    return () => {
+      detectGen.current += 1;
+    };
+  }, []);
+
+  const patchUser: PatchUser = (p) => {
+    for (const k of Object.keys(p)) dirtyFields.current.add(k);
+    setCfg((c) => (c ? { ...c, ...p } : c));
+  };
+
+  const replaceUser: ReplaceUser = (f, fields) => {
+    for (const k of fields) dirtyFields.current.add(k);
+    setCfg((c) => (c ? f(c) : c));
+  };
+
+  const mergeDraft = (kind: Kind, suggested: ProviderCfg) => {
+    setCfg((cur) => {
+      if (!cur || cur.kind !== kind) return cur;
+      if (kind === "local" && dirtyFields.current.has("flavor") && cur.flavor !== suggested.flavor) return cur;
+      const next: ProviderCfg = { ...cur };
+      const copyField = <K extends keyof ProviderCfg>(k: K) => {
+        if (!dirtyFields.current.has(k)) next[k] = suggested[k];
+      };
+      for (const k of Object.keys(suggested) as (keyof ProviderCfg)[]) {
+        copyField(k);
+      }
+      return next;
+    });
+  };
 
   const detect = async (kind: Kind, keepCfg = false) => {
     if (!b) return;
+    const gen = ++detectGen.current;
     setDetecting(true);
     try {
       const d = await b.detectLlms();
+      if (gen !== detectGen.current) return;
       setDet(d);
-      if (!keepCfg) setCfg(draftFor(kind, d, taken));
-      else if (kind === "local" && d.ollama.reachable)
-        setCfg((c) => (c && c.flavor === "ollama" && !c.model_fast ? { ...c, base_url: d.ollama.base_url, model_fast: d.ollama.models[0] } : c));
+      if (!keepCfg) {
+        mergeDraft(kind, draftFor(kind, d, taken));
+      } else if (kind === "local" && d.ollama.reachable) {
+        setCfg((cur) => {
+          if (!cur || cur.kind !== "local" || cur.flavor !== "ollama") return cur;
+          const next: ProviderCfg = { ...cur };
+          if (!dirtyFields.current.has("base_url")) next.base_url = d.ollama.base_url;
+          if (!dirtyFields.current.has("model_fast") && !cur.model_fast) next.model_fast = d.ollama.models[0];
+          return next;
+        });
+      }
     } catch (e) {
+      if (gen !== detectGen.current) return;
       toast(String(e), "error");
-      if (!keepCfg) setCfg(draftFor(kind, null, taken));
+      if (!keepCfg) mergeDraft(kind, draftFor(kind, null, taken));
     } finally {
-      setDetecting(false);
+      if (gen === detectGen.current) setDetecting(false);
     }
   };
 
   const choose = (kind: Kind) => {
+    detectGen.current += 1;
+    dirtyFields.current = new Set();
+    setDetecting(false);
     setCfg(draftFor(kind, null, taken));
     setDet(null);
     setStep(2);
     if (kind !== "api") void detect(kind);
+  };
+
+  const goBack = () => {
+    detectGen.current += 1;
+    setDetecting(false);
+    setStep(1);
   };
 
   const save = async () => {
@@ -130,13 +183,13 @@ export function AddWizard({ profile, onClose }: { profile: ProfileJson; onClose:
             void save();
           }}
         >
-          {cfg.kind === "local" && <LocalStep cfg={cfg} setCfg={setCfg} det={det} detecting={detecting} retry={() => detect("local", true)} />}
-          {cfg.kind === "agent" && <AgentStep cfg={cfg} setCfg={setCfg} det={det} detecting={detecting} retry={() => detect("agent", true)} taken={taken} />}
-          {cfg.kind === "api" && <ApiStep cfg={cfg} setCfg={setCfg} taken={taken} />}
-          <ManualFields cfg={cfg} setCfg={setCfg} />
+          {cfg.kind === "local" && <LocalStep cfg={cfg} patchUser={patchUser} det={det} detecting={detecting} retry={() => detect("local", true)} />}
+          {cfg.kind === "agent" && <AgentStep cfg={cfg} replaceUser={replaceUser} det={det} detecting={detecting} retry={() => detect("agent", true)} taken={taken} />}
+          {cfg.kind === "api" && <ApiStep cfg={cfg} replaceUser={replaceUser} taken={taken} />}
+          <ManualFields cfg={cfg} patchUser={patchUser} />
           {validation && <p className="wiz-err" role="alert">{validation}</p>}
           <div className="wiz-foot">
-            <button type="button" className="btn" onClick={() => setStep(1)}>
+            <button type="button" className="btn" onClick={goBack}>
               ← Retour
             </button>
             <span className="grow" />
@@ -193,10 +246,10 @@ export function AddWizard({ profile, onClose }: { profile: ProfileJson; onClose:
   );
 }
 
-type SetCfg = (f: (c: ProviderCfg | null) => ProviderCfg | null) => void;
-const patch = (setCfg: SetCfg, p: Partial<ProviderCfg>) => setCfg((c) => (c ? { ...c, ...p } : c));
+type PatchUser = (p: Partial<ProviderCfg>) => void;
+type ReplaceUser = (f: (c: ProviderCfg) => ProviderCfg, fields: (keyof ProviderCfg)[]) => void;
 
-function LocalStep({ cfg, setCfg, det, detecting, retry }: { cfg: ProviderCfg; setCfg: SetCfg; det: LlmDetection | null; detecting: boolean; retry: () => void }) {
+function LocalStep({ cfg, patchUser, det, detecting, retry }: { cfg: ProviderCfg; patchUser: PatchUser; det: LlmDetection | null; detecting: boolean; retry: () => void }) {
   const o = det?.ollama;
   return (
     <>
@@ -208,7 +261,7 @@ function LocalStep({ cfg, setCfg, det, detecting, retry }: { cfg: ProviderCfg; s
               key={f.id}
               type="button"
               aria-pressed={cfg.flavor === f.id}
-              onClick={() => patch(setCfg, { flavor: f.id, base_url: f.id === "ollama" ? o?.base_url || OLLAMA_URL : LMSTUDIO_URL })}
+              onClick={() => patchUser({ flavor: f.id, base_url: f.id === "ollama" ? o?.base_url || OLLAMA_URL : LMSTUDIO_URL })}
             >
               {f.label}
             </button>
@@ -231,7 +284,7 @@ function LocalStep({ cfg, setCfg, det, detecting, retry }: { cfg: ProviderCfg; s
                   <span className="hint">Modèles installés : choisis le modèle rapide.</span>
                   <div className="row">
                     {o.models.map((m) => (
-                      <button key={m} type="button" className={`chip${cfg.model_fast === m ? " on" : ""}`} aria-pressed={cfg.model_fast === m} onClick={() => patch(setCfg, { model_fast: m })}>
+                      <button key={m} type="button" className={`chip${cfg.model_fast === m ? " on" : ""}`} aria-pressed={cfg.model_fast === m} onClick={() => patchUser({ model_fast: m })}>
                         {m}
                       </button>
                     ))}
@@ -268,7 +321,7 @@ function LocalStep({ cfg, setCfg, det, detecting, retry }: { cfg: ProviderCfg; s
   );
 }
 
-function AgentStep({ cfg, setCfg, det, detecting, retry, taken }: { cfg: ProviderCfg; setCfg: SetCfg; det: LlmDetection | null; detecting: boolean; retry: () => void; taken: string[] }) {
+function AgentStep({ cfg, replaceUser, det, detecting, retry, taken }: { cfg: ProviderCfg; replaceUser: ReplaceUser; det: LlmDetection | null; detecting: boolean; retry: () => void; taken: string[] }) {
   return (
     <div className="wiz-section" aria-live="polite">
       <span className="wiz-label">Agents trouvés dans le PATH</span>
@@ -279,7 +332,13 @@ function AgentStep({ cfg, setCfg, det, detecting, retry, taken }: { cfg: Provide
           {det.agents.map((a) => {
             const on = cfg.command === a.path;
             return (
-              <button key={a.path} type="button" className="wiz-agent" aria-pressed={on} onClick={() => setCfg(() => agentCfg(a.name, a.adapter, a.path, taken))}>
+              <button
+                key={a.path}
+                type="button"
+                className="wiz-agent"
+                aria-pressed={on}
+                onClick={() => replaceUser(() => agentCfg(a.name, a.adapter, a.path, taken), ["id", "command", "adapter", "timeout_s"])}
+              >
                 <b>{a.name}</b>
                 <code>{a.path}</code>
                 <span className={`tag${on ? " tag-accent" : ""}`}>{ADAPTERS.find((x) => x.id === a.adapter)?.label ?? a.adapter}</span>
@@ -299,14 +358,14 @@ function AgentStep({ cfg, setCfg, det, detecting, retry, taken }: { cfg: Provide
   );
 }
 
-function ApiStep({ cfg, setCfg, taken }: { cfg: ProviderCfg; setCfg: SetCfg; taken: string[] }) {
+function ApiStep({ cfg, replaceUser, taken }: { cfg: ProviderCfg; replaceUser: ReplaceUser; taken: string[] }) {
   return (
     <>
       <div className="wiz-section">
         <span className="wiz-label">Fournisseur</span>
         <div className="segmented" role="group" aria-label="Fournisseur API">
           {API_FLAVORS.map((f) => (
-            <button key={f.id} type="button" aria-pressed={cfg.flavor === f.id} onClick={() => setCfg((c) => (c ? withFlavor(c, f.id, taken) : c))}>
+            <button key={f.id} type="button" aria-pressed={cfg.flavor === f.id} onClick={() => replaceUser((c) => withFlavor(c, f.id, taken), ["flavor", "id"])}>
               {f.label}
             </button>
           ))}
@@ -317,8 +376,8 @@ function ApiStep({ cfg, setCfg, taken }: { cfg: ProviderCfg; setCfg: SetCfg; tak
   );
 }
 
-function ManualFields({ cfg, setCfg }: { cfg: ProviderCfg; setCfg: SetCfg }) {
-  const set = (k: keyof ProviderCfg) => (e: { target: { value: string } }) => patch(setCfg, { [k]: e.target.value });
+function ManualFields({ cfg, patchUser }: { cfg: ProviderCfg; patchUser: PatchUser }) {
+  const set = (k: keyof ProviderCfg) => (e: { target: { value: string } }) => patchUser({ [k]: e.target.value });
   return (
     <fieldset className="form">
       <legend>Réglages</legend>

@@ -1032,3 +1032,39 @@ Le formulaire lance une détection asynchrone quand l’utilisateur choisit un t
 **Acceptation.** Retarder la détection IPC simulée, saisir l’URL et le modèle, puis vérifier leur conservation. Dans un second essai, revenir en arrière et sélectionner API avant le retour d’une détection locale. Le choix reste API.
 
 **Code.** [Détection et résultat](https://github.com/9Chrk/agent-brain/blob/dc88a1cbc254553a5eb7d708ad975a1c89aa2bdb/vault-keeper/app/ui/src/features/llm/AddWizard.tsx#L30-L52) · [Navigation pendant la configuration](https://github.com/9Chrk/agent-brain/blob/dc88a1cbc254553a5eb7d708ad975a1c89aa2bdb/vault-keeper/app/ui/src/features/llm/AddWizard.tsx#L125-L145) · [Champs du brouillon](https://github.com/9Chrk/agent-brain/blob/dc88a1cbc254553a5eb7d708ad975a1c89aa2bdb/vault-keeper/app/ui/src/features/llm/AddWizard.tsx#L320-L359).
+
+## 50. Troisième passe (sections inexplorées) et résolution — 1er décembre 2026
+
+Toutes les hypothèses `VK-01` à `VK-80` ont été vérifiées dans le code source (79 confirmées intégralement, 1 partiellement confirmée avec écarts restants pour `VK-08`), puis corrigées avec tests de régression dédiés. Une passe d’audit complémentaire a ensuite exploré les composants restants (`vk-plugins`, convertisseurs et masquage `vk-ingest`, `vk-garden`, garde-fou réseau `vk-llm/egress.rs` et sélection `vk-llm/lib.rs`, garde `vk-cli/guard.rs`, `vk-system`, `vk-engine/{classify,prompts,tray,clip_url}`, commandes IPC Tauri restantes et écrans React `Settings`, `Destinations`, `Watchers`, `Vaults`, `Routing`, `Presets`), mettant au jour **28 constats supplémentaires (`VK-81` à `VK-108`)**, tous confirmés et corrigés dans la foulée.
+
+| Réf. | Composant | Problème confirmé et corrigé | Priorité |
+|---|---|---|---|
+| VK-81 | `vk-llm/egress.rs` | Contournement SSRF et anti-DNS-rebinding via IPv6 mappé IPv4 (`::ffff:127.0.0.1`, `::ffff:169.254.169.254`, `::ffff:10.x`), IPv4-compatible, NAT64 `64:ff9b::/96` et plages spéciales (`0.0.0.0/8`, multicast, `198.18.0.0/15`, `240.0.0.0/4`, `fec0::/10`) | P0 |
+| VK-82 | `vk-plugins` | Contournement du plafond mémoire WASM (`wasm_multi_memory` actif par défaut + `table_elements` illimité permettant un OOM depuis un module minuscule) | P1 |
+| VK-83 | `vk-plugins`, `vk-engine` | Évasion par lien symbolique et divulgation de fichier local dans les erreurs WAT de `Plugin::load_dir`, plus acceptation d’un nom de plugin vide dans `load_plugin` | P2 |
+| VK-84 | `vk-ingest/converters.rs` | Panique non interceptée dans `html2text::from_read` (`TooNarrow`) sur HTML/EML/EPUB avec citations imbriquées ou tableaux larges | P1 |
+| VK-85 | `vk-ingest/converters.rs` | Bombe de décompression cumulative EPUB (chapitres répétés sans déduplication ni budget cumulatif sur l’archive) | P1 |
+| VK-86 | `vk-ingest/redact.rs` | Contournements du masquage des secrets : clés JSON (`"password": "..."`), mots de passe avec caractères spéciaux, clés privées PGP, identifiants dans les URI DB, en-têtes `Authorization: Bearer` et clés AWS STS `ASIA...` | P1 |
+| VK-87 | `vk-ingest/converters.rs` | Regex non appariée dans `HtmlConverter` supprimant le corps d’un article entre une balise vide `<embed>` et une balise fermante ultérieure | P1 |
+| VK-88 | `vk-ingest/converters.rs` | Entités XML (`Event::GeneralRef`) ignorées en XLSX/ODS (`&amp;`, `&lt;`, `&#x20AC;`) et cellules vides `<table:table-cell/>` ignorées en ODS | P2 |
+| VK-89 | `vk-garden` | `wikilinks()` analysait les blocs de code et le code en ligne (ex. `[[ -f x ]]` en Bash), générant de faux liens cassés et inhibant l’auto-liage | P1 |
+| VK-90 | `vk-garden` | Parsing Markdown défaillant dans `strip_code_and_urls` et `duplicate_sections` (backticks multiples, clôtures `~~~`/` ``` ` mélangées, liens existants et lignes `#tag`) | P2 |
+| VK-91 | `vk-garden` | Doublons d’opérations `AddLink` bidirectionnelles et dépassement de `max_links`, non-reconnaissance des liens `.md` existants et masquage des orphelins par auto-liens | P2 |
+| VK-92 | `vk-cli/guard.rs` | Contournements d’accès aux secrets dans `vk guard` : `.env.production.local`, redirections shell `<`/`>`, dossier `.ssh` sans `/` final, traversée `.ssh/config/../<clé>`, échec ouvert sur stdin non UTF-8 | P1 |
+| VK-93 | `vk-cli/guard.rs` | Contournements de commandes destructrices dans `vk guard` : drapeaux globaux `git -C`, drapeaux combinés/séparés (`git push -uf`, `git clean -f -d`), variantes `rm -r -f`, `--`, et cibles entre guillemets (`"$HOME"`) | P1 |
+| VK-94 | `vk-engine/classify.rs` | Fuite des documents `ArchiveOnly` vers les classifieurs LLM et sensibilité d’`inbox_dir`/`archive_dir` ignorée (risque d’envoi cloud sur une boîte de réception `secret`) | P1 |
+| VK-95 | `vk-llm/lib.rs` | Mettre en pause un fournisseur cloud/agent routé échouait définitivement les jobs (`VkError::Config`) au lieu de les mettre en pause (`VkError::Paused`) sous `local_fallback = true` sans fournisseur local | P1 |
+| VK-96 | `vk-types`, `vk-llm`, `vk-agents`, `vk-engine` | Cadrage `<vk-document-{nonce}>` absent sur les fournisseurs HTTP (exposition à l’évasion `</document>`) et ré-expansion en chaîne des variables dans `prompts::render` et `capture.rs` | P1 |
+| VK-97 | `vk-system` | Un seul échantillon CPU `NaN` empoisonnait durablement l’EMA du gouverneur thermique et figeait les bascules de Schmitt | P2 |
+| VK-98 | `vk-engine/lib.rs` | Regex non appariée dans `Engine::clip_url` détruisant le contenu `<main>` en présence d’éléments personnalisés (`<header-bar>`), de balises auto-fermantes (`<header />`) ou de repères imbriqués | P1 |
+| VK-99 | `vk-engine/tray.rs` | `tray_summary` omettait les jetons du jour des fournisseurs retirés/renommés et chargeait jusqu’à 10 000 jobs complets au lieu d’utiliser `counts()` | P2 |
+| VK-100 | `app/src-tauri` | Panique d’underflow sur `Instant::now() - Duration::from_secs(60)` tuant `bridge_events` et `tray::install` lors d’un lancement dans les 60 s après démarrage système | P1 |
+| VK-101 | `vk-config`, `Settings.tsx` | `Profile::parse("")` migrait un TOML vide vers un profil vide valide, permettant à l’écran Réglages d’effacer `profile.toml` avant chargement ou après erreur | P1 |
+| VK-102 | `Destinations.tsx` | Dossier obsolète conservé dans un `<select>` désactivé lors d’un changement d’action/coffre (bloquant la sauvegarde), `inbox_dir` absent des options et valeur par défaut invalide sur `+ Règle` | P1 |
+| VK-103 | `Watchers.tsx` | Collision d’identifiants non éditables après suppression d’une source, effacement de la virgule à la saisie de plusieurs motifs `include`/`exclude` et rejets de promesses silencieux | P1 |
+| VK-104 | `app/src-tauri` | Raccourcis globaux OS jamais resynchronisés ni désenregistrés lors de la sauvegarde du profil | P2 |
+| VK-105 | `vk-engine`, `app/src-tauri` | `add_vaults`, `remove_vault` et `apply_preset` contournaient `update_profile_retrying`, exposant à des pertes de mises à jour concurrentes | P2 |
+| VK-106 | `app/src-tauri` | Appels `repair_profile` concurrents hors verrou pouvant lancer des runtimes/ponts d’événements en double | P2 |
+| VK-107 | `vk-engine/lib.rs` | Le jardinage manuel (`Engine::garden`) ne réindexait pas les notes modifiées dans FTS5 | P2 |
+| VK-108 | `Vaults.tsx`, `Routing.tsx`, `Presets.tsx` | Erreurs `lint`/`garden` silencieuses et sélection d’un coffre inexistant après échec d’ajout/renommage ; suppression de `review.model`, état des presets périmé après sauvegarde et blocage sur squelette en cas d’échec de `profileJson` | P2 |
+

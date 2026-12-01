@@ -20,6 +20,8 @@ import { NotificationsProvider, useNotifications } from "./features/notification
 import { NotificationCenter } from "./features/notifications/NotificationCenter";
 import { Bell } from "./features/notifications/Bell";
 import { isSidebarToggle, readPref, toggleIn, usePref, visiblePages } from "./components/collapse";
+import { RecoveryView } from "./components/RecoveryView";
+import { dropReportFeedback } from "./features/drop/Drop";
 
 export type { ScreenId, ScreenProps } from "./nav";
 
@@ -51,7 +53,7 @@ class ScreenBoundary extends Component<{ children: ReactNode }, { failed: boolea
 
 function Shell() {
   const notif = useNotifications();
-  const { status, scene, b, globalPaused, jobs, tourRequest, toast, setHover, startupError, retryStartup, ready } = useVk();
+  const { status, scene, b, globalPaused, jobs, tourRequest, toast, setHover, startupError, retryStartup, ready, recovery } = useVk();
   const [screen, setScreen] = useState<ScreenId>(() => {
     const s = readPref("vk.screen", "home");
     return PAGES.some((p) => p.id === s) ? s : "home";
@@ -149,8 +151,9 @@ function Shell() {
             setHover(false);
             fxRipple("drop", p.position.x / devicePixelRatio, p.position.y / devicePixelRatio);
             b.submitPaths(p.paths)
-              .then((js) => {
-                if (js.length > 0) toast(`${js.length} fichier(s) ajouté(s) à la file`, "ok");
+              .then((report) => {
+                const fb = dropReportFeedback(report);
+                toast(fb.text, fb.level);
               })
               .catch((err) => toast(String(err), "warn"));
           } else {
@@ -282,6 +285,15 @@ function Shell() {
   };
 
   const fullCanvasScreen = screen === "home" || screen === "search";
+
+  if (recovery) {
+    return (
+      <>
+        <RecoveryView recovery={recovery} b={b} onRecovered={retryStartup} />
+        <Toasts />
+      </>
+    );
+  }
 
   return (
     <>

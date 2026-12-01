@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ScreenProps } from "../../nav";
-import type { OpPreview, ProfileJson, WritePlan } from "../../ipc/api";
+import type { Job, OpPreview, ProfileJson, WritePlan } from "../../ipc/api";
 import { useVk } from "../../store";
 import { Empty, Panel, Pre } from "../../components/ui";
 import { MarkdownView } from "../../components/MarkdownView";
+import { undoFeedback } from "../history/model";
 import { diffLines } from "./diff";
 
 type WriteOp = WritePlan["ops"][number];
@@ -21,6 +22,21 @@ type ReviewLoad =
   | { key: string; preview: OpPreview[]; plan: WritePlan; prompt: string | null; revision: string }
   | { key: string; error: string };
 
+function errorText(err: unknown): string {
+  if (err && typeof err === "object" && "message" in err && typeof (err as { message: unknown }).message === "string") {
+    return (err as { message: string }).message;
+  }
+  return String(err);
+}
+
+function isRevisionConflict(err: unknown): boolean {
+  if (err && typeof err === "object" && "code" in err) {
+    const code = String((err as { code: unknown }).code).toLowerCase();
+    if (code === "conflict" || code === "revision_conflict") return true;
+  }
+  return /conflit|conflict|révision|revision|a changé|rouvrir|obsolète|stale/i.test(errorText(err));
+}
+
 function sanitizeSlug(title: string): string {
   return title.replace(/[\\/:*?"<>|#^[\]]/g, " ").replace(/\s+/g, " ").trim() || "note";
 }
@@ -31,16 +47,60 @@ function fmValue(fm: [string, string][], key: string): string {
 
 /** Revue des WritePlan : aperçu Markdown, diff, édition complète, triage clavier et lot confiance haute. */
 export function Review({ go, focusJobId, clearFocusJob }: ScreenProps) {
-  const { b, jobs, toast, refresh } = useVk();
+  const { b, jobs, lastSyncedAt, toast, refresh } = useVk();
   const [profile, setProfile] = useState<ProfileJson | null>(null);
-  const pending = useMemo(() => jobs.filter((j) => j.state === "needs_review"), [jobs]);
+  const [fetchedPending, setFetchedPending] = useState<Job[] | null>(null);
+  const [listReload, setListReload] = useState(0);
   const [sel, setSel] = useState<string | null>(focusJobId ?? null);
   const [loaded, setLoaded] = useState<ReviewLoad | null>(null);
   const [loadAttempt, setLoadAttempt] = useState(0);
+  const [conflictError, setConflictError] = useState<{ jobId: string; message: string } | null>(null);
   const [showPrompt, setShowPrompt] = useState(false);
   const [tab, setTab] = useState<ViewTab>("diff");
   const [edits, setEdits] = useState<Record<number, OpEdit>>({});
   const [batchBusy, setBatchBusy] = useState(false);
+
+  const hasByStates = typeof b?.listJobsByStates === "function";
+
+  useEffect(() => {
+    if (!b || !hasByStates) return;
+    let cancelled = false;
+    b.listJobsByStates(["needs_review"], 200, 0)
+      .then((list) => {
+        if (!cancelled) setFetchedPending(list);
+      })
+      .catch((err) => {
+        if (!cancelled) toast(errorText(err), "error");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [b, hasByStates, lastSyncedAt, listReload, toast]);
+
+  useEffect(() => {
+    if (!b || !hasByStates || typeof b.onEvent !== "function") return;
+    let un: (() => void) | undefined;
+    let cancelled = false;
+    b.onEvent((e) => {
+      if (e.type === "job_updated") {
+        setListReload((n) => n + 1);
+      }
+    })
+      .then((detach) => {
+        if (cancelled) detach();
+        else un = detach;
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+      un?.();
+    };
+  }, [b, hasByStates]);
+
+  const pending = useMemo(
+    () => (hasByStates && fetchedPending !== null ? fetchedPending : jobs.filter((j) => j.state === "needs_review")),
+    [hasByStates, fetchedPending, jobs],
+  );
 
   useEffect(() => {
     if (!b) return;
@@ -76,6 +136,7 @@ export function Review({ go, focusJobId, clearFocusJob }: ScreenProps) {
     if (!b || !current) return;
     let cancelled = false;
     setLoaded(null);
+    setConflictError(null);
     setShowPrompt(false);
     setEdits({});
     setTab("diff");
@@ -87,7 +148,7 @@ export function Review({ go, focusJobId, clearFocusJob }: ScreenProps) {
           : { key: reviewKey, error: "Plan introuvable pour ce job." });
       })
       .catch((error) => {
-        if (!cancelled) setLoaded({ key: reviewKey, error: String(error) });
+        if (!cancelled) setLoaded({ key: reviewKey, error: errorText(error) });
       });
     return () => { cancelled = true; };
   }, [b, current, reviewKey]);
@@ -139,6 +200,7 @@ export function Review({ go, focusJobId, clearFocusJob }: ScreenProps) {
     async (f: () => Promise<unknown>, msg: string, undoJobId?: string) => {
       try {
         await f();
+        setConflictError(null);
         toast(
           msg,
           "ok",
@@ -147,50 +209,82 @@ export function Review({ go, focusJobId, clearFocusJob }: ScreenProps) {
                 label: "Annuler",
                 run: () => {
                   b.undoJob(undoJobId)
-                    .then(([n]) => {
-                      toast(`${n} écriture(s) annulée(s)`, "info");
-                      refresh();
+                    .then((report) => {
+                      const fb = undoFeedback(report);
+                      toast(fb.text, fb.level === "ok" ? "info" : fb.level);
+                      setListReload((n) => n + 1);
+                      void refresh();
                     })
-                    .catch((err) => toast(String(err), "error"));
+                    .catch((err) => toast(errorText(err), "error"));
                 },
               }
             : undefined,
         );
         setSel(null);
-        refresh();
+        setListReload((n) => n + 1);
+        void refresh();
       } catch (e) {
-        toast(String(e), "error");
+        const message = errorText(e);
+        if (isRevisionConflict(e) && current) {
+          setConflictError({ jobId: current, message });
+          toast(message, "warn", {
+            label: "Recharger",
+            run: () => setLoadAttempt((n) => n + 1),
+          });
+        } else {
+          toast(message, "error");
+        }
       }
     },
-    [b, refresh, toast],
+    [b, current, refresh, toast],
   );
 
   const approveHighConfidence = async () => {
     if (!b || batchBusy) return;
     setBatchBusy(true);
-    let ok = 0;
-    let skipped = 0;
+    let applied = 0;
+    let belowThreshold = 0;
+    let conflicts = 0;
+    let errors = 0;
+    const batch = pending.slice();
     try {
-      for (const j of pending) {
-        const snapshot = await b.reviewSnapshot(j.id).catch(() => null);
-        if (snapshot && snapshot[1].confidence >= 0.85) {
+      for (const j of batch) {
+        let snapshot: Awaited<ReturnType<typeof b.reviewSnapshot>>;
+        try {
+          snapshot = await b.reviewSnapshot(j.id);
+        } catch {
+          errors++;
+          continue;
+        }
+        if (snapshot[1].confidence < 0.85) {
+          belowThreshold++;
+          continue;
+        }
+        try {
           await b.approve(j.id, undefined, snapshot[3]);
-          ok++;
-        } else {
-          skipped++;
+          applied++;
+        } catch (err) {
+          if (isRevisionConflict(err)) conflicts++;
+          else errors++;
         }
       }
-      toast(
-        ok > 0
-          ? `${ok} plan(s) haute confiance appliqué(s)${skipped ? ` · ${skipped} restant(s) en revue` : ""}`
-          : "Aucun plan avec confiance ≥ 85 %",
-        ok > 0 ? "ok" : "info",
-      );
+
+      const parts: string[] = [];
+      if (applied > 0) parts.push(`${applied} plan(s) appliqué(s)`);
+      if (belowThreshold > 0) parts.push(`${belowThreshold} sous le seuil (< 85 %)`);
+      if (conflicts > 0) parts.push(`${conflicts} conflit(s) de révision`);
+      if (errors > 0) parts.push(`${errors} erreur(s)`);
+
+      if (applied === 0 && conflicts === 0 && errors === 0) {
+        toast("Aucun plan avec confiance ≥ 85 %", "info");
+      } else {
+        const level = errors > 0 && applied === 0 ? "error" : conflicts > 0 || errors > 0 ? "warn" : "ok";
+        toast(parts.join(" · "), level);
+      }
       setSel(null);
-      refresh();
-    } catch (e) {
-      toast(String(e), "error");
     } finally {
+      setListReload((n) => n + 1);
+      void refresh();
       setBatchBusy(false);
     }
   };
@@ -215,9 +309,9 @@ export function Review({ go, focusJobId, clearFocusJob }: ScreenProps) {
       } else if (key === "a" && preview) {
         e.preventDefault();
         void act(() => b.approve(current, editedPlan(), preview.revision), "Plan appliqué", current);
-      } else if (key === "i" && plan) {
+      } else if (key === "i" && preview) {
         e.preventDefault();
-        void act(() => b.sendToInbox(current), "Envoyé en Inbox", current);
+        void act(() => b.sendToInbox(current, preview.revision), "Envoyé en Inbox", current);
       } else if (key === "r") {
         e.preventDefault();
         void act(() => b.reject(current), "Rejeté");
@@ -241,6 +335,7 @@ export function Review({ go, focusJobId, clearFocusJob }: ScreenProps) {
     );
 
   const hasEdits = Object.keys(edits).length > 0;
+  const activeConflict = conflictError && conflictError.jobId === current ? conflictError.message : null;
 
   return (
     <div className="review">
@@ -300,7 +395,7 @@ export function Review({ go, focusJobId, clearFocusJob }: ScreenProps) {
               <button className="btn btn-primary" disabled={!preview} onClick={() => preview && act(() => b!.approve(current, editedPlan(), preview.revision), "Plan appliqué", current)}>
                 {hasEdits ? "Accepter (modifié)" : "Accepter"}
               </button>
-              <button className="btn" disabled={!plan} onClick={() => act(() => b!.sendToInbox(current), "Envoyé en Inbox", current)}>
+              <button className="btn" disabled={!preview} onClick={() => preview && act(() => b!.sendToInbox(current, preview.revision), "Envoyé en Inbox", current)}>
                 Envoyer en Inbox
               </button>
               <button className="btn btn-danger" onClick={() => act(() => b!.reject(current), "Rejeté")}>
@@ -315,6 +410,14 @@ export function Review({ go, focusJobId, clearFocusJob }: ScreenProps) {
           <div className="callout warn" role="alert">
             <p>{loadError}</p>
             <button type="button" className="btn btn-sm" onClick={() => setLoadAttempt((attempt) => attempt + 1)}>Réessayer</button>
+          </div>
+        )}
+        {activeConflict && (
+          <div className="callout warn" role="alert">
+            <p>Conflit de révision : {activeConflict}</p>
+            <button type="button" className="btn btn-sm" onClick={() => setLoadAttempt((attempt) => attempt + 1)}>
+              Recharger le plan
+            </button>
           </div>
         )}
         {currentJob?.last_error && (

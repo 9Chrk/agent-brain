@@ -260,6 +260,8 @@ export function demoBackend(search: string = typeof location !== "undefined" ? l
         enabled: p.enabled !== false,
         priority: p.priority ?? 100,
         has_key: p.kind === "api" ? w.secrets.has(p.id) : true,
+        key_error: null,
+        key_needs_confirm: false,
         tokens_today: tt,
         cost_today: ct,
         tokens_month: tm,
@@ -274,6 +276,10 @@ export function demoBackend(search: string = typeof location !== "undefined" ? l
       failed_open: failedOpen,
       failed_unseen: failedUnseen,
       notif_seen_at: notifSeenAt,
+      worker_error: null,
+      watcher_errors: {},
+      audit_errors: 0,
+      tool_missing: 0,
       paused: pauses.slice(),
       providers,
       vaults: w.profile.vaults.map((v) => [v.id, v.path, !vaultMissing(v.id)] as [string, string, boolean]),
@@ -499,7 +505,18 @@ export function demoBackend(search: string = typeof location !== "undefined" ? l
         .sort((x, y) => (x.updated_at < y.updated_at ? 1 : x.updated_at > y.updated_at ? -1 : 0))
         .slice(0, limit)
         .map((j) => ({ ...j })),
-    submitPaths: async (paths, vault) => paths.map((p) => newJob(p.split(/[\\/]/).pop() ?? p, p, "ingest", vault)).map((j) => ({ ...j })),
+    listJobsByStates: async (states, limit = 200, offset = 0) => {
+      const set = new Set(states);
+      return w.jobs
+        .filter((j) => set.has(j.state))
+        .sort((x, y) => (x.updated_at < y.updated_at ? 1 : x.updated_at > y.updated_at ? -1 : 0))
+        .slice(offset, offset + limit)
+        .map((j) => ({ ...j }));
+    },
+    submitPaths: async (paths, vault) => {
+      const added = paths.map((p) => newJob(p.split(/[\\/]/).pop() ?? p, p, "ingest", vault)).map((j) => ({ ...j }));
+      return { added, duplicates: [], rejected: [], directories: [], truncated: 0 };
+    },
     submitText: async (title, _text, vault) => ({ ...newJob(title, null, "text", vault) }),
     preview: async (id) => {
       const j = byId(id);
@@ -533,7 +550,7 @@ export function demoBackend(search: string = typeof location !== "undefined" ? l
       j.last_error = "rejeté à la revue";
       touch(j);
     },
-    sendToInbox: async (id) => {
+    sendToInbox: async (id, _expectedRevision) => {
       const j = byId(id);
       const stem = j.source.name.replace(/\.\w+$/, "");
       const path = `00-Inbox/${stem}.md`;
@@ -597,22 +614,22 @@ export function demoBackend(search: string = typeof location !== "undefined" ? l
       j.state = "cancelled";
       j.last_error = "purgé";
       touch(j);
-      return { reverted: Math.max(0, reverted - kept.length), kept, archive_removed: kept.length === 0, archive_note: kept.length ? "fichiers modifiés depuis : archive conservée" : null };
+      return { reverted: Math.max(0, reverted - kept.length), kept, archive_removed: kept.length === 0, archive_note: kept.length ? "fichiers modifiés depuis : archive conservée" : null, errors: [] };
     },
     history: async (limit = 50) => w.history.slice(0, limit).map((h) => ({ ...h, files: h.files.map((f) => ({ ...f })) })),
-    historyDiff: async (id, path): Promise<HistoryDiff> => {
+    historyDiff: async (id, path, vault): Promise<HistoryDiff> => {
       const h = w.history.find((x) => x.job_id === id);
-      const f = h?.files.find((x) => x.path === path);
+      const f = h?.files.find((x) => x.path === path && (!vault || x.vault === vault));
       if (!h || !f) throw `fichier absent du journal : ${path}`;
       const plan = planFor(w, byId(id));
       const ops = plan.ops.filter((o) => opPath(o) === path);
-      const before = f.kind === "created" ? null : existingContent(w, plan.vault, path);
+      const before = f.kind === "created" ? null : existingContent(w, f.vault, path);
       let after: string | null = before;
       for (const o of ops) after = applyOp(after, o);
       if (f.reverted) after = f.kind === "created" ? null : before;
-      return { path, kind: opKind(ops[0] ?? { op: "add_link", from: path, to: path, label: "" }), before, after, changed_since: hashStr(id + path) % 11 === 0 };
+      return { vault: f.vault, path, kind: opKind(ops[0] ?? { op: "add_link", from: path, to: path, label: "" }), before, after, changed_since: hashStr(id + path) % 11 === 0 };
     },
-    openInObsidian: async () => {},
+    openInObsidian: async (_job, _path, _vault) => {},
     setPriority: async (id, priority) => {
       const j = byId(id);
       j.priority = priority;
@@ -620,18 +637,18 @@ export function demoBackend(search: string = typeof location !== "undefined" ? l
     },
     undoJob: async (id) => {
       const h = w.history.find((x) => x.job_id === id);
-      const n = h ? h.files.filter((f) => !f.reverted).length : 0;
+      const reverted_paths = h ? h.files.filter((f) => !f.reverted).map((f) => f.path) : [];
       h?.files.forEach((f) => (f.reverted = true));
-      return [n, []];
+      return { reverted: reverted_paths.length, reverted_paths, conflicts: [], errors: [] };
     },
     undoHours: async (hours) => {
       const since = Date.now() - hours * 60 * MIN;
-      let n = 0;
+      const reverted_paths: string[] = [];
       for (const h of w.history) {
         if (Date.parse(h.updated_at) < since) continue;
-        for (const f of h.files) if (!f.reverted) (f.reverted = true), n++;
+        for (const f of h.files) if (!f.reverted) { f.reverted = true; reverted_paths.push(f.path); }
       }
-      return [n, []];
+      return { reverted: reverted_paths.length, reverted_paths, conflicts: [], errors: [] };
     },
     setPause: async (scope, paused) => {
       const same = (p: PauseScope) => p.scope === scope.scope && (("id" in p ? p.id : "") === ("id" in scope ? scope.id : ""));
@@ -645,6 +662,16 @@ export function demoBackend(search: string = typeof location !== "undefined" ? l
       if (!p) throw `fournisseur inconnu : ${id}`;
       p.enabled = enabled;
     },
+    confirmSecretBinding: async () => {},
+    removeProvider: async (id, deleteSecret) => {
+      const exists = w.profile.providers.some((x) => x.id === id);
+      if (!exists) throw `fournisseur inconnu : ${id}`;
+      w.profile = { ...w.profile, providers: w.profile.providers.filter((x) => x.id !== id) };
+      if (deleteSecret) w.secrets.delete(id);
+    },
+    recoveryStatus: async () => null,
+    readRawProfile: async () => b.getProfile(),
+    repairProfile: async (toml) => b.saveProfile(toml),
     explainRoute: async (fileName, text, vault) => {
       const rule = matchRule(fileName, text);
       const kind = /\.(rs|py|ts|js)$/.test(fileName) ? "code" : /facture|mutuelle|bail|contrat/i.test(fileName) ? "admin" : /\.(vtt|srt)$/.test(fileName) ? "transcript" : /^(Cours|TP|Séance)/i.test(fileName) ? "cours" : /recette/i.test(fileName) ? "recette" : /journal/i.test(fileName) ? "journal" : "notes";
@@ -784,7 +811,17 @@ export function demoBackend(search: string = typeof location !== "undefined" ? l
       w.jobs.unshift(j);
       return j;
     },
-    backupVaults: async (vault) => [`${vault ?? "tous"} : instantané Git enregistré (démo)`],
+    backupVaults: async (vault) => {
+      const targets = vault ? [vault] : w.profile.vaults.map((v) => v.id);
+      return targets.map((v) => ({
+        vault: v,
+        files: 2,
+        committed: true,
+        skipped_no_repo: false,
+        pushed: null,
+        error: null,
+      }));
+    },
     reindexNotes: async (vault) => w.notes.filter((n) => !vault || n.vault === vault).length,
     cortexGraph: async (maxNodes = 260) => {
       const cap = Math.max(24, Math.min(600, maxNodes));
@@ -826,7 +863,7 @@ export function demoBackend(search: string = typeof location !== "undefined" ? l
         const hub = hubByFolder.get(`${n.vault}::${n.folder}`);
         if (hub && hub !== n.id) edges.push({ from: n.id, to: hub, kind: "folder" });
       }
-      return { vaults, nodes, edges, total_notes: w.notes.length };
+      return { vaults, nodes, edges, total_notes: w.notes.length, truncated: w.notes.length > cap, ambiguous_links: 0, unresolved_links: 0 };
     },
     questionnaire: async () => questions,
     finishOnboarding: async (answers) => {

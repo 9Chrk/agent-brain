@@ -52,6 +52,7 @@ pub struct RunOutput {
     pub status: Option<i32>,
     pub stdout: String,
     pub stderr: String,
+    pub stdout_truncated: bool,
     pub elapsed: Duration,
 }
 
@@ -89,6 +90,15 @@ pub fn run_sandboxed(spec: RunSpec<'_>, cancel: &CancelToken) -> VkResult<RunOut
 /// Comme [`run_sandboxed`], avec des variables d'environnement à valeur **fixe** en plus
 /// de la liste blanche (ex. `GIT_TERMINAL_PROMPT=0`).
 pub fn run_sandboxed_with(spec: RunSpec<'_>, fixed_env: &[(&str, &str)], cancel: &CancelToken) -> VkResult<RunOutput> {
+    run_sandboxed_with_limit(spec, fixed_env, MAX_STDOUT, cancel)
+}
+
+pub(crate) fn run_sandboxed_with_limit(
+    spec: RunSpec<'_>,
+    fixed_env: &[(&str, &str)],
+    max_stdout: usize,
+    cancel: &CancelToken,
+) -> VkResult<RunOutput> {
     let owned_tmp = if spec.cwd.is_none() {
         Some(tempfile::Builder::new().prefix("vk-agent-").tempdir().map_err(|e| VkError::Other(e.to_string()))?)
     } else {
@@ -140,8 +150,13 @@ pub fn run_sandboxed_with(spec: RunSpec<'_>, fixed_env: &[(&str, &str)], cancel:
     let mut err = child.stderr.take().ok_or_else(|| VkError::Other("stderr".into()))?;
     let t_out = std::thread::spawn(move || {
         let mut b = Vec::new();
-        let _ = (&mut out).take(MAX_STDOUT as u64).read_to_end(&mut b);
-        b
+        let _ = (&mut out).take((max_stdout as u64).saturating_add(1)).read_to_end(&mut b);
+        let truncated = b.len() > max_stdout;
+        if truncated {
+            b.truncate(max_stdout);
+        }
+        drop(out);
+        (b, truncated)
     });
     let t_err = std::thread::spawn(move || {
         let mut b = Vec::new();
@@ -170,10 +185,11 @@ pub fn run_sandboxed_with(spec: RunSpec<'_>, fixed_env: &[(&str, &str)], cancel:
         }
         std::thread::sleep(Duration::from_millis(30));
     };
-    let stdout = String::from_utf8_lossy(&t_out.join().unwrap_or_default()).into_owned();
+    let (stdout_bytes, stdout_truncated) = t_out.join().unwrap_or_default();
+    let stdout = String::from_utf8_lossy(&stdout_bytes).into_owned();
     let stderr = String::from_utf8_lossy(&t_err.join().unwrap_or_default()).into_owned();
     drop(owned_tmp);
-    Ok(RunOutput { status, stdout, stderr, elapsed: started.elapsed() })
+    Ok(RunOutput { status, stdout, stderr, stdout_truncated, elapsed: started.elapsed() })
 }
 
 /// Cherche un exécutable dans le PATH et les emplacements usuels.

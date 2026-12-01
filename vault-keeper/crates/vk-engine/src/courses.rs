@@ -3,9 +3,9 @@
 
 use crate::pipeline::Flow;
 use crate::Engine;
-use std::path::Path;
+use std::path::{Component, Path};
 use vk_ingest::courses::{file_uri, nfc};
-use vk_plan::courses::{build_course_plan, CourseInput};
+use vk_plan::courses::{build_course_plan_for_source, CourseInput};
 use vk_route::RouteDecision;
 use vk_types::{Job, JobState, SourceKind, VkError, VkResult};
 
@@ -54,6 +54,42 @@ impl Engine {
         }
     }
 
+    /// Identité source stable (normalisée NFC) relative à la racine du watcher, ou
+    /// `{folder}/{file_name}` pour un dépôt manuel (`VK-76`).
+    fn cours_source_rel(&self, job: &Job, folder: &str) -> String {
+        let from_watcher = if let (SourceKind::Watcher { id }, Some(src)) = (&job.source.origin, job.source.path.as_deref()) {
+            let profile = self.profile();
+            profile.watcher(id).and_then(|w| {
+                let p = Path::new(src);
+                let root = w.root();
+                let rel = p.strip_prefix(&root).ok().map(Path::to_path_buf).or_else(|| {
+                    let r = std::fs::canonicalize(&root).ok()?;
+                    let cp = std::fs::canonicalize(p).ok()?;
+                    cp.strip_prefix(&r).ok().map(Path::to_path_buf)
+                })?;
+                let parts: Vec<String> = rel
+                    .components()
+                    .map(|c| match c {
+                        Component::Normal(n) => n.to_str().map(String::from),
+                        _ => None,
+                    })
+                    .collect::<Option<_>>()?;
+                (!parts.is_empty()).then(|| nfc(&parts.join("/")))
+            })
+        } else {
+            None
+        };
+        from_watcher.unwrap_or_else(|| {
+            let f = nfc(folder.trim().replace('\\', "/").trim_matches('/'));
+            let name = nfc(job.source.name.trim().replace('\\', "/").trim_matches('/'));
+            if f.is_empty() {
+                name
+            } else {
+                format!("{f}/{name}")
+            }
+        })
+    }
+
     /// Étape `Plan` d'un pipeline `output = "cours"` : fiche support + MOC, sans LLM.
     pub(crate) fn stage_plan_cours(&self, job: &Job) -> VkResult<Flow> {
         let id = &job.id;
@@ -64,24 +100,22 @@ impl Engine {
         let src = job.source.path.clone().unwrap_or_default();
         let name = &job.source.name;
         let ext = Path::new(name).extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase();
-        let stem = Path::new(name).file_stem().and_then(|e| e.to_str()).unwrap_or(name).to_string();
-        // `cours.pdf` + `cours.txt` côte à côte : suffixe d'extension pour ne pas s'écraser (comme le script).
-        let ambiguous_stem = ext != "md"
-            && Path::new(&src)
-                .parent()
-                .is_some_and(|dir| ["md", "txt", "pdf"].iter().filter(|e| **e != ext).any(|e| dir.join(format!("{stem}.{e}")).is_file()));
+        let source_rel = self.cours_source_rel(job, &folder);
         let uri = file_uri(&src);
-        let built = build_course_plan(&CourseInput {
-            job_id: id,
-            vault: &vault,
-            folder: &folder,
-            file_name: name,
-            file_uri: &uri,
-            archive: &archive,
-            text: &text,
-            is_pdf: ext == "pdf",
-            ambiguous_stem,
-        })?;
+        let built = build_course_plan_for_source(
+            &CourseInput {
+                job_id: id,
+                vault: &vault,
+                folder: &folder,
+                file_name: name,
+                file_uri: &uri,
+                archive: &archive,
+                text: &text,
+                is_pdf: ext == "pdf",
+                ambiguous_stem: false,
+            },
+            &source_rel,
+        )?;
         let Some(cp) = built else { return Ok(Flow::Stop(JobState::Skipped, Some("document vide".into()))) };
         for p in &cp.skipped_locked {
             self.hub.log("info", format!("{p} : note verrouillée (vk_lock / kb_lock), opération sautée"));

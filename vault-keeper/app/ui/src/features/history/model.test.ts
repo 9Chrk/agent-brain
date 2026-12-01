@@ -5,12 +5,12 @@ import { canOpen, filesSummary, fmtDate, KIND_LABEL } from "./model";
 describe("history", () => {
   it("résumé des fichiers", () => {
     expect(filesSummary({ files: [] })).toBe("aucun fichier");
-    expect(filesSummary({ files: [{ path: "a.md", kind: "created", reverted: false }] })).toBe("1 fichier");
+    expect(filesSummary({ files: [{ vault: "etude", vault_name: "ULBVault", path: "a.md", kind: "created", reverted: false }] })).toBe("1 fichier");
     expect(
       filesSummary({
         files: [
-          { path: "a.md", kind: "created", reverted: true },
-          { path: "b.md", kind: "modified", reverted: false },
+          { vault: "etude", vault_name: "ULBVault", path: "a.md", kind: "created", reverted: true },
+          { vault: "etude", vault_name: "ULBVault", path: "b.md", kind: "modified", reverted: false },
         ],
       }),
     ).toBe("2 fichiers (1 annulé)");

@@ -1,7 +1,7 @@
 // Logique pure de l'écran Coffres (testée sans DOM). Modèle affiché :
 // « N coffres indépendants ; un coffre = une config ; chaque source mène à un coffre ;
 //   le coffre ★ reçoit ce qui n'a pas de destination ».
-import type { LlmPolicy, ProfileJson, VaultCandidate, VaultCfg, VaultDetection, VaultRefs } from "../../ipc/api";
+import type { LlmPolicy, ProfileJson, VaultBackup, VaultCandidate, VaultCfg, VaultDetection, VaultRefs } from "../../ipc/api";
 
 export type Role = "default" | "agent_memory" | "preferences";
 
@@ -168,4 +168,28 @@ export function pickSelected(p: ProfileJson, wanted: string | null): string | nu
 export function feedCount(p: ProfileJson, id: string): number {
   const r = refsOf(p, id);
   return r.watchers.length + r.rules.length + rolesOf(r).length;
+}
+
+/** Résumé et tonalité de toast pour `backupVaults()` (VK-13). */
+export function backupFeedback(reports: VaultBackup[]): { text: string; level: "ok" | "info" | "warn" | "error" } {
+  if (reports.length === 0) {
+    return { text: "Aucun coffre sauvegardé", level: "info" };
+  }
+  const parts = reports.map((r) => {
+    if (r.error) return `${r.vault} : échec — ${r.error}`;
+    if (r.skipped_no_repo) return `${r.vault} : ignoré (aucun dépôt Git)`;
+    if (r.committed) {
+      const pushNote = r.pushed === true ? " (poussé)" : r.pushed === false ? " (sans remote origin)" : "";
+      return `${r.vault} : ${r.files} fichier(s) sauvegardé(s)${pushNote}`;
+    }
+    return `${r.vault} : déjà à jour (aucun changement)`;
+  });
+  const level: "ok" | "info" | "warn" | "error" = reports.some((r) => !!r.error)
+    ? "error"
+    : reports.some((r) => r.skipped_no_repo)
+      ? "warn"
+      : reports.some((r) => r.committed)
+        ? "ok"
+        : "info";
+  return { text: parts.join(" · "), level };
 }

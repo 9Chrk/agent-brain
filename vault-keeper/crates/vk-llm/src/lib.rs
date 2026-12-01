@@ -59,11 +59,12 @@ pub fn select(profile: &Profile, task: LlmTask, sensitivity: Sensitivity, paused
     let usable = |id: &str| usable_kind(profile, id, sensitivity, paused);
     let no_pauses = BTreeSet::new();
     let routed = profile.llm.routing.get(task.as_str());
+    let mut routed_paused = false;
     if let Some(id) = routed {
         if usable(id).is_some() {
             return Ok(id.clone());
         }
-        let routed_paused = paused.contains(id) && usable_kind(profile, id, sensitivity, &no_pauses).is_some();
+        routed_paused = paused.contains(id) && usable_kind(profile, id, sensitivity, &no_pauses).is_some();
         if routed_paused && !profile.llm.local_fallback {
             return Err(VkError::Paused(format!("fournisseur {id} en pause")));
         }
@@ -95,7 +96,7 @@ pub fn select(profile: &Profile, task: LlmTask, sensitivity: Sensitivity, paused
         .providers
         .iter()
         .any(|p| order.contains(&p.kind) && paused.contains(&p.id) && usable_kind(profile, &p.id, sensitivity, &no_pauses).is_some());
-    if eligible_paused {
+    if eligible_paused || routed_paused {
         return Err(VkError::Paused("tous les fournisseurs utilisables sont en pause".into()));
     }
     if sensitivity == Sensitivity::Secret {

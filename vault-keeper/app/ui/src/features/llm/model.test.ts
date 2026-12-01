@@ -59,6 +59,8 @@ const ps = (id: string, priority: number, extra: Partial<ProviderStatus> = {}): 
   enabled: true,
   priority,
   has_key: true,
+  key_error: null,
+  key_needs_confirm: false,
   tokens_today: 100,
   cost_today: 0.5,
   tokens_month: 0,

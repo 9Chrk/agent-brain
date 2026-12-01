@@ -7,10 +7,10 @@
 //! - `notes_fts` : table virtuelle FTS5 (`porter unicode61`, comme en Python).
 //! - `notes_fts_meta` : empreinte par note pour la réindexation incrémentale.
 
-use super::{e, Queue};
-use rusqlite::{params, Connection, OptionalExtension};
+use super::{e, sha256_hex, Queue};
+use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use std::collections::BTreeSet;
-use vk_types::VkResult;
+use vk_types::{VkError, VkResult};
 
 pub(crate) const SEARCH_SCHEMA: &str = r#"
 CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(
@@ -32,6 +32,7 @@ CREATE TABLE IF NOT EXISTS note_embeddings (
   vault TEXT NOT NULL,
   path TEXT NOT NULL,
   model TEXT NOT NULL,
+  origin TEXT NOT NULL DEFAULT '',
   dims INTEGER NOT NULL,
   vec BLOB NOT NULL,
   fingerprint TEXT NOT NULL,
@@ -131,16 +132,157 @@ impl Queue {
     }
 
     /// Renomme un coffre dans toute la base (jobs, journal d'annulation, purges, index de
-    /// recherche et embeddings), en une transaction. Renvoie le nombre de lignes modifiées.
+    /// recherche, embeddings et payloads JSON sérialisés), en une transaction `IMMEDIATE`
+    /// avec intention de reprise enregistrée dans `meta('pending_vault_rename')`.
     pub fn rename_vault(&self, old: &str, new: &str) -> VkResult<usize> {
+        self.rename_vault_with_intent(old, new, true)
+    }
+
+    /// Renomme un coffre dans toute la base dans une transaction `IMMEDIATE`.
+    /// Si `record_intent` vaut `true`, enregistre `meta('pending_vault_rename')` avant
+    /// les mutations pour permettre une reprise atomique en cas de crash.
+    pub fn rename_vault_with_intent(&self, old: &str, new: &str, record_intent: bool) -> VkResult<usize> {
+        if old == new {
+            return Ok(0);
+        }
         let mut c = self.c();
-        let tx = c.transaction().map_err(e)?;
+        let tx = c.transaction_with_behavior(TransactionBehavior::Immediate).map_err(e)?;
+        if record_intent {
+            let intent = serde_json::json!({ "old": old, "new": new }).to_string();
+            tx.execute("INSERT OR REPLACE INTO meta(key,value) VALUES('pending_vault_rename', ?1)", [intent]).map_err(e)?;
+        }
+
+        // Réécrit `undo.entry` JSON tant que `undo.vault` porte encore `old`.
+        let undo_rows: Vec<(i64, String)> = {
+            let mut st = tx.prepare("SELECT id, entry FROM undo WHERE vault=?1").map_err(e)?;
+            let rows = st.query_map([old], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))).map_err(e)?;
+            rows.collect::<Result<_, _>>().map_err(e)?
+        };
+        for (id, entry) in undo_rows {
+            if let Ok(mut val) = serde_json::from_str::<serde_json::Value>(&entry) {
+                if val.get("vault").and_then(|v| v.as_str()) == Some(old) {
+                    val["vault"] = serde_json::Value::String(new.to_string());
+                    let updated = serde_json::to_string(&val).map_err(|err| VkError::Other(err.to_string()))?;
+                    tx.execute("UPDATE undo SET entry=?2 WHERE id=?1", params![id, updated]).map_err(e)?;
+                }
+            }
+        }
+
         let mut n = 0;
         for table in ["jobs", "undo", "purges", "notes_fts_meta", "notes_fts", "note_embeddings"] {
             n += tx.execute(&format!("UPDATE {table} SET vault=?2 WHERE vault=?1"), [old, new]).map_err(e)?;
         }
+
+        // Renomme / nettoie le curseur de scan FTS `search_scan:<old>`.
+        let old_scan_key = format!("search_scan:{old}");
+        let old_scan_val: Option<String> =
+            tx.query_row("SELECT value FROM meta WHERE key=?1", [&old_scan_key], |r| r.get(0)).optional().map_err(e)?;
+        tx.execute("DELETE FROM meta WHERE key=?1", [&old_scan_key]).map_err(e)?;
+        if let Some(val) = old_scan_val {
+            tx.execute("INSERT OR REPLACE INTO meta(key,value) VALUES(?1,?2)", params![format!("search_scan:{new}"), val]).map_err(e)?;
+        }
+
+        // Réécrit les artefacts contenant un identifiant de coffre sérialisé.
+        let artifact_rows: Vec<(String, String, Vec<u8>)> = {
+            let mut st = tx
+                .prepare("SELECT job_id, key, value FROM artifacts WHERE key IN ('plan', 'write_intent', 'archive_vault', 'route')")
+                .map_err(e)?;
+            let rows = st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, Vec<u8>>(2)?))).map_err(e)?;
+            rows.collect::<Result<_, _>>().map_err(e)?
+        };
+        for (job_id, key, value) in artifact_rows {
+            match key.as_str() {
+                "archive_vault" => {
+                    if let Ok(s) = serde_json::from_slice::<String>(&value) {
+                        if s == old {
+                            let new_bytes = serde_json::to_vec(&new).map_err(|err| VkError::Other(err.to_string()))?;
+                            tx.execute("UPDATE artifacts SET value=?3 WHERE job_id=?1 AND key=?2", params![job_id, key, new_bytes])
+                                .map_err(e)?;
+                        }
+                    } else if std::str::from_utf8(&value) == Ok(old) {
+                        tx.execute("UPDATE artifacts SET value=?3 WHERE job_id=?1 AND key=?2", params![job_id, key, new.as_bytes()])
+                            .map_err(e)?;
+                    }
+                }
+                "plan" => {
+                    if let Ok(mut val) = serde_json::from_slice::<serde_json::Value>(&value) {
+                        if val.get("vault").and_then(|v| v.as_str()) == Some(old) {
+                            val["vault"] = serde_json::Value::String(new.to_string());
+                            let new_bytes = serde_json::to_vec(&val).map_err(|err| VkError::Other(err.to_string()))?;
+                            tx.execute("UPDATE artifacts SET value=?3 WHERE job_id=?1 AND key=?2", params![job_id, key, new_bytes])
+                                .map_err(e)?;
+                            let has_sha: bool = tx
+                                .query_row(
+                                    "SELECT EXISTS(SELECT 1 FROM artifacts WHERE job_id=?1 AND key='approved_plan_sha')",
+                                    [&job_id],
+                                    |r| r.get(0),
+                                )
+                                .map_err(e)?;
+                            if has_sha {
+                                let new_sha = sha256_hex(&new_bytes);
+                                tx.execute(
+                                    "UPDATE artifacts SET value=?2 WHERE job_id=?1 AND key='approved_plan_sha'",
+                                    params![job_id, new_sha.as_bytes()],
+                                )
+                                .map_err(e)?;
+                            }
+                        }
+                    }
+                }
+                "write_intent" => {
+                    if let Ok(mut val) = serde_json::from_slice::<serde_json::Value>(&value) {
+                        let mut changed = false;
+                        if val.get("vault").and_then(|v| v.as_str()) == Some(old) {
+                            val["vault"] = serde_json::Value::String(new.to_string());
+                            changed = true;
+                        }
+                        if let Some(undos) = val.get_mut("report").and_then(|r| r.get_mut("undo")).and_then(|u| u.as_array_mut()) {
+                            for entry in undos {
+                                if entry.get("vault").and_then(|v| v.as_str()) == Some(old) {
+                                    entry["vault"] = serde_json::Value::String(new.to_string());
+                                    changed = true;
+                                }
+                            }
+                        }
+                        if changed {
+                            let new_bytes = serde_json::to_vec(&val).map_err(|err| VkError::Other(err.to_string()))?;
+                            tx.execute("UPDATE artifacts SET value=?3 WHERE job_id=?1 AND key=?2", params![job_id, key, new_bytes])
+                                .map_err(e)?;
+                        }
+                    }
+                }
+                "route" => {
+                    if let Ok(mut val) = serde_json::from_slice::<serde_json::Value>(&value) {
+                        if rewrite_vault_field(&mut val, old, new) {
+                            let new_bytes = serde_json::to_vec(&val).map_err(|err| VkError::Other(err.to_string()))?;
+                            tx.execute("UPDATE artifacts SET value=?3 WHERE job_id=?1 AND key=?2", params![job_id, key, new_bytes])
+                                .map_err(e)?;
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+
         tx.commit().map_err(e)?;
         Ok(n)
+    }
+
+    /// Renvoie un renommage de coffre interrompu en attente de finalisation, le cas échéant.
+    pub fn pending_vault_rename(&self) -> VkResult<Option<(String, String)>> {
+        let Some(raw) = self.get_meta("pending_vault_rename")? else {
+            return Ok(None);
+        };
+        let val: serde_json::Value = serde_json::from_str(&raw).map_err(|err| VkError::Other(err.to_string()))?;
+        let old = val.get("old").and_then(|v| v.as_str()).ok_or_else(|| VkError::Other("pending_vault_rename invalide".into()))?;
+        let new = val.get("new").and_then(|v| v.as_str()).ok_or_else(|| VkError::Other("pending_vault_rename invalide".into()))?;
+        Ok(Some((old.to_string(), new.to_string())))
+    }
+
+    /// Efface l'intention de renommage une fois le profil et la base synchronisés.
+    pub fn clear_pending_vault_rename(&self) -> VkResult<()> {
+        self.c().execute("DELETE FROM meta WHERE key='pending_vault_rename'", []).map_err(e)?;
+        Ok(())
     }
 
     /// Retire une note précise de l'index plein texte (purge / annulation d'une création).
@@ -172,6 +314,23 @@ impl Queue {
         Ok(removed)
     }
 
+    /// Indique si le scan initial d'indexation plein texte d'un coffre a été complété pour `root`.
+    pub fn is_search_scan_complete(&self, vault: &str, root: &str) -> VkResult<bool> {
+        Ok(self.get_meta(&format!("search_scan:{vault}"))?.as_deref() == Some(root))
+    }
+
+    /// Marque (`Some(root)`) ou invalide (`None`) la fin du scan d'indexation d'un coffre.
+    pub fn set_search_scan_complete(&self, vault: &str, root: Option<&str>) -> VkResult<()> {
+        let key = format!("search_scan:{vault}");
+        match root {
+            Some(r) => self.set_meta(&key, r),
+            None => {
+                self.c().execute("DELETE FROM meta WHERE key = ?1", [&key]).map_err(e)?;
+                Ok(())
+            }
+        }
+    }
+
     /// Drop the derived data of a vault without touching its jobs or undo journal.
     pub fn purge_search_vault(&self, vault: &str) -> VkResult<()> {
         let mut conn = self.c();
@@ -179,6 +338,7 @@ impl Queue {
         tx.execute("DELETE FROM notes_fts WHERE vault = ?1", [vault]).map_err(e)?;
         tx.execute("DELETE FROM notes_fts_meta WHERE vault = ?1", [vault]).map_err(e)?;
         tx.execute("DELETE FROM note_embeddings WHERE vault = ?1", [vault]).map_err(e)?;
+        tx.execute("DELETE FROM meta WHERE key = ?1", [format!("search_scan:{vault}")]).map_err(e)?;
         tx.commit().map_err(e)
     }
 
@@ -189,6 +349,33 @@ impl Queue {
             .query_row("SELECT COUNT(*) FROM notes_fts_meta WHERE (?1 IS NULL OR vault=?1)", params![vault], |r| r.get(0))
             .map_err(e)?;
         Ok(n as usize)
+    }
+}
+
+fn rewrite_vault_field(val: &mut serde_json::Value, old: &str, new: &str) -> bool {
+    match val {
+        serde_json::Value::Object(map) => {
+            let mut changed = false;
+            for (k, v) in map.iter_mut() {
+                if k == "vault" && v.as_str() == Some(old) {
+                    *v = serde_json::Value::String(new.to_string());
+                    changed = true;
+                } else if rewrite_vault_field(v, old, new) {
+                    changed = true;
+                }
+            }
+            changed
+        }
+        serde_json::Value::Array(arr) => {
+            let mut changed = false;
+            for v in arr.iter_mut() {
+                if rewrite_vault_field(v, old, new) {
+                    changed = true;
+                }
+            }
+            changed
+        }
+        _ => false,
     }
 }
 
@@ -351,12 +538,31 @@ fn search_scope_json(vaults: Option<&[String]>) -> VkResult<Option<String>> {
     vaults.map(serde_json::to_string).transpose().map_err(|error| vk_types::VkError::Other(error.to_string()))
 }
 
+/// Filtre par chemin de dossiers (segments entiers, insensible à la casse).
+///
+/// Syntaxe `folder:<seg1>/<seg2>` (ou `dossier:...`) :
+/// - Retire le nom du fichier de note (dernier segment après `/`) afin de ne comparer que les dossiers parents.
+/// - Une note à la racine (sans `/`) n'a aucun dossier parent et ne correspond à aucun filtre `folder:`.
+/// - Correspond si les segments normalisés du filtre apparaissent comme sous-suite contiguë
+///   des segments de dossier de la note (ex. `folder:Cours` correspond à `Cours/A`, `Cours/Sub/B`,
+///   `Archive/Cours/C`, mais pas à `Cours-archives/Intro`, `Notes/Cours`, ni à la note racine `Cours`).
 fn matches_folders(path: &str, folders: &[String]) -> bool {
     if folders.is_empty() {
         return true;
     }
-    let path = path.to_lowercase();
-    folders.iter().all(|folder| path.starts_with(folder) || path.contains(&format!("/{folder}")))
+    let Some((dir_part, _file)) = path.rsplit_once('/') else {
+        return false;
+    };
+    let dir_lower = dir_part.to_lowercase();
+    let dir_segs: Vec<&str> = dir_lower.split('/').filter(|s| !s.is_empty()).collect();
+    if dir_segs.is_empty() {
+        return false;
+    }
+    folders.iter().all(|folder| {
+        let f_lower = folder.to_lowercase();
+        let f_segs: Vec<&str> = f_lower.split('/').filter(|s| !s.is_empty()).collect();
+        !f_segs.is_empty() && dir_segs.len() >= f_segs.len() && dir_segs.windows(f_segs.len()).any(|w| w == f_segs.as_slice())
+    })
 }
 
 /// Explicit operators keep the exact filtering semantics of FTS.
@@ -463,14 +669,28 @@ impl Queue {
 
     /// Enregistre ou met à jour l'embedding vectoriel d'une note (opt-in local).
     pub fn upsert_embedding(&self, vault: &str, path: &str, model: &str, vec: &[f32], fingerprint: &str) -> VkResult<()> {
+        self.upsert_embedding_with_origin(vault, path, model, "", vec, fingerprint)
+    }
+
+    /// Enregistre ou met à jour l'embedding vectoriel d'une note en incluant son `origin`
+    /// (fournisseur / point de terminaison) afin d'éviter toute collision entre espaces vectoriels.
+    pub fn upsert_embedding_with_origin(
+        &self,
+        vault: &str,
+        path: &str,
+        model: &str,
+        origin: &str,
+        vec: &[f32],
+        fingerprint: &str,
+    ) -> VkResult<()> {
         let mut bytes = Vec::with_capacity(vec.len() * 4);
         for &v in vec {
             bytes.extend_from_slice(&v.to_le_bytes());
         }
         self.c()
             .execute(
-                "INSERT OR REPLACE INTO note_embeddings(vault, path, model, dims, vec, fingerprint) VALUES (?1,?2,?3,?4,?5,?6)",
-                params![vault, path, model, vec.len() as i64, bytes, fingerprint],
+                "INSERT OR REPLACE INTO note_embeddings(vault, path, model, origin, dims, vec, fingerprint) VALUES (?1,?2,?3,?4,?5,?6,?7)",
+                params![vault, path, model, origin, vec.len() as i64, bytes, fingerprint],
             )
             .map_err(e)?;
         Ok(())
@@ -478,11 +698,16 @@ impl Queue {
 
     /// Indique si l'embedding stocké correspond déjà à ce modèle et cette empreinte.
     pub fn has_embedding(&self, vault: &str, path: &str, model: &str, fingerprint: &str) -> VkResult<bool> {
+        self.has_embedding_with_origin(vault, path, model, "", fingerprint)
+    }
+
+    /// Indique si l'embedding stocké correspond déjà à ce modèle, cette origine et cette empreinte.
+    pub fn has_embedding_with_origin(&self, vault: &str, path: &str, model: &str, origin: &str, fingerprint: &str) -> VkResult<bool> {
         let hit: Option<i64> = self
             .c()
             .query_row(
-                "SELECT 1 FROM note_embeddings WHERE vault=?1 AND path=?2 AND model=?3 AND fingerprint=?4",
-                params![vault, path, model, fingerprint],
+                "SELECT 1 FROM note_embeddings WHERE vault=?1 AND path=?2 AND model=?3 AND origin=?4 AND fingerprint=?5",
+                params![vault, path, model, origin, fingerprint],
                 |r| r.get(0),
             )
             .optional()
@@ -492,11 +717,18 @@ impl Queue {
 
     /// Nombre d'embeddings disponibles pour un modèle donné (tous coffres ou un seul).
     pub fn embedding_count(&self, vault: Option<&str>, model: &str) -> VkResult<usize> {
+        self.embedding_count_with_origin(vault, model, "")
+    }
+
+    /// Nombre d'embeddings disponibles pour un modèle et une origine donnés.
+    pub fn embedding_count_with_origin(&self, vault: Option<&str>, model: &str, origin: &str) -> VkResult<usize> {
         let n: i64 = self
             .c()
-            .query_row("SELECT COUNT(*) FROM note_embeddings WHERE model=?1 AND (?2 IS NULL OR vault=?2)", params![model, vault], |r| {
-                r.get(0)
-            })
+            .query_row(
+                "SELECT COUNT(*) FROM note_embeddings WHERE model=?1 AND origin=?2 AND (?3 IS NULL OR vault=?3)",
+                params![model, origin, vault],
+                |r| r.get(0),
+            )
             .map_err(e)?;
         Ok(n as usize)
     }
@@ -510,6 +742,19 @@ impl Queue {
         &self,
         query_vec: &[f32],
         model: &str,
+        vault: Option<&str>,
+        active_vaults: Option<&[String]>,
+        limit: usize,
+    ) -> VkResult<Vec<SearchHit>> {
+        self.semantic_search_with_origin(query_vec, model, "", vault, active_vaults, limit)
+    }
+
+    /// Recherche sémantique filtrée sur un modèle et une origine (`origin`) précis.
+    pub fn semantic_search_with_origin(
+        &self,
+        query_vec: &[f32],
+        model: &str,
+        origin: &str,
         vault: Option<&str>,
         active_vaults: Option<&[String]>,
         limit: usize,
@@ -528,12 +773,12 @@ impl Queue {
                 "SELECT e.vault, e.path, e.vec, COALESCE(f.title, e.path), COALESCE(substr(f.body, 1, 180), '')
                  FROM note_embeddings e
                  LEFT JOIN notes_fts f ON f.vault = e.vault AND f.path = e.path
-                 WHERE e.model = ?1 AND e.dims = ?2 AND (?3 IS NULL OR e.vault = ?3)
-                   AND (?4 IS NULL OR e.vault IN (SELECT value FROM json_each(?4)))",
+                 WHERE e.model = ?1 AND e.origin = ?2 AND e.dims = ?3 AND (?4 IS NULL OR e.vault = ?4)
+                   AND (?5 IS NULL OR e.vault IN (SELECT value FROM json_each(?5)))",
             )
             .map_err(e)?;
         let rows = st
-            .query_map(params![model, query_vec.len() as i64, vault, active], |r| {
+            .query_map(params![model, origin, query_vec.len() as i64, vault, active], |r| {
                 let v: String = r.get(0)?;
                 let p: String = r.get(1)?;
                 let blob: Vec<u8> = r.get(2)?;
@@ -772,5 +1017,121 @@ mod tests {
         let fts = q.search("RSA", Some("v"), 5).unwrap();
         let fused = hybrid_fuse_rrf(fts, sem, 5);
         assert_eq!(fused[0].path, "01-Cours/crypto");
+    }
+
+    #[test]
+    fn rename_vault_rewrites_json_artifacts_undo_and_approved_plan_sha() {
+        let q = Queue::open_in_memory().unwrap();
+        let (job, _) = q
+            .enqueue(
+                vk_types::JobKind::Ingest,
+                vk_types::SourceRef { origin: vk_types::SourceKind::Drop, path: None, name: "a.md".into(), sha256: "rv1".into() },
+                "default",
+                Some("main"),
+                0,
+                1,
+            )
+            .unwrap();
+        let plan = serde_json::json!({
+            "job_id": job.id,
+            "vault": "main",
+            "ops": [],
+            "needs_review": false,
+            "confidence": 0.9,
+            "rationale": "ok",
+            "usage": []
+        });
+        let plan_bytes = serde_json::to_vec(&plan).unwrap();
+        q.put_artifact(&job.id, "plan", &plan_bytes).unwrap();
+        q.put_artifact(&job.id, "approved_plan_sha", sha256_hex(&plan_bytes).as_bytes()).unwrap();
+        q.put_json(&job.id, "archive_vault", &"main").unwrap();
+        q.put_json(
+            &job.id,
+            "write_intent",
+            &serde_json::json!({
+                "vault": "main",
+                "report": { "written": [], "skipped": [], "undo": [{ "vault": "main", "path": "a.md" }] }
+            }),
+        )
+        .unwrap();
+        q.put_json(&job.id, "route", &serde_json::json!({ "Route": { "vault": "main", "folder": "Cours", "rule": "r1" } })).unwrap();
+        q.record_undo(&job.id, "main", &[serde_json::json!({ "vault": "main", "path": "a.md" })]).unwrap();
+        q.set_search_scan_complete("main", Some("/vault/main")).unwrap();
+
+        q.rename_vault("main", "etude").unwrap();
+
+        assert_eq!(q.pending_vault_rename().unwrap(), Some(("main".into(), "etude".into())));
+        q.clear_pending_vault_rename().unwrap();
+        assert_eq!(q.pending_vault_rename().unwrap(), None);
+
+        // Plan & approved_plan_sha updated consistently
+        let new_plan_bytes = q.get_artifact(&job.id, "plan").unwrap().unwrap();
+        let new_plan: serde_json::Value = serde_json::from_slice(&new_plan_bytes).unwrap();
+        assert_eq!(new_plan["vault"], "etude");
+        let new_sha = String::from_utf8(q.get_artifact(&job.id, "approved_plan_sha").unwrap().unwrap()).unwrap();
+        assert_eq!(new_sha, sha256_hex(&new_plan_bytes));
+
+        // archive_vault, write_intent, route, undo, scan meta all updated
+        assert_eq!(q.get_json::<String>(&job.id, "archive_vault").unwrap().as_deref(), Some("etude"));
+        let wi: serde_json::Value = q.get_json(&job.id, "write_intent").unwrap().unwrap();
+        assert_eq!(wi["vault"], "etude");
+        assert_eq!(wi["report"]["undo"][0]["vault"], "etude");
+        let route: serde_json::Value = q.get_json(&job.id, "route").unwrap().unwrap();
+        assert_eq!(route["Route"]["vault"], "etude");
+        let undo = q.undo_for_job(&job.id).unwrap();
+        assert_eq!(undo[0].1, "etude");
+        let undo_val: serde_json::Value = serde_json::from_str(&undo[0].2).unwrap();
+        assert_eq!(undo_val["vault"], "etude");
+        assert!(!q.is_search_scan_complete("main", "/vault/main").unwrap());
+        assert!(q.is_search_scan_complete("etude", "/vault/main").unwrap());
+    }
+
+    #[test]
+    fn search_scan_complete_and_purge() {
+        let q = Queue::open_in_memory().unwrap();
+        assert!(!q.is_search_scan_complete("v", "/root/a").unwrap());
+        q.set_search_scan_complete("v", Some("/root/a")).unwrap();
+        assert!(q.is_search_scan_complete("v", "/root/a").unwrap());
+        assert!(!q.is_search_scan_complete("v", "/root/b").unwrap());
+        q.purge_search_vault("v").unwrap();
+        assert!(!q.is_search_scan_complete("v", "/root/a").unwrap());
+        q.set_search_scan_complete("v", Some("/root/a")).unwrap();
+        q.set_search_scan_complete("v", None).unwrap();
+        assert!(!q.is_search_scan_complete("v", "/root/a").unwrap());
+    }
+
+    #[test]
+    fn embeddings_isolate_by_origin() {
+        let q = Queue::open_in_memory().unwrap();
+        add(&q, "v", "n1", "Alpha", &[], "corps", "fp1");
+        add(&q, "v", "n2", "Beta", &[], "corps", "fp2");
+        q.upsert_embedding_with_origin("v", "n1", "embed-m", "ollama:local", &[1.0, 0.0], "fp1").unwrap();
+        q.upsert_embedding_with_origin("v", "n2", "embed-m", "openai:remote", &[1.0, 0.0], "fp2").unwrap();
+
+        assert!(q.has_embedding_with_origin("v", "n1", "embed-m", "ollama:local", "fp1").unwrap());
+        assert!(!q.has_embedding_with_origin("v", "n1", "embed-m", "openai:remote", "fp1").unwrap());
+        assert_eq!(q.embedding_count_with_origin(Some("v"), "embed-m", "ollama:local").unwrap(), 1);
+        assert_eq!(q.embedding_count_with_origin(Some("v"), "embed-m", "openai:remote").unwrap(), 1);
+        assert_eq!(q.embedding_count(Some("v"), "embed-m").unwrap(), 0);
+
+        let hits = q.semantic_search_with_origin(&[1.0, 0.0], "embed-m", "ollama:local", Some("v"), None, 5).unwrap();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].path, "n1");
+    }
+
+    #[test]
+    fn folder_filter_matches_contiguous_directory_segments_only() {
+        let f = vec!["cours".to_string()];
+        assert!(matches_folders("Cours/A", &f));
+        assert!(matches_folders("Cours/Sub/B", &f));
+        assert!(matches_folders("Archive/Cours/C", &f));
+        assert!(!matches_folders("Cours-archives/Intro", &f));
+        assert!(!matches_folders("Notes/Cours", &f));
+        assert!(!matches_folders("Cours", &f));
+
+        let multi = vec!["archive/cours".to_string()];
+        assert!(matches_folders("Archive/Cours/C", &multi));
+        assert!(!matches_folders("Archive/Autre/Cours/C", &multi));
+        assert!(!matches_folders("Cours/Archive/C", &multi));
     }
 }

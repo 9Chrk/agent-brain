@@ -101,6 +101,21 @@ fn read_archive_text<R: Read + Seek>(archive: &mut zip::ZipArchive<R>, entry: &s
     Ok(s)
 }
 
+fn push_general_ref(out: &mut String, r: quick_xml::events::BytesRef<'_>) {
+    if let Ok(Some(c)) = r.resolve_char_ref() {
+        out.push(c);
+    } else {
+        match r.into_inner().as_ref() {
+            "amp" => out.push('&'),
+            "lt" => out.push('<'),
+            "gt" => out.push('>'),
+            "quot" => out.push('"'),
+            "apos" => out.push('\''),
+            _ => {}
+        }
+    }
+}
+
 /// Extrait le texte d'un XML Office : paragraphes → lignes, titres (`Heading1`..`6` / `outline-level`) → `#`.
 fn office_xml_to_text(xml: &str, para_tags: &[&str], text_tags: &[&str]) -> VkResult<String> {
     use quick_xml::events::Event;
@@ -185,21 +200,7 @@ fn office_xml_to_text(xml: &str, para_tags: &[&str], text_tags: &[&str]) -> VkRe
             Ok(Event::Text(t)) if in_text > 0 => {
                 cur_para.push_str(&t.into_inner());
             }
-            Ok(Event::GeneralRef(r)) if in_text > 0 => {
-                if let Ok(Some(c)) = r.resolve_char_ref() {
-                    cur_para.push(c);
-                } else {
-                    let name = r.into_inner();
-                    match name.as_ref() {
-                        "amp" => cur_para.push('&'),
-                        "lt" => cur_para.push('<'),
-                        "gt" => cur_para.push('>'),
-                        "quot" => cur_para.push('"'),
-                        "apos" => cur_para.push('\''),
-                        _ => {}
-                    }
-                }
-            }
+            Ok(Event::GeneralRef(r)) if in_text > 0 => push_general_ref(&mut cur_para, r),
             Ok(Event::Eof) => break,
             Err(e) => return Err(VkError::Other(format!("XML: {e}"))),
             _ => {}
@@ -334,6 +335,7 @@ fn parse_xlsx_shared_strings(xml: &str) -> Vec<String> {
                 _ => {}
             },
             Ok(Event::Text(t)) if in_t => cur.push_str(&t.into_inner()),
+            Ok(Event::GeneralRef(g)) if in_t => push_general_ref(&mut cur, g),
             Ok(Event::Eof) | Err(_) => break,
             _ => {}
         }
@@ -392,11 +394,25 @@ fn xlsx_sheet_to_md(xml: &str, shared: &[String]) -> VkResult<String> {
                 _ => {}
             },
             Ok(Event::Text(t)) if in_val => cur_val.push_str(&t.into_inner()),
+            Ok(Event::GeneralRef(g)) if in_val => push_general_ref(&mut cur_val, g),
             Ok(Event::Eof) | Err(_) => break,
             _ => {}
         }
     }
     rows_to_md_table(&rows)
+}
+
+const MAX_ODS_COLS: usize = 256;
+
+fn ods_repeat_attr(e: &quick_xml::events::BytesStart<'_>) -> usize {
+    for a in e.attributes().flatten() {
+        if a.key.local_name().as_ref() == "number-columns-repeated" {
+            if let Ok(n) = a.value.parse::<usize>() {
+                return n;
+            }
+        }
+    }
+    1
 }
 
 fn ods_to_md(xml: &str) -> VkResult<String> {
@@ -406,8 +422,10 @@ fn ods_to_md(xml: &str) -> VkResult<String> {
     let mut rows: Vec<Vec<String>> = vec![];
     let mut cur_row: Vec<String> = vec![];
     let mut cur_cell = String::new();
+    let mut cell_repeat = 1usize;
     let mut in_p = false;
     let mut sheet_name = String::new();
+    let mut available = OFFICE_OUTPUT_BYTES;
     loop {
         match r.read_event() {
             Ok(Event::Start(e)) => match e.local_name().as_ref() {
@@ -421,13 +439,36 @@ fn ods_to_md(xml: &str) -> VkResult<String> {
                     }
                 }
                 "table-row" => cur_row.clear(),
-                "table-cell" => cur_cell.clear(),
+                "table-cell" => {
+                    cur_cell.clear();
+                    cell_repeat = ods_repeat_attr(&e);
+                }
                 "p" => in_p = true,
                 _ => {}
             },
+            Ok(Event::Empty(e)) => {
+                if e.local_name().as_ref() == "table-cell" {
+                    let repeat = ods_repeat_attr(&e);
+                    let to_push = repeat.min(MAX_ODS_COLS.saturating_sub(cur_row.len()));
+                    cur_row.resize(cur_row.len() + to_push, String::new());
+                }
+            }
             Ok(Event::End(e)) => match e.local_name().as_ref() {
                 "p" => in_p = false,
-                "table-cell" => cur_row.push(cur_cell.trim().replace('|', "\\|").replace(['\n', '\r'], " ")),
+                "table-cell" => {
+                    let cell = cur_cell.trim().replace('|', "\\|").replace(['\n', '\r'], " ");
+                    let to_push = cell_repeat.min(MAX_ODS_COLS.saturating_sub(cur_row.len()));
+                    if !cell.is_empty() && to_push > 0 {
+                        let cost = (cell.len() + 3).saturating_mul(to_push);
+                        available = available
+                            .checked_sub(cost)
+                            .ok_or_else(|| VkError::Other("classeur : taille de texte cumulée dépassée".into()))?;
+                    }
+                    for _ in 0..to_push {
+                        cur_row.push(cell.clone());
+                    }
+                    cell_repeat = 1;
+                }
                 "table-row" => {
                     while cur_row.last().is_some_and(|c| c.is_empty()) {
                         cur_row.pop();
@@ -446,6 +487,7 @@ fn ods_to_md(xml: &str) -> VkResult<String> {
                 _ => {}
             },
             Ok(Event::Text(t)) if in_p => cur_cell.push_str(&t.into_inner()),
+            Ok(Event::GeneralRef(g)) if in_p => push_general_ref(&mut cur_cell, g),
             Ok(Event::Eof) | Err(_) => break,
             _ => {}
         }
@@ -522,6 +564,17 @@ impl Converter for SpreadsheetConverter {
     }
 }
 
+fn html_to_text(bytes: &[u8]) -> VkResult<String> {
+    match html2text::config::plain().string_from_read(bytes, 100) {
+        Ok(s) => Ok(s),
+        Err(html2text::Error::TooNarrow) => html2text::config::plain()
+            .allow_width_overflow()
+            .string_from_read(bytes, 1024)
+            .map_err(|e| VkError::Other(format!("html : {e}"))),
+        Err(e) => Err(VkError::Other(format!("html : {e}"))),
+    }
+}
+
 // ------------------------------------------------------------------ epub
 
 pub struct EpubConverter;
@@ -533,45 +586,57 @@ impl Converter for EpubConverter {
         k == FileKind::Epub
     }
     fn convert(&self, name: &str, bytes: &[u8]) -> VkResult<Converted> {
+        let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).map_err(|e| VkError::Other(format!("epub: {e}")))?;
+        let mut remaining = MAX_INPUT as u64;
         let mut chapters = vec![];
-        if let Ok(container) = read_zip_entry(bytes, "META-INF/container.xml") {
+        let mut seen = std::collections::HashSet::new();
+        if archive.index_for_name("META-INF/container.xml").is_some() {
+            let container = read_office_part(&mut archive, "META-INF/container.xml", &mut remaining)?;
             if let Some(opf_path) =
                 regex::Regex::new(r#"full-path="([^"]+)""#).ok().and_then(|re| re.captures(&container).map(|c| c[1].to_string()))
             {
                 let base_dir = opf_path.rsplit_once('/').map(|(d, _)| format!("{d}/")).unwrap_or_default();
-                if let Ok(opf) = read_zip_entry(bytes, &opf_path) {
+                if archive.index_for_name(&opf_path).is_some() {
+                    let opf = read_office_part(&mut archive, &opf_path, &mut remaining)?;
                     let href_re = regex::Regex::new(r#"<item\b[^>]*href="([^"]+\.(?:x?html?|htm))""#).expect("regex");
-                    for cap in href_re.captures_iter(&opf).take(120) {
-                        chapters.push(format!("{base_dir}{}", &cap[1]));
+                    for cap in href_re.captures_iter(&opf) {
+                        let path = format!("{base_dir}{}", &cap[1]);
+                        if seen.insert(path.clone()) {
+                            chapters.push(path);
+                            if chapters.len() >= 120 {
+                                break;
+                            }
+                        }
                     }
                 }
             }
         }
         if chapters.is_empty() {
-            let mut z = zip::ZipArchive::new(std::io::Cursor::new(bytes)).map_err(|e| VkError::Other(format!("epub: {e}")))?;
-            for i in 0..z.len() {
-                if let Ok(f) = z.by_index(i) {
-                    if let Ok(n) = f.name() {
-                        if n.ends_with(".xhtml") || n.ends_with(".html") || n.ends_with(".htm") {
-                            chapters.push(n.into_owned());
-                        }
+            for n in archive.file_names().flatten() {
+                if n.ends_with(".xhtml") || n.ends_with(".html") || n.ends_with(".htm") {
+                    let owned = n.into_owned();
+                    if seen.insert(owned.clone()) {
+                        chapters.push(owned);
                     }
                 }
             }
             chapters.sort();
+            chapters.truncate(120);
         }
         let mut out = String::new();
-        for ch in chapters.into_iter().take(120) {
+        for ch in chapters {
             if out.len() >= MAX_TEXT / 2 {
                 break;
             }
-            if let Ok(html) = read_zip_entry(bytes, &ch) {
-                let txt = html2text::from_read(html.as_bytes(), 100);
-                let trimmed = txt.trim();
-                if !trimmed.is_empty() {
-                    out.push_str(trimmed);
-                    out.push_str("\n\n---\n\n");
-                }
+            if archive.index_for_name(&ch).is_none() {
+                continue;
+            }
+            let html = read_office_part(&mut archive, &ch, &mut remaining)?;
+            let txt = html_to_text(html.as_bytes())?;
+            let trimmed = txt.trim();
+            if !trimmed.is_empty() {
+                out.push_str(trimmed);
+                out.push_str("\n\n---\n\n");
             }
         }
         Ok(Converted::Docs(vec![Doc {
@@ -703,7 +768,7 @@ impl Converter for EmailConverter {
         }
         let title = subject.clone().filter(|s| !s.is_empty()).unwrap_or_else(|| title_from_name(name));
         let clean_body = if body.to_ascii_lowercase().contains("<html") || body.to_ascii_lowercase().contains("<body") {
-            html2text::from_read(body.as_bytes(), 100)
+            html_to_text(body.as_bytes())?
         } else {
             body.trim().to_string()
         };
@@ -724,6 +789,31 @@ impl Converter for EmailConverter {
 
 // ------------------------------------------------------------------ html
 
+fn strip_html_noise(html: &str) -> String {
+    static SCRIPT_RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    static STYLE_RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    static NOSCRIPT_RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    static IFRAME_RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    static OBJECT_RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    static EMBED_RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+
+    let regs = [
+        SCRIPT_RE.get_or_init(|| regex::Regex::new(r"(?is)<script\b[^>]*>.*?</script\s*>").expect("regex")),
+        STYLE_RE.get_or_init(|| regex::Regex::new(r"(?is)<style\b[^>]*>.*?</style\s*>").expect("regex")),
+        NOSCRIPT_RE.get_or_init(|| regex::Regex::new(r"(?is)<noscript\b[^>]*>.*?</noscript\s*>").expect("regex")),
+        IFRAME_RE.get_or_init(|| regex::Regex::new(r"(?is)<iframe\b[^>]*>.*?</iframe\s*>").expect("regex")),
+        OBJECT_RE.get_or_init(|| regex::Regex::new(r"(?is)<object\b[^>]*>.*?</object\s*>").expect("regex")),
+        EMBED_RE.get_or_init(|| regex::Regex::new(r"(?is)<embed\b[^>]*>").expect("regex")),
+    ];
+    let mut out = html.to_string();
+    for re in regs {
+        if let std::borrow::Cow::Owned(next) = re.replace_all(&out, "") {
+            out = next;
+        }
+    }
+    out
+}
+
 pub struct HtmlConverter;
 impl Converter for HtmlConverter {
     fn id(&self) -> &'static str {
@@ -741,11 +831,8 @@ impl Converter for HtmlConverter {
             .unwrap_or_else(|| title_from_name(name));
         // Retire scripts/styles avant conversion ; html2text ne fait aucune requête réseau
         // et les images distantes deviennent du texte (jamais téléchargées).
-        let cleaned =
-            regex::Regex::new(r"(?is)<(script|style|noscript|iframe|object|embed)[^>]*>.*?</(script|style|noscript|iframe|object|embed)>")
-                .map(|r| r.replace_all(&html, "").into_owned())
-                .unwrap_or(html);
-        let text = html2text::from_read(cleaned.as_bytes(), 100);
+        let cleaned = strip_html_noise(&html);
+        let text = html_to_text(cleaned.as_bytes())?;
         Ok(Converted::Docs(vec![Doc { title, text, meta: vec![("format".into(), "html".into())] }]))
     }
 }

@@ -11,20 +11,23 @@
 mod budget;
 mod meta;
 
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::path::Path;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::Mutex;
 use vk_types::*;
 
-const SCHEMA: &str = r#"
+const CONNECTION_PRAGMAS: &str = r#"
 PRAGMA journal_mode = WAL;
 -- WAL + NORMAL : pas de corruption possible ; au pire les dernières transactions sont perdues
 -- sur coupure de courant (jobs idempotents, reprise). FULL = un fsync par écriture (banc F4).
 PRAGMA synchronous = NORMAL;
 PRAGMA foreign_keys = ON;
+"#;
+
+const SCHEMA_DDL: &str = r#"
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS jobs (
   id TEXT PRIMARY KEY,
@@ -41,7 +44,10 @@ CREATE TABLE IF NOT EXISTS jobs (
   last_error TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
-  acked_at TEXT
+  acked_at TEXT,
+  crash_recoveries INTEGER NOT NULL DEFAULT 0,
+  crash_stage TEXT,
+  run_id INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS jobs_state ON jobs(state, priority DESC, created_at);
 CREATE INDEX IF NOT EXISTS jobs_sha ON jobs(sha256);
@@ -56,7 +62,8 @@ CREATE TABLE IF NOT EXISTS usage (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   provider TEXT NOT NULL, model TEXT NOT NULL,
   input_tokens INTEGER NOT NULL, output_tokens INTEGER NOT NULL, cached_tokens INTEGER NOT NULL,
-  cost REAL NOT NULL, measured INTEGER NOT NULL, job_id TEXT, at TEXT NOT NULL, latency_ms INTEGER NOT NULL
+  cost REAL NOT NULL, measured INTEGER NOT NULL, job_id TEXT, at TEXT NOT NULL, latency_ms INTEGER NOT NULL,
+  cloud INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS usage_at ON usage(provider, at);
 CREATE TABLE IF NOT EXISTS usage_reservations (
@@ -66,7 +73,8 @@ CREATE TABLE IF NOT EXISTS usage_reservations (
 CREATE TABLE IF NOT EXISTS undo (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   job_id TEXT NOT NULL, vault TEXT NOT NULL, entry TEXT NOT NULL,
-  applied_at TEXT NOT NULL, reverted INTEGER NOT NULL DEFAULT 0
+  applied_at TEXT NOT NULL, reverted INTEGER NOT NULL DEFAULT 0,
+  reverting INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS audit (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -85,10 +93,13 @@ pub mod search;
 pub use budget::{BudgetEstimate, BudgetUsage};
 pub use search::{sanitize_fts_query, NoteDoc, SearchHit};
 
-pub const SCHEMA_VERSION: i64 = 2;
+pub const SCHEMA_VERSION: i64 = 3;
+
+const HIGH_PRIO_STREAK_LIMIT: u32 = 4;
 
 pub struct Queue {
     conn: Mutex<Connection>,
+    high_prio_streak: AtomicU32,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -96,6 +107,31 @@ pub struct UsageTotals {
     pub tokens: u64,
     pub cost: f64,
     pub calls: u64,
+}
+
+/// Résultat détaillé d'une reprise après crash (`Queue::recover_detailed`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RecoveredJob {
+    pub id: String,
+    pub stage: Stage,
+    pub quarantined: bool,
+    pub crash_recoveries: u32,
+}
+
+/// Statistiques de stockage de la base interne (`Queue::storage_stats`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct StorageStats {
+    pub page_count: u64,
+    pub freelist_count: u64,
+    pub page_size: u64,
+    pub auto_vacuum: u32,
+    pub artifacts_by_key: Vec<(String, u64)>,
+    pub artifacts_by_state: Vec<(String, u64)>,
+}
+
+/// Empreinte SHA-256 hexadécimale minuscule.
+pub fn sha256_hex(bytes: &[u8]) -> String {
+    hex::encode(Sha256::digest(bytes))
 }
 
 static ID_COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -107,25 +143,76 @@ fn new_id(seed: &str) -> JobId {
     hex::encode(&h[..8])
 }
 
-/// Migration transactionnelle et idempotente vers le schéma courant : colonne `acked_at` (v2),
-/// index partiel des échecs ouverts, `meta.schema` et `PRAGMA user_version` synchronisés.
-fn migrate(conn: &mut Connection) -> VkResult<()> {
-    let tx = conn.transaction().map_err(e)?;
-    let mut has_acked = false;
-    {
-        let mut st = tx.prepare("PRAGMA table_info(jobs)").map_err(e)?;
-        let names = st.query_map([], |r| r.get::<_, String>(1)).map_err(e)?;
-        for n in names {
-            if n.map_err(e)? == "acked_at" {
-                has_acked = true;
-            }
+fn read_schema_version(conn: &Connection) -> VkResult<(i64, Option<i64>, bool)> {
+    let uv: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0)).map_err(e)?;
+    let has_meta: bool =
+        conn.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='meta')", [], |r| r.get(0)).map_err(e)?;
+    let meta_v = if has_meta {
+        let raw: Option<String> = conn.query_row("SELECT value FROM meta WHERE key='schema'", [], |r| r.get(0)).optional().map_err(e)?;
+        raw.and_then(|s| s.parse::<i64>().ok())
+    } else {
+        None
+    };
+    Ok((uv, meta_v, has_meta))
+}
+
+fn has_column(conn: &Connection, table: &str, col: &str) -> VkResult<bool> {
+    let mut st = conn.prepare(&format!("PRAGMA table_info({table})")).map_err(e)?;
+    let names = st.query_map([], |r| r.get::<_, String>(1)).map_err(e)?;
+    for n in names {
+        if n.map_err(e)? == col {
+            return Ok(true);
         }
     }
-    if !has_acked {
+    Ok(false)
+}
+
+/// Migration transactionnelle (`IMMEDIATE`) et idempotente vers le schéma courant (v3) :
+/// ré-examine la version et l'état réel des tables/colonnes sous verrou d'écriture avant
+/// d'appliquer v1→v2 puis v2→v3, et synchronise `meta.schema` et `PRAGMA user_version`.
+fn migrate(conn: &mut Connection) -> VkResult<()> {
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(e)?;
+    let (uv, meta_v, has_meta) = read_schema_version(&tx)?;
+    let current = meta_v.unwrap_or(0).max(uv);
+    if current > SCHEMA_VERSION {
+        return Err(VkError::Config(format!("base v{current} plus récente que l'app (v{SCHEMA_VERSION})")));
+    }
+    if has_meta && uv == SCHEMA_VERSION && meta_v == Some(SCHEMA_VERSION) {
+        tx.commit().map_err(e)?;
+        return Ok(());
+    }
+
+    tx.execute_batch(SCHEMA_DDL).map_err(e)?;
+    tx.execute_batch(search::SEARCH_SCHEMA).map_err(e)?;
+
+    // v1 -> v2
+    if !has_column(&tx, "jobs", "acked_at")? {
         tx.execute("ALTER TABLE jobs ADD COLUMN acked_at TEXT", []).map_err(e)?;
     }
     tx.execute_batch("CREATE INDEX IF NOT EXISTS jobs_failed_open ON jobs(updated_at DESC) WHERE state='failed' AND acked_at IS NULL;")
         .map_err(e)?;
+
+    // v2 -> v3
+    if !has_column(&tx, "jobs", "crash_recoveries")? {
+        tx.execute("ALTER TABLE jobs ADD COLUMN crash_recoveries INTEGER NOT NULL DEFAULT 0", []).map_err(e)?;
+    }
+    if !has_column(&tx, "jobs", "crash_stage")? {
+        tx.execute("ALTER TABLE jobs ADD COLUMN crash_stage TEXT", []).map_err(e)?;
+    }
+    if !has_column(&tx, "jobs", "run_id")? {
+        tx.execute("ALTER TABLE jobs ADD COLUMN run_id INTEGER NOT NULL DEFAULT 0", []).map_err(e)?;
+    }
+    if !has_column(&tx, "usage", "cloud")? {
+        tx.execute("ALTER TABLE usage ADD COLUMN cloud INTEGER NOT NULL DEFAULT 0", []).map_err(e)?;
+        tx.execute("UPDATE usage SET cloud = 1 WHERE cost > 0", []).map_err(e)?;
+    }
+    if !has_column(&tx, "undo", "reverting")? {
+        tx.execute("ALTER TABLE undo ADD COLUMN reverting INTEGER NOT NULL DEFAULT 0", []).map_err(e)?;
+    }
+    if !has_column(&tx, "note_embeddings", "origin")? {
+        tx.execute("ALTER TABLE note_embeddings ADD COLUMN origin TEXT NOT NULL DEFAULT ''", []).map_err(e)?;
+    }
+
     tx.execute("INSERT OR REPLACE INTO meta(key,value) VALUES('schema',?1)", [SCHEMA_VERSION.to_string()]).map_err(e)?;
     tx.pragma_update(None, "user_version", SCHEMA_VERSION).map_err(e)?;
     tx.commit().map_err(e)?;
@@ -150,18 +237,28 @@ impl Queue {
 
     fn init(mut conn: Connection) -> VkResult<Self> {
         conn.busy_timeout(std::time::Duration::from_secs(5)).map_err(e)?;
-        conn.execute_batch(SCHEMA).map_err(e)?;
-        conn.execute_batch(search::SEARCH_SCHEMA).map_err(e)?;
-        let uv: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0)).unwrap_or(0);
-        let v: Option<String> = conn.query_row("SELECT value FROM meta WHERE key='schema'", [], |r| r.get(0)).optional().map_err(e)?;
-        let current = v.and_then(|s| s.parse::<i64>().ok()).unwrap_or(0).max(uv);
+
+        // Vérifier la version AVANT tout PRAGMA d'écriture ou DDL afin de ne jamais
+        // altérer une base produite par une version plus récente de l'app.
+        let (uv, meta_v, has_meta) = read_schema_version(&conn)?;
+        let current = meta_v.unwrap_or(0).max(uv);
         if current > SCHEMA_VERSION {
             return Err(VkError::Config(format!("base v{current} plus récente que l'app (v{SCHEMA_VERSION})")));
         }
-        if current < SCHEMA_VERSION || uv < SCHEMA_VERSION {
+
+        // Sur une base toute neuve (0 page, aucune table), activer l'auto-vacuum incrémental
+        // avant le premier PRAGMA d'écriture / DDL.
+        let page_count: i64 = conn.pragma_query_value(None, "page_count", |r| r.get(0)).map_err(e)?;
+        if page_count == 0 && !has_meta {
+            conn.pragma_update(None, "auto_vacuum", "INCREMENTAL").map_err(e)?;
+        }
+
+        conn.execute_batch(CONNECTION_PRAGMAS).map_err(e)?;
+
+        if !has_meta || current < SCHEMA_VERSION || uv < SCHEMA_VERSION || meta_v != Some(SCHEMA_VERSION) {
             migrate(&mut conn)?;
         }
-        Ok(Self { conn: Mutex::new(conn) })
+        Ok(Self { conn: Mutex::new(conn), high_prio_streak: AtomicU32::new(0) })
     }
 
     fn c(&self) -> std::sync::MutexGuard<'_, Connection> {
@@ -251,8 +348,9 @@ impl Queue {
         artifacts: &[(&str, &[u8])],
     ) -> VkResult<(Job, bool)> {
         let mut c = self.c();
-        let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(e)?;
-        if let Some(existing) = Self::find_by_sha_tx(&tx, &source.sha256, vault, mirror_path)? {
+        let tx = c.transaction_with_behavior(TransactionBehavior::Immediate).map_err(e)?;
+        let kind_json = serde_json::to_string(&kind).unwrap_or_default();
+        if let Some(existing) = Self::find_by_sha_tx(&tx, &source.sha256, vault, pipeline, &kind_json, mirror_path)? {
             return Ok((existing, false));
         }
         let now = now_iso();
@@ -277,7 +375,7 @@ impl Queue {
              VALUES(?1,?2,?3,?4,?5,?6,0,?7,?8,?9,?10,NULL,?11,?11)",
             params![
                 job.id,
-                serde_json::to_string(&job.kind).unwrap_or_default(),
+                kind_json,
                 serde_json::to_string(&job.source).unwrap_or_default(),
                 job.source.sha256,
                 job.state.as_str(),
@@ -297,11 +395,22 @@ impl Queue {
         Ok((job, true))
     }
 
-    fn find_by_sha_tx(tx: &rusqlite::Transaction<'_>, sha: &str, vault: Option<&str>, mirror_path: Option<&str>) -> VkResult<Option<Job>> {
+    fn find_by_sha_tx(
+        tx: &rusqlite::Transaction<'_>,
+        sha: &str,
+        vault: Option<&str>,
+        pipeline: &str,
+        kind_json: &str,
+        mirror_path: Option<&str>,
+    ) -> VkResult<Option<Job>> {
         let mut st = tx
-            .prepare("SELECT * FROM jobs WHERE sha256=?1 AND state != 'cancelled' AND (vault IS ?2 OR vault IS NULL OR ?2 IS NULL)")
+            .prepare(
+                "SELECT * FROM jobs WHERE sha256=?1 AND state != 'cancelled' \
+                 AND (vault IS ?2 OR vault IS NULL OR ?2 IS NULL) \
+                 AND pipeline=?3 AND kind=?4",
+            )
             .map_err(e)?;
-        let rows = st.query_map(params![sha, vault], row_to_job).map_err(e)?;
+        let rows = st.query_map(params![sha, vault, pipeline, kind_json], row_to_job).map_err(e)?;
         for r in rows {
             let j = r.map_err(e)?;
             if match mirror_path {
@@ -387,38 +496,98 @@ impl Queue {
     pub fn next_runnable(&self, exclude: &[JobId]) -> VkResult<Option<Job>> {
         let c = self.c();
         if exclude.is_empty() {
-            let mut st = c.prepare("SELECT * FROM jobs WHERE state='queued' ORDER BY priority DESC, created_at ASC LIMIT 1").map_err(e)?;
+            let mut st = c
+                .prepare("SELECT * FROM jobs WHERE state='queued' ORDER BY priority DESC, created_at ASC, rowid ASC LIMIT 1")
+                .map_err(e)?;
             return st.query_row([], row_to_job).optional().map_err(e);
         }
         let marks = vec!["?"; exclude.len().min(900)].join(",");
-        let sql = format!("SELECT * FROM jobs WHERE state='queued' AND id NOT IN ({marks}) ORDER BY priority DESC, created_at ASC LIMIT 1");
+        let sql = format!(
+            "SELECT * FROM jobs WHERE state='queued' AND id NOT IN ({marks}) ORDER BY priority DESC, created_at ASC, rowid ASC LIMIT 1"
+        );
         let mut st = c.prepare(&sql).map_err(e)?;
         st.query_row(rusqlite::params_from_iter(exclude.iter().take(900)), row_to_job).optional().map_err(e)
     }
 
-    /// Réclame atomiquement (`IMMEDIATE`) le prochain job `queued` et le passe `running`.
-    pub fn claim_next_runnable(&self, exclude: &[JobId]) -> VkResult<Option<Job>> {
+    fn pick_with_fairness(&self, prio_pick: Job, oldest_pick: Option<Job>) -> (Job, u32) {
+        if let Some(oldest) = oldest_pick {
+            if oldest.priority < prio_pick.priority {
+                let streak = self.high_prio_streak.load(Ordering::Relaxed);
+                if streak >= HIGH_PRIO_STREAK_LIMIT {
+                    return (oldest, 0);
+                }
+                return (prio_pick, streak.saturating_add(1));
+            }
+        }
+        (prio_pick, 0)
+    }
+
+    fn claim_next_runnable_inner(&self, exclude: &[JobId]) -> VkResult<Option<(Job, i64)>> {
         let mut c = self.c();
-        let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(e)?;
-        let picked = if exclude.is_empty() {
-            tx.query_row("SELECT * FROM jobs WHERE state='queued' ORDER BY priority DESC, created_at ASC LIMIT 1", [], row_to_job)
+        let tx = c.transaction_with_behavior(TransactionBehavior::Immediate).map_err(e)?;
+        let (prio_pick, oldest_pick) = if exclude.is_empty() {
+            let prio = tx
+                .query_row(
+                    "SELECT * FROM jobs WHERE state='queued' ORDER BY priority DESC, created_at ASC, rowid ASC LIMIT 1",
+                    [],
+                    row_to_job,
+                )
                 .optional()
-                .map_err(e)?
+                .map_err(e)?;
+            let oldest = if prio.is_some() {
+                tx.query_row("SELECT * FROM jobs WHERE state='queued' ORDER BY created_at ASC, rowid ASC LIMIT 1", [], row_to_job)
+                    .optional()
+                    .map_err(e)?
+            } else {
+                None
+            };
+            (prio, oldest)
         } else {
             let marks = vec!["?"; exclude.len().min(900)].join(",");
-            let sql =
-                format!("SELECT * FROM jobs WHERE state='queued' AND id NOT IN ({marks}) ORDER BY priority DESC, created_at ASC LIMIT 1");
-            tx.query_row(&sql, rusqlite::params_from_iter(exclude.iter().take(900)), row_to_job).optional().map_err(e)?
+            let prio_sql = format!(
+                "SELECT * FROM jobs WHERE state='queued' AND id NOT IN ({marks}) ORDER BY priority DESC, created_at ASC, rowid ASC LIMIT 1"
+            );
+            let prio = tx.query_row(&prio_sql, rusqlite::params_from_iter(exclude.iter().take(900)), row_to_job).optional().map_err(e)?;
+            let oldest = if prio.is_some() {
+                let oldest_sql =
+                    format!("SELECT * FROM jobs WHERE state='queued' AND id NOT IN ({marks}) ORDER BY created_at ASC, rowid ASC LIMIT 1");
+                tx.query_row(&oldest_sql, rusqlite::params_from_iter(exclude.iter().take(900)), row_to_job).optional().map_err(e)?
+            } else {
+                None
+            };
+            (prio, oldest)
         };
-        let Some(mut job) = picked else { return Ok(None) };
+        let Some(prio_job) = prio_pick else {
+            self.high_prio_streak.store(0, Ordering::Relaxed);
+            return Ok(None);
+        };
+        let (mut job, next_streak) = self.pick_with_fairness(prio_job, oldest_pick);
         let now = now_iso();
-        tx.execute("UPDATE jobs SET state='running', updated_at=?1, acked_at=NULL WHERE id=?2 AND state='queued'", params![now, job.id])
+        let run_id: i64 = tx
+            .query_row(
+                "UPDATE jobs SET state='running', updated_at=?1, acked_at=NULL, run_id=run_id+1 \
+                 WHERE id=?2 AND state='queued' RETURNING run_id",
+                params![now, job.id],
+                |r| r.get(0),
+            )
             .map_err(e)?;
         tx.commit().map_err(e)?;
+        self.high_prio_streak.store(next_streak, Ordering::Relaxed);
         job.state = JobState::Running;
         job.updated_at = now;
         job.acked_at = None;
-        Ok(Some(job))
+        Ok(Some((job, run_id)))
+    }
+
+    /// Réclame atomiquement (`IMMEDIATE`) le prochain job `queued` et le passe `running`.
+    pub fn claim_next_runnable(&self, exclude: &[JobId]) -> VkResult<Option<Job>> {
+        Ok(self.claim_next_runnable_inner(exclude)?.map(|(j, _)| j))
+    }
+
+    /// Réclame atomiquement (`IMMEDIATE`) le prochain job `queued` et renvoie `(job, run_id)`
+    /// pour clôturer les écritures tardives (fencing VK-66).
+    pub fn claim_next_runnable_with_run(&self) -> VkResult<Option<(Job, i64)>> {
+        self.claim_next_runnable_inner(&[])
     }
 
     /// Prochain job `queued` aux étapes gratuites (avant `Classify`) : ne dépend pas de la
@@ -428,7 +597,7 @@ impl Queue {
         let mut st = c
             .prepare(
                 "SELECT * FROM jobs WHERE state='queued' AND stage IN ('detect','convert','archive','redact') \
-                 ORDER BY priority DESC, created_at ASC LIMIT 1",
+                 ORDER BY priority DESC, created_at ASC, rowid ASC LIMIT 1",
             )
             .map_err(e)?;
         st.query_row([], row_to_job).optional().map_err(e)
@@ -436,33 +605,64 @@ impl Queue {
 
     /// Réclame atomiquement (`IMMEDIATE`) le prochain job aux étapes gratuites.
     pub fn claim_next_free_runnable(&self) -> VkResult<Option<Job>> {
+        Ok(self.claim_next_free_runnable_with_run()?.map(|(j, _)| j))
+    }
+
+    /// Réclame atomiquement (`IMMEDIATE`) le prochain job aux étapes gratuites et renvoie `(job, run_id)`.
+    pub fn claim_next_free_runnable_with_run(&self) -> VkResult<Option<(Job, i64)>> {
         let mut c = self.c();
-        let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(e)?;
-        let picked = tx
+        let tx = c.transaction_with_behavior(TransactionBehavior::Immediate).map_err(e)?;
+        let prio_pick = tx
             .query_row(
                 "SELECT * FROM jobs WHERE state='queued' AND stage IN ('detect','convert','archive','redact') \
-                 ORDER BY priority DESC, created_at ASC LIMIT 1",
+                 ORDER BY priority DESC, created_at ASC, rowid ASC LIMIT 1",
                 [],
                 row_to_job,
             )
             .optional()
             .map_err(e)?;
-        let Some(mut job) = picked else { return Ok(None) };
+        let Some(prio_job) = prio_pick else {
+            self.high_prio_streak.store(0, Ordering::Relaxed);
+            return Ok(None);
+        };
+        let oldest_pick = tx
+            .query_row(
+                "SELECT * FROM jobs WHERE state='queued' AND stage IN ('detect','convert','archive','redact') \
+                 ORDER BY created_at ASC, rowid ASC LIMIT 1",
+                [],
+                row_to_job,
+            )
+            .optional()
+            .map_err(e)?;
+        let (mut job, next_streak) = self.pick_with_fairness(prio_job, oldest_pick);
         let now = now_iso();
-        tx.execute("UPDATE jobs SET state='running', updated_at=?1, acked_at=NULL WHERE id=?2 AND state='queued'", params![now, job.id])
+        let run_id: i64 = tx
+            .query_row(
+                "UPDATE jobs SET state='running', updated_at=?1, acked_at=NULL, run_id=run_id+1 \
+                 WHERE id=?2 AND state='queued' RETURNING run_id",
+                params![now, job.id],
+                |r| r.get(0),
+            )
             .map_err(e)?;
         tx.commit().map_err(e)?;
+        self.high_prio_streak.store(next_streak, Ordering::Relaxed);
         job.state = JobState::Running;
         job.updated_at = now;
         job.acked_at = None;
-        Ok(Some(job))
+        Ok(Some((job, run_id)))
     }
 
     /// Accepte et réclame une révision précise du plan dans la même transaction.
     pub fn claim_for_apply(&self, id: &str, expected_plan: &[u8], edited: Option<&WritePlan>) -> VkResult<Job> {
+        self.claim_for_apply_with_run(id, expected_plan, edited).map(|(j, _)| j)
+    }
+
+    /// Accepte et réclame une révision précise du plan, en enregistrant `approved_plan_sha`
+    /// et en renvoyant `(job, run_id)` dans la même transaction `IMMEDIATE`.
+    pub fn claim_for_apply_with_run(&self, id: &str, expected_plan: &[u8], edited: Option<&WritePlan>) -> VkResult<(Job, i64)> {
         let edited = edited.map(serde_json::to_vec).transpose().map_err(|x| VkError::Other(x.to_string()))?;
         let mut c = self.c();
-        let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(e)?;
+        let tx = c.transaction_with_behavior(TransactionBehavior::Immediate).map_err(e)?;
         let mut job = tx
             .query_row("SELECT * FROM jobs WHERE id=?1", [id], row_to_job)
             .optional()
@@ -476,29 +676,67 @@ impl Queue {
         if actual.as_deref() != Some(expected_plan) {
             return Err(VkError::Conflict(format!("le plan du job {id} a changé")));
         }
-        if let Some(bytes) = edited {
+        let final_plan = edited.as_deref().unwrap_or(expected_plan);
+        let plan_sha = sha256_hex(final_plan);
+        if let Some(bytes) = edited.as_deref() {
             tx.execute("UPDATE artifacts SET value=?2 WHERE job_id=?1 AND key='plan'", params![id, bytes]).map_err(e)?;
         }
         tx.execute("INSERT OR REPLACE INTO artifacts(job_id,key,value) VALUES(?1,'approved',?2)", params![id, b"true".as_slice()])
             .map_err(e)?;
-        let now = now_iso();
         tx.execute(
-            "UPDATE jobs SET state='running', stage='apply', updated_at=?1, acked_at=NULL WHERE id=?2 AND state='needs_review'",
-            params![now, id],
+            "INSERT OR REPLACE INTO artifacts(job_id,key,value) VALUES(?1,'approved_plan_sha',?2)",
+            params![id, plan_sha.as_bytes()],
         )
         .map_err(e)?;
+        let now = now_iso();
+        let run_id: i64 = tx
+            .query_row(
+                "UPDATE jobs SET state='running', stage='apply', updated_at=?1, acked_at=NULL, run_id=run_id+1, \
+                 crash_recoveries=CASE WHEN stage != 'apply' THEN 0 ELSE crash_recoveries END, \
+                 crash_stage=CASE WHEN stage != 'apply' THEN NULL ELSE crash_stage END \
+                 WHERE id=?2 AND state='needs_review' RETURNING run_id",
+                params![now, id],
+                |r| r.get(0),
+            )
+            .map_err(e)?;
         tx.commit().map_err(e)?;
         job.state = JobState::Running;
         job.stage = Stage::Apply;
         job.updated_at = now;
         job.acked_at = None;
-        Ok(job)
+        Ok((job, run_id))
+    }
+
+    /// Replace atomiquement le plan, révoque l'approbation (`approved` et `approved_plan_sha`)
+    /// et renvoie le job en revue (`needs_review` / `review`) avec `run_id` incrémenté.
+    pub fn rebase_plan_for_review(&self, id: &str, plan_bytes: &[u8], msg: &str) -> VkResult<Option<Job>> {
+        let mut c = self.c();
+        let tx = c.transaction_with_behavior(TransactionBehavior::Immediate).map_err(e)?;
+        let updated = tx
+            .query_row(
+                "UPDATE jobs SET state='needs_review', stage='review', last_error=?2, updated_at=?3, \
+                 acked_at=NULL, run_id=run_id+1, \
+                 crash_recoveries=CASE WHEN stage != 'review' THEN 0 ELSE crash_recoveries END, \
+                 crash_stage=CASE WHEN stage != 'review' THEN NULL ELSE crash_stage END \
+                 WHERE id=?1 AND state != 'cancelled' RETURNING *",
+                params![id, msg, now_iso()],
+                row_to_job,
+            )
+            .optional()
+            .map_err(e)?;
+        let Some(job) = updated else {
+            return Ok(None);
+        };
+        tx.execute("INSERT OR REPLACE INTO artifacts(job_id,key,value) VALUES(?1,'plan',?2)", params![id, plan_bytes]).map_err(e)?;
+        tx.execute("DELETE FROM artifacts WHERE job_id=?1 AND key IN ('approved','approved_plan_sha')", [id]).map_err(e)?;
+        tx.commit().map_err(e)?;
+        Ok(Some(job))
     }
 
     pub fn reject_review(&self, id: &str) -> VkResult<Job> {
         self.c()
             .query_row(
-                "UPDATE jobs SET state='cancelled', last_error='rejeté en revue', acked_at=NULL, updated_at=?2
+                "UPDATE jobs SET state='cancelled', last_error='rejeté en revue', acked_at=NULL, updated_at=?2, run_id=run_id+1
                  WHERE id=?1 AND state='needs_review' RETURNING *",
                 params![id, now_iso()],
                 row_to_job,
@@ -525,12 +763,29 @@ impl Queue {
         rows.collect::<Result<Vec<_>, _>>().map_err(e)
     }
 
+    /// Jobs d'un état et d'une étape donnés (sans limite), du plus ancien au plus récent.
+    pub fn list_in_state_and_stage(&self, state: JobState, stage: Stage) -> VkResult<Vec<Job>> {
+        let c = self.c();
+        let mut st = c.prepare("SELECT * FROM jobs WHERE state=?1 AND stage=?2 ORDER BY created_at ASC").map_err(e)?;
+        let rows = st.query_map(params![state.as_str(), stage.as_str()], row_to_job).map_err(e)?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(e)
+    }
+
+    /// Identifiant d'exécution courant (`run_id`) d'un job pour le fencing des workers.
+    pub fn job_run_id(&self, id: &str) -> VkResult<Option<i64>> {
+        self.c().query_row("SELECT run_id FROM jobs WHERE id=?1", [id], |r| r.get(0)).optional().map_err(e)
+    }
+
     pub fn update(&self, job: &Job) -> VkResult<Job> {
         let mut j = job.clone();
         j.updated_at = now_iso();
         self.c()
             .execute(
-                "UPDATE jobs SET state=?2, stage=?3, attempts=?4, priority=?5, est_tokens=?6, vault=?7, last_error=?8, updated_at=?9, pipeline=?10, acked_at=CASE WHEN ?2 = 'failed' THEN acked_at ELSE NULL END WHERE id=?1",
+                "UPDATE jobs SET state=?2, stage=?3, attempts=?4, priority=?5, est_tokens=?6, vault=?7, last_error=?8, updated_at=?9, pipeline=?10, \
+                 acked_at=CASE WHEN ?2 = 'failed' THEN acked_at ELSE NULL END, \
+                 crash_recoveries=CASE WHEN stage != ?3 THEN 0 ELSE crash_recoveries END, \
+                 crash_stage=CASE WHEN stage != ?3 THEN NULL ELSE crash_stage END \
+                 WHERE id=?1",
                 params![j.id, j.state.as_str(), j.stage.as_str(), j.attempts, j.priority, j.est_tokens as i64, j.vault, j.last_error, j.updated_at, j.pipeline],
             )
             .map_err(e)?;
@@ -543,8 +798,11 @@ impl Queue {
     pub fn update_unless_cancelled(&self, job: &Job) -> VkResult<Option<Job>> {
         self.c()
             .query_row(
-                "UPDATE jobs SET state=?2, stage=?3, attempts=?4, est_tokens=?5, vault=?6, last_error=?7, updated_at=?8, pipeline=?9,
-                 acked_at=CASE WHEN ?2='failed' THEN acked_at ELSE NULL END WHERE id=?1 AND state != 'cancelled' RETURNING *",
+                "UPDATE jobs SET state=?2, stage=?3, attempts=?4, est_tokens=?5, vault=?6, last_error=?7, updated_at=?8, pipeline=?9, \
+                 acked_at=CASE WHEN ?2='failed' THEN acked_at ELSE NULL END, \
+                 crash_recoveries=CASE WHEN stage != ?3 THEN 0 ELSE crash_recoveries END, \
+                 crash_stage=CASE WHEN stage != ?3 THEN NULL ELSE crash_stage END \
+                 WHERE id=?1 AND state != 'cancelled' RETURNING *",
                 params![
                     job.id,
                     job.state.as_str(),
@@ -562,17 +820,47 @@ impl Queue {
             .map_err(e)
     }
 
+    /// Met à jour un job uniquement si son `run_id` correspond encore et qu'il n'est pas annulé.
+    pub fn update_for_run(&self, job: &Job, run_id: i64) -> VkResult<bool> {
+        let changed = self
+            .c()
+            .execute(
+                "UPDATE jobs SET state=?2, stage=?3, attempts=?4, est_tokens=?5, vault=?6, last_error=?7, updated_at=?8, pipeline=?9, \
+                 acked_at=CASE WHEN ?2='failed' THEN acked_at ELSE NULL END, \
+                 crash_recoveries=CASE WHEN stage != ?3 THEN 0 ELSE crash_recoveries END, \
+                 crash_stage=CASE WHEN stage != ?3 THEN NULL ELSE crash_stage END \
+                 WHERE id=?1 AND run_id=?10 AND state != 'cancelled'",
+                params![
+                    job.id,
+                    job.state.as_str(),
+                    job.stage.as_str(),
+                    job.attempts,
+                    job.est_tokens as i64,
+                    job.vault,
+                    job.last_error,
+                    now_iso(),
+                    job.pipeline,
+                    run_id
+                ],
+            )
+            .map_err(e)?;
+        Ok(changed > 0)
+    }
+
     /// Relance le job et restaure son brut dans la même transaction.
     /// Si la source manque, conserve l'état et enregistre le motif.
     pub fn update_retry(&self, before: &Job, raw: Option<&[u8]>, error: Option<&str>) -> VkResult<Option<Job>> {
         let mut c = self.c();
-        let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(e)?;
+        let tx = c.transaction_with_behavior(TransactionBehavior::Immediate).map_err(e)?;
         let (state, attempts) = if error.is_some() { (before.state, before.attempts) } else { (JobState::Queued, 0) };
         let changed = tx
             .execute(
-                "UPDATE jobs SET state=?2, attempts=?3, last_error=?4, updated_at=?5,
-                 acked_at=CASE WHEN ?2 = 'failed' THEN acked_at ELSE NULL END
-                 WHERE id=?1 AND state=?6 AND stage=?7 AND attempts=?8 AND last_error IS ?9
+                "UPDATE jobs SET state=?2, attempts=?3, last_error=?4, updated_at=?5, \
+                 acked_at=CASE WHEN ?2 = 'failed' THEN acked_at ELSE NULL END, \
+                 crash_recoveries=CASE WHEN ?4 IS NULL THEN 0 ELSE crash_recoveries END, \
+                 crash_stage=CASE WHEN ?4 IS NULL THEN NULL ELSE crash_stage END, \
+                 run_id=run_id+1 \
+                 WHERE id=?1 AND state=?6 AND stage=?7 AND attempts=?8 AND last_error IS ?9 \
                  AND NOT EXISTS (SELECT 1 FROM purges WHERE job_id=?1)",
                 params![
                     before.id,
@@ -609,6 +897,54 @@ impl Queue {
         self.c().execute("DELETE FROM artifacts WHERE job_id=?1 AND key IN ('raw','doc','redacted')", [job]).map_err(e)
     }
 
+    /// Supprime les gros artefacts transitoires (`raw`, `doc`, `redacted`) d'un job en échec (`failed`).
+    pub fn delete_transient_artifacts_for_failed(&self, job_id: &str) -> VkResult<usize> {
+        self.c()
+            .execute(
+                "DELETE FROM artifacts WHERE job_id=?1 AND key IN ('raw','doc','redacted') \
+                 AND EXISTS (SELECT 1 FROM jobs WHERE id=?1 AND state='failed')",
+                [job_id],
+            )
+            .map_err(e)
+    }
+
+    /// Statistiques de stockage de la base SQLite (pages, freelist, auto_vacuum, taille des artefacts).
+    pub fn storage_stats(&self) -> VkResult<StorageStats> {
+        let c = self.c();
+        let page_count: i64 = c.pragma_query_value(None, "page_count", |r| r.get(0)).map_err(e)?;
+        let freelist_count: i64 = c.pragma_query_value(None, "freelist_count", |r| r.get(0)).map_err(e)?;
+        let page_size: i64 = c.pragma_query_value(None, "page_size", |r| r.get(0)).map_err(e)?;
+        let auto_vacuum: i64 = c.pragma_query_value(None, "auto_vacuum", |r| r.get(0)).map_err(e)?;
+        let artifacts_by_key = {
+            let mut st = c
+                .prepare(
+                    "SELECT key, COALESCE(SUM(LENGTH(value)), 0) FROM artifacts GROUP BY key ORDER BY SUM(LENGTH(value)) DESC, key ASC",
+                )
+                .map_err(e)?;
+            let rows = st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)? as u64))).map_err(e)?;
+            rows.collect::<Result<Vec<_>, _>>().map_err(e)?
+        };
+        let artifacts_by_state = {
+            let mut st = c
+                .prepare(
+                    "SELECT j.state, COALESCE(SUM(LENGTH(a.value)), 0) \
+                     FROM artifacts a JOIN jobs j ON j.id = a.job_id \
+                     GROUP BY j.state ORDER BY SUM(LENGTH(a.value)) DESC, j.state ASC",
+                )
+                .map_err(e)?;
+            let rows = st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)? as u64))).map_err(e)?;
+            rows.collect::<Result<Vec<_>, _>>().map_err(e)?
+        };
+        Ok(StorageStats {
+            page_count: page_count.max(0) as u64,
+            freelist_count: freelist_count.max(0) as u64,
+            page_size: page_size.max(0) as u64,
+            auto_vacuum: auto_vacuum.max(0) as u32,
+            artifacts_by_key,
+            artifacts_by_state,
+        })
+    }
+
     /// Libère quelques pages libres de la base interne sans bloquer longuement.
     pub fn incremental_vacuum(&self, pages: usize) -> VkResult<()> {
         self.c().execute_batch(&format!("PRAGMA incremental_vacuum({pages});")).map_err(e)
@@ -642,6 +978,33 @@ impl Queue {
             .map_err(e)
     }
 
+    /// Un autre job non annulé référence-t-il exactement la même archive `(vault, archive_rel)` ?
+    pub fn other_live_job_with_archive(&self, vault: &str, archive_rel: &str, exclude: &str) -> VkResult<bool> {
+        let json_rel = serde_json::to_vec(archive_rel).map_err(|err| VkError::Other(err.to_string()))?;
+        let raw_rel = archive_rel.as_bytes();
+        let c = self.c();
+        let mut st = c
+            .prepare(
+                "SELECT av.value, j.vault \
+                 FROM jobs j \
+                 JOIN artifacts a ON a.job_id = j.id AND a.key = 'archive' \
+                 LEFT JOIN artifacts av ON av.job_id = j.id AND av.key = 'archive_vault' \
+                 WHERE j.id != ?1 AND j.state != 'cancelled' AND (a.value = ?2 OR a.value = ?3)",
+            )
+            .map_err(e)?;
+        let rows = st
+            .query_map(params![exclude, json_rel, raw_rel], |r| Ok((r.get::<_, Option<Vec<u8>>>(0)?, r.get::<_, Option<String>>(1)?)))
+            .map_err(e)?;
+        for row in rows {
+            let (av_bytes, job_vault) = row.map_err(e)?;
+            let effective_vault = av_bytes.as_deref().and_then(decode_artifact_string).or(job_vault);
+            if effective_vault.as_deref() == Some(vault) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     /// Nombre de purges enregistrées pour un job.
     pub fn purge_count(&self, job: &str) -> VkResult<u64> {
         self.c().query_row("SELECT COUNT(*) FROM purges WHERE job_id=?1", [job], |r| r.get::<_, i64>(0)).map(|n| n as u64).map_err(e)
@@ -650,8 +1013,10 @@ impl Queue {
     pub fn set_state(&self, id: &str, state: JobState, err: Option<&str>) -> VkResult<Option<Job>> {
         self.c()
             .query_row(
-                "UPDATE jobs SET state=?2, last_error=?3, updated_at=?4,
-                 acked_at=CASE WHEN ?2='failed' THEN acked_at ELSE NULL END WHERE id=?1 RETURNING *",
+                "UPDATE jobs SET state=?2, last_error=?3, updated_at=?4, \
+                 acked_at=CASE WHEN ?2='failed' THEN acked_at ELSE NULL END, \
+                 run_id=CASE WHEN ?2='cancelled' THEN run_id+1 ELSE run_id END \
+                 WHERE id=?1 RETURNING *",
                 params![id, state.as_str(), err, now_iso()],
                 row_to_job,
             )
@@ -659,10 +1024,72 @@ impl Queue {
             .map_err(e)
     }
 
+    /// Transition CAS d'état : ne modifie le job que s'il est encore dans l'état `expected`.
+    pub fn transition_state(&self, id: &str, expected: JobState, next: JobState, err: Option<&str>) -> VkResult<Option<Job>> {
+        self.c()
+            .query_row(
+                "UPDATE jobs SET state=?3, last_error=?4, updated_at=?5, \
+                 acked_at=CASE WHEN ?3='failed' THEN acked_at ELSE NULL END, \
+                 run_id=CASE WHEN ?3='cancelled' THEN run_id+1 ELSE run_id END \
+                 WHERE id=?1 AND state=?2 RETURNING *",
+                params![id, expected.as_str(), next.as_str(), err, now_iso()],
+                row_to_job,
+            )
+            .optional()
+            .map_err(e)
+    }
+
+    /// Reprise après crash avec détection de boucle : un premier crash à une étape donnée
+    /// remet le job en `queued`, un second crash à la même étape le met en quarantaine (`failed`).
+    pub fn recover_detailed(&self) -> VkResult<Vec<RecoveredJob>> {
+        let mut c = self.c();
+        let tx = c.transaction_with_behavior(TransactionBehavior::Immediate).map_err(e)?;
+        let running: Vec<(String, String, u32, Option<String>)> = {
+            let mut st = tx
+                .prepare("SELECT id, stage, crash_recoveries, crash_stage FROM jobs WHERE state='running' ORDER BY created_at ASC")
+                .map_err(e)?;
+            let rows = st
+                .query_map([], |r| {
+                    Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?.max(0) as u32, r.get::<_, Option<String>>(3)?))
+                })
+                .map_err(e)?;
+            rows.collect::<Result<_, _>>().map_err(e)?
+        };
+        let now = now_iso();
+        let mut recovered = Vec::with_capacity(running.len());
+        for (id, stage_str, crash_recoveries, crash_stage) in running {
+            let stage = Stage::parse(&stage_str).ok_or_else(|| VkError::Other(format!("étape inconnue : {stage_str}")))?;
+            let next = if crash_stage.as_deref() == Some(stage.as_str()) { crash_recoveries.saturating_add(1) } else { 1 };
+            let quarantined = next >= 2;
+            if quarantined {
+                let err =
+                    format!("interruption répétée ({next}×) à l'étape {} : mis en quarantaine (relance manuelle requise)", stage.as_str());
+                tx.execute(
+                    "UPDATE jobs SET state='failed', last_error=?2, updated_at=?3, \
+                     crash_recoveries=?4, crash_stage=?5, run_id=run_id+1 \
+                     WHERE id=?1 AND state='running'",
+                    params![id, err, now, next as i64, stage.as_str()],
+                )
+                .map_err(e)?;
+            } else {
+                tx.execute(
+                    "UPDATE jobs SET state='queued', updated_at=?2, \
+                     crash_recoveries=?3, crash_stage=?4, run_id=run_id+1 \
+                     WHERE id=?1 AND state='running'",
+                    params![id, now, next as i64, stage.as_str()],
+                )
+                .map_err(e)?;
+            }
+            recovered.push(RecoveredJob { id, stage, quarantined, crash_recoveries: next });
+        }
+        tx.commit().map_err(e)?;
+        Ok(recovered)
+    }
+
     /// Reprise après crash : un job resté `running` repart en `queued`
-    /// (ses étapes déjà faites sont dans `artifacts`).
+    /// (ou est mis en quarantaine `failed` après 2 interruptions à la même étape).
     pub fn recover(&self) -> VkResult<usize> {
-        self.c().execute("UPDATE jobs SET state='queued' WHERE state='running'", []).map_err(e)
+        self.recover_detailed().map(|v| v.len())
     }
 
     pub fn counts(&self) -> VkResult<BTreeMap<String, u64>> {
@@ -688,6 +1115,40 @@ impl Queue {
     pub fn put_artifact(&self, job: &str, key: &str, value: &[u8]) -> VkResult<()> {
         self.c().execute("INSERT OR REPLACE INTO artifacts(job_id,key,value) VALUES(?1,?2,?3)", params![job, key, value]).map_err(e)?;
         Ok(())
+    }
+
+    /// Écrit un lot d'artefacts dans une unique transaction `IMMEDIATE`.
+    pub fn put_artifacts(&self, job: &str, entries: &[(&str, &[u8])]) -> VkResult<()> {
+        let mut c = self.c();
+        let tx = c.transaction_with_behavior(TransactionBehavior::Immediate).map_err(e)?;
+        for (k, v) in entries {
+            tx.execute("INSERT OR REPLACE INTO artifacts(job_id,key,value) VALUES(?1,?2,?3)", params![job, k, v]).map_err(e)?;
+        }
+        tx.commit().map_err(e)?;
+        Ok(())
+    }
+
+    /// Écrit un artefact uniquement si le job existe, porte `run_id` et n'est pas annulé (atomique).
+    pub fn put_artifact_for_run(&self, job: &str, run_id: i64, key: &str, bytes: &[u8]) -> VkResult<bool> {
+        let mut c = self.c();
+        let tx = c.transaction_with_behavior(TransactionBehavior::Immediate).map_err(e)?;
+        let alive: bool = tx
+            .query_row("SELECT EXISTS(SELECT 1 FROM jobs WHERE id=?1 AND run_id=?2 AND state != 'cancelled')", params![job, run_id], |r| {
+                r.get(0)
+            })
+            .map_err(e)?;
+        if !alive {
+            return Ok(false);
+        }
+        tx.execute("INSERT OR REPLACE INTO artifacts(job_id,key,value) VALUES(?1,?2,?3)", params![job, key, bytes]).map_err(e)?;
+        tx.commit().map_err(e)?;
+        Ok(true)
+    }
+
+    /// Version JSON de [`Queue::put_artifact_for_run`].
+    pub fn put_json_for_run<T: serde::Serialize>(&self, job: &str, run_id: i64, key: &str, v: &T) -> VkResult<bool> {
+        let bytes = serde_json::to_vec(v).map_err(|x| VkError::Other(x.to_string()))?;
+        self.put_artifact_for_run(job, run_id, key, &bytes)
     }
 
     pub fn has_artifact(&self, job: &str, key: &str) -> VkResult<bool> {
@@ -875,14 +1336,26 @@ impl Queue {
 
     /// Jobs dont l'état est dans `states`, plus récents d'abord.
     pub fn list_states(&self, states: &[JobState], limit: usize) -> VkResult<Vec<Job>> {
-        let c = self.c();
-        if states.is_empty() {
+        self.list_states_paged(states, limit, 0)
+    }
+
+    /// Jobs dont l'état est dans `states`, paginés (`limit`, `offset`), plus récents d'abord.
+    pub fn list_states_paged(&self, states: &[JobState], limit: usize, offset: usize) -> VkResult<Vec<Job>> {
+        if states.is_empty() || limit == 0 {
             return Ok(vec![]);
         }
+        let c = self.c();
         let marks = (1..=states.len()).map(|i| format!("?{i}")).collect::<Vec<_>>().join(",");
-        let sql = format!("SELECT * FROM jobs WHERE state IN ({marks}) ORDER BY updated_at DESC LIMIT {}", limit.min(10_000));
+        let limit_idx = states.len() + 1;
+        let offset_idx = states.len() + 2;
+        let sql = format!(
+            "SELECT * FROM jobs WHERE state IN ({marks}) ORDER BY updated_at DESC, rowid DESC LIMIT ?{limit_idx} OFFSET ?{offset_idx}"
+        );
+        let mut p: Vec<rusqlite::types::Value> = states.iter().map(|s| rusqlite::types::Value::Text(s.as_str().into())).collect();
+        p.push(rusqlite::types::Value::Integer(limit.min(10_000) as i64));
+        p.push(rusqlite::types::Value::Integer(offset.min(i64::MAX as usize) as i64));
         let mut st = c.prepare(&sql).map_err(e)?;
-        let rows = st.query_map(rusqlite::params_from_iter(states.iter().map(|s| s.as_str())), row_to_job).map_err(e)?;
+        let rows = st.query_map(rusqlite::params_from_iter(p.iter()), row_to_job).map_err(e)?;
         rows.collect::<Result<Vec<_>, _>>().map_err(e)
     }
 
@@ -898,8 +1371,34 @@ impl Queue {
         rows.collect::<Result<Vec<_>, _>>().map_err(e)
     }
 
+    /// Enregistre durablement (`synchronous = FULL`) l'intention d'annuler une entrée `undo`
+    /// avant de toucher au disque (VK-68).
+    pub fn begin_undo_revert(&self, undo_id: i64) -> VkResult<()> {
+        self.durable(|c| {
+            c.execute("UPDATE undo SET reverting=1 WHERE id=?1 AND reverted=0", [undo_id]).map_err(e)?;
+            Ok(())
+        })
+    }
+
+    /// Finalise durablement (`synchronous = FULL`) une annulation d'entrée `undo` (VK-68).
+    pub fn finish_undo_revert(&self, undo_id: i64) -> VkResult<()> {
+        self.durable(|c| {
+            c.execute("UPDATE undo SET reverted=1, reverting=0 WHERE id=?1", [undo_id]).map_err(e)?;
+            Ok(())
+        })
+    }
+
+    /// Liste les annulations interrompues en cours (`reverted=0 AND reverting=1`) :
+    /// `(id, job_id, vault, entry_json)`.
+    pub fn pending_reverts(&self) -> VkResult<Vec<(i64, String, String, String)>> {
+        let c = self.c();
+        let mut st = c.prepare("SELECT id, job_id, vault, entry FROM undo WHERE reverted=0 AND reverting=1 ORDER BY id DESC").map_err(e)?;
+        let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).map_err(e)?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(e)
+    }
+
     pub fn mark_reverted(&self, undo_id: i64) -> VkResult<()> {
-        self.c().execute("UPDATE undo SET reverted=1 WHERE id=?1", [undo_id]).map_err(e)?;
+        self.c().execute("UPDATE undo SET reverted=1, reverting=0 WHERE id=?1", [undo_id]).map_err(e)?;
         Ok(())
     }
 
@@ -937,6 +1436,10 @@ impl Queue {
             .map_err(e)?;
         rows.collect::<Result<Vec<_>, _>>().map_err(e)
     }
+}
+
+fn decode_artifact_string(bytes: &[u8]) -> Option<String> {
+    serde_json::from_slice::<String>(bytes).ok().or_else(|| std::str::from_utf8(bytes).ok().map(String::from))
 }
 
 fn row_to_job(r: &rusqlite::Row<'_>) -> rusqlite::Result<Job> {
@@ -1138,7 +1641,7 @@ mod tests {
             let n: i64 = c.query_row("SELECT COUNT(*) FROM pragma_table_info('jobs') WHERE name='acked_at'", [], |r| r.get(0)).unwrap();
             assert_eq!(n, 1);
             let v: String = c.query_row("SELECT value FROM meta WHERE key='schema'", [], |r| r.get(0)).unwrap();
-            assert_eq!(v, "2");
+            assert_eq!(v, SCHEMA_VERSION.to_string());
         }
         std::fs::remove_dir_all(&dir).ok();
     }
@@ -1273,5 +1776,329 @@ mod tests {
             )
             .unwrap();
         assert!(c2 && j2.id != j1.id);
+    }
+
+    #[test]
+    fn future_db_is_rejected_untouched() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("future.db");
+        {
+            let c = Connection::open(&path).unwrap();
+            c.pragma_update(None, "journal_mode", "DELETE").unwrap();
+            c.execute("CREATE TABLE custom_future (x INTEGER)", []).unwrap();
+            c.pragma_update(None, "user_version", SCHEMA_VERSION + 1).unwrap();
+        }
+        let err = Queue::open(&path).err().expect("future DB must be rejected");
+        assert!(matches!(err, VkError::Config(_)), "expected Config error, got {err:?}");
+
+        let c = Connection::open(&path).unwrap();
+        let jm: String = c.pragma_query_value(None, "journal_mode", |r| r.get(0)).unwrap();
+        assert_eq!(jm.to_lowercase(), "delete", "journal_mode must not be altered");
+        let uv: i64 = c.pragma_query_value(None, "user_version", |r| r.get(0)).unwrap();
+        assert_eq!(uv, SCHEMA_VERSION + 1);
+        let tables: Vec<String> = {
+            let mut st = c.prepare("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name").unwrap();
+            st.query_map([], |r| r.get(0)).unwrap().collect::<Result<_, _>>().unwrap()
+        };
+        assert_eq!(tables, vec!["custom_future".to_string()], "no tables must be created");
+    }
+
+    #[test]
+    fn concurrent_open_migrates_v1_to_v3_with_rows_and_cloud_backfill() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("v1.db");
+        {
+            let c = Connection::open(&path).unwrap();
+            let src_json = serde_json::to_string(&src("abc")).unwrap();
+            c.execute_batch(
+                "CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+                 CREATE TABLE jobs (id TEXT PRIMARY KEY, kind TEXT NOT NULL, source TEXT NOT NULL, sha256 TEXT NOT NULL,
+                  state TEXT NOT NULL, stage TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, priority INTEGER NOT NULL DEFAULT 0,
+                  est_tokens INTEGER NOT NULL DEFAULT 0, vault TEXT, pipeline TEXT NOT NULL, last_error TEXT,
+                  created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+                 CREATE TABLE usage (id INTEGER PRIMARY KEY AUTOINCREMENT, provider TEXT NOT NULL, model TEXT NOT NULL,
+                  input_tokens INTEGER NOT NULL, output_tokens INTEGER NOT NULL, cached_tokens INTEGER NOT NULL,
+                  cost REAL NOT NULL, measured INTEGER NOT NULL, job_id TEXT, at TEXT NOT NULL, latency_ms INTEGER NOT NULL);
+                 CREATE TABLE undo (id INTEGER PRIMARY KEY AUTOINCREMENT, job_id TEXT NOT NULL, vault TEXT NOT NULL,
+                  entry TEXT NOT NULL, applied_at TEXT NOT NULL, reverted INTEGER NOT NULL DEFAULT 0);
+                 CREATE TABLE note_embeddings (vault TEXT NOT NULL, path TEXT NOT NULL, model TEXT NOT NULL,
+                  dims INTEGER NOT NULL, vec BLOB NOT NULL, fingerprint TEXT NOT NULL, PRIMARY KEY (vault, path));
+                 INSERT INTO meta VALUES('schema','1');
+                 INSERT INTO usage(provider,model,input_tokens,output_tokens,cached_tokens,cost,measured,job_id,at,latency_ms)
+                  VALUES('cloud_p','m',10,5,0,0.42,1,NULL,'2026-11-01T00:00:00Z',10),
+                        ('local_p','m',10,5,0,0.0,1,NULL,'2026-11-01T00:00:00Z',10);",
+            )
+            .unwrap();
+            c.execute(
+                "INSERT INTO jobs VALUES('j1','\"ingest\"',?1,'abc','queued','detect',0,0,0,'main','default',NULL,'2026-01-01T00:00:00Z','2026-01-01T00:00:00Z')",
+                [src_json],
+            )
+            .unwrap();
+        }
+        let barrier = std::sync::Barrier::new(2);
+        let (q1, q2) = std::thread::scope(|s| {
+            let t1 = s.spawn(|| {
+                barrier.wait();
+                Queue::open(&path)
+            });
+            barrier.wait();
+            let r2 = Queue::open(&path);
+            (t1.join().unwrap().unwrap(), r2.unwrap())
+        });
+        assert_eq!(q1.get("j1").unwrap().unwrap().id, "j1");
+        assert_eq!(q2.get("j1").unwrap().unwrap().id, "j1");
+        let c = q1.c();
+        let uv: i64 = c.pragma_query_value(None, "user_version", |r| r.get(0)).unwrap();
+        assert_eq!(uv, SCHEMA_VERSION);
+        let cloud_paid: i64 = c.query_row("SELECT cloud FROM usage WHERE provider='cloud_p'", [], |r| r.get(0)).unwrap();
+        let cloud_free: i64 = c.query_row("SELECT cloud FROM usage WHERE provider='local_p'", [], |r| r.get(0)).unwrap();
+        assert_eq!(cloud_paid, 1);
+        assert_eq!(cloud_free, 0);
+        assert!(has_column(&c, "jobs", "crash_recoveries").unwrap());
+        assert!(has_column(&c, "jobs", "crash_stage").unwrap());
+        assert!(has_column(&c, "jobs", "run_id").unwrap());
+        assert!(has_column(&c, "undo", "reverting").unwrap());
+        assert!(has_column(&c, "note_embeddings", "origin").unwrap());
+    }
+
+    #[test]
+    fn recover_detects_crash_loop_and_resets_on_stage_advance_or_retry() {
+        let q = Queue::open_in_memory().unwrap();
+        let (job, _) = q.enqueue(JobKind::Ingest, src("cl1"), "p", None, 0, 1).unwrap();
+
+        // 1st crash at Detect -> requeued
+        q.claim_next_runnable(&[]).unwrap().unwrap();
+        let r1 = q.recover_detailed().unwrap();
+        assert_eq!(r1.len(), 1);
+        assert!(!r1[0].quarantined);
+        assert_eq!(r1[0].crash_recoveries, 1);
+        assert_eq!(r1[0].stage, Stage::Detect);
+        assert_eq!(q.get(&job.id).unwrap().unwrap().state, JobState::Queued);
+
+        // Advance stage via update_for_run -> resets counter
+        let (mut claimed, run_id) = q.claim_next_runnable_with_run().unwrap().unwrap();
+        claimed.stage = Stage::Convert;
+        assert!(q.update_for_run(&claimed, run_id).unwrap());
+
+        // 1st crash at Convert -> requeued (counter was reset!)
+        let r2 = q.recover_detailed().unwrap();
+        assert!(!r2[0].quarantined);
+        assert_eq!(r2[0].crash_recoveries, 1);
+        assert_eq!(r2[0].stage, Stage::Convert);
+
+        // 2nd crash at Convert -> quarantined to Failed
+        q.claim_next_runnable(&[]).unwrap().unwrap();
+        let r3 = q.recover_detailed().unwrap();
+        assert!(r3[0].quarantined);
+        assert_eq!(r3[0].crash_recoveries, 2);
+        let failed = q.get(&job.id).unwrap().unwrap();
+        assert_eq!(failed.state, JobState::Failed);
+        assert!(failed.last_error.as_deref().unwrap_or("").contains("quarantaine"));
+
+        // Explicit retry via update_retry resets crash counter
+        let retried = q.update_retry(&failed, None, None).unwrap().unwrap();
+        assert_eq!(retried.state, JobState::Queued);
+        q.claim_next_runnable(&[]).unwrap().unwrap();
+        let r4 = q.recover_detailed().unwrap();
+        assert!(!r4[0].quarantined);
+        assert_eq!(r4[0].crash_recoveries, 1);
+    }
+
+    #[test]
+    fn storage_stats_and_incremental_vacuum_shrink_freelist() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("vac.db");
+        let q = Queue::open(&path).unwrap();
+        let (job, _) = q.enqueue(JobKind::Ingest, src("vac1"), "p", Some("main"), 0, 1).unwrap();
+        let big = vec![b'x'; 256 * 1024];
+        q.put_artifacts(&job.id, &[("raw", &big), ("plan", b"{\"ok\":true}")]).unwrap();
+
+        let stats = q.storage_stats().unwrap();
+        assert!(stats.page_count > 0);
+        assert!(stats.page_size > 0);
+        assert_eq!(stats.auto_vacuum, 2, "new DB must enable INCREMENTAL auto_vacuum");
+        assert!(stats.artifacts_by_key.iter().any(|(k, sz)| k == "raw" && *sz == big.len() as u64));
+        assert!(stats.artifacts_by_state.iter().any(|(s, sz)| s == "queued" && *sz > big.len() as u64));
+
+        // delete_transient_artifacts_for_failed ignores non-failed jobs, deletes for failed jobs
+        assert_eq!(q.delete_transient_artifacts_for_failed(&job.id).unwrap(), 0);
+        q.set_state(&job.id, JobState::Failed, Some("err")).unwrap();
+        assert_eq!(q.delete_transient_artifacts_for_failed(&job.id).unwrap(), 1);
+        assert!(q.get_artifact(&job.id, "raw").unwrap().is_none());
+        assert!(q.get_artifact(&job.id, "plan").unwrap().is_some());
+
+        let before = q.storage_stats().unwrap();
+        assert!(before.freelist_count > 0, "deleting large artifact should produce freelist pages");
+        q.incremental_vacuum(before.freelist_count as usize).unwrap();
+        let after = q.storage_stats().unwrap();
+        assert!(after.freelist_count < before.freelist_count, "incremental_vacuum must shrink freelist_count");
+    }
+
+    #[test]
+    fn other_live_job_with_archive_checks_exact_vault_and_path() {
+        let q = Queue::open_in_memory().unwrap();
+        let (j1, _) = q.enqueue(JobKind::Ingest, src("same_sha"), "p1", Some("main"), 0, 1).unwrap();
+        let (j2, _) = q.enqueue(JobKind::Ingest, src("same_sha"), "p2", Some("main"), 0, 1).unwrap();
+
+        q.put_json(&j1.id, "archive", &"99-Archive/2026/a.pdf").unwrap();
+        q.put_json(&j2.id, "archive", &"99-Archive/2026/b.pdf").unwrap();
+        // Different archive paths despite identical SHA-256 -> false
+        assert!(!q.other_live_job_with_archive("main", "99-Archive/2026/a.pdf", &j1.id).unwrap());
+
+        // Same archive path and same vault -> true
+        q.put_json(&j2.id, "archive", &"99-Archive/2026/a.pdf").unwrap();
+        assert!(q.other_live_job_with_archive("main", "99-Archive/2026/a.pdf", &j1.id).unwrap());
+
+        // archive_vault overrides jobs.vault
+        q.put_json(&j2.id, "archive_vault", &"other").unwrap();
+        assert!(!q.other_live_job_with_archive("main", "99-Archive/2026/a.pdf", &j1.id).unwrap());
+        assert!(q.other_live_job_with_archive("other", "99-Archive/2026/a.pdf", &j1.id).unwrap());
+
+        // Cancelled job is ignored
+        q.set_state(&j2.id, JobState::Cancelled, None).unwrap();
+        assert!(!q.other_live_job_with_archive("other", "99-Archive/2026/a.pdf", &j1.id).unwrap());
+    }
+
+    #[test]
+    fn transition_state_cas_respects_concurrent_cancel_and_list_in_state_and_stage() {
+        let q = Queue::open_in_memory().unwrap();
+        let (j, _) = q.enqueue(JobKind::Ingest, src("cas1"), "p", None, 0, 1).unwrap();
+        assert_eq!(q.list_in_state_and_stage(JobState::Queued, Stage::Detect).unwrap().len(), 1);
+        assert!(q.list_in_state_and_stage(JobState::Queued, Stage::Classify).unwrap().is_empty());
+
+        assert!(q.transition_state(&j.id, JobState::Queued, JobState::Running, None).unwrap().is_some());
+        q.set_state(&j.id, JobState::Cancelled, Some("user")).unwrap();
+        assert!(q.transition_state(&j.id, JobState::Running, JobState::Applied, None).unwrap().is_none());
+        assert_eq!(q.get(&j.id).unwrap().unwrap().state, JobState::Cancelled);
+    }
+
+    #[test]
+    fn dedup_distinguishes_pipeline_and_kind() {
+        let q = Queue::open_in_memory().unwrap();
+        let (j1, c1) = q.enqueue(JobKind::Ingest, src("dup_pk"), "pipe_a", Some("main"), 0, 1).unwrap();
+        let (j2, c2) = q.enqueue(JobKind::Ingest, src("dup_pk"), "pipe_a", Some("main"), 0, 1).unwrap();
+        assert!(c1 && !c2 && j1.id == j2.id);
+
+        let (j3, c3) = q.enqueue(JobKind::Ingest, src("dup_pk"), "pipe_b", Some("main"), 0, 1).unwrap();
+        assert!(c3 && j3.id != j1.id);
+
+        let (j4, c4) = q.enqueue(JobKind::Text, src("dup_pk"), "pipe_a", Some("main"), 0, 1).unwrap();
+        assert!(c4 && j4.id != j1.id && j4.id != j3.id);
+    }
+
+    #[test]
+    fn anti_starvation_claims_low_priority_within_five_claims() {
+        // Test claim_next_runnable
+        let q = Queue::open_in_memory().unwrap();
+        let (low, _) = q.enqueue(JobKind::Ingest, src("low_run"), "p", None, 0, 1).unwrap();
+        let mut claimed_low_at = None;
+        for i in 1..=6 {
+            q.enqueue(JobKind::Ingest, src(&format!("hi_run_{i}")), "p", None, 10, 1).unwrap();
+            let picked = q.claim_next_runnable(&[]).unwrap().unwrap();
+            if picked.id == low.id {
+                claimed_low_at = Some(i);
+                break;
+            }
+        }
+        assert!(claimed_low_at.is_some_and(|n| n <= 5), "low-prio job starved in claim_next_runnable: {claimed_low_at:?}");
+
+        // Test claim_next_free_runnable
+        let q2 = Queue::open_in_memory().unwrap();
+        let (low2, _) = q2.enqueue(JobKind::Ingest, src("low_free"), "p", None, 0, 1).unwrap();
+        let mut claimed_low_free_at = None;
+        for i in 1..=6 {
+            q2.enqueue(JobKind::Ingest, src(&format!("hi_free_{i}")), "p", None, 10, 1).unwrap();
+            let picked = q2.claim_next_free_runnable().unwrap().unwrap();
+            if picked.id == low2.id {
+                claimed_low_free_at = Some(i);
+                break;
+            }
+        }
+        assert!(claimed_low_free_at.is_some_and(|n| n <= 5), "low-prio job starved in claim_next_free_runnable: {claimed_low_free_at:?}");
+    }
+
+    #[test]
+    fn claim_for_apply_stores_plan_sha_and_rebase_revokes_approval() {
+        let q = Queue::open_in_memory().unwrap();
+        let (j, _) = q.enqueue_at(JobKind::Ingest, src("plan1"), "p", Some("main"), 0, 1, Stage::Review, JobState::NeedsReview).unwrap();
+        let plan_v1 = br#"{"job_id":"x","vault":"main","ops":[]}"#;
+        q.put_artifact(&j.id, "plan", plan_v1).unwrap();
+
+        let (claimed, run1) = q.claim_for_apply_with_run(&j.id, plan_v1, None).unwrap();
+        assert_eq!(claimed.state, JobState::Running);
+        assert_eq!(claimed.stage, Stage::Apply);
+        assert_eq!(q.job_run_id(&j.id).unwrap(), Some(run1));
+        let stored_sha = String::from_utf8(q.get_artifact(&j.id, "approved_plan_sha").unwrap().unwrap()).unwrap();
+        assert_eq!(stored_sha, sha256_hex(plan_v1));
+
+        let plan_v2 = br#"{"job_id":"x","vault":"main","ops":[{"op":"noop"}]}"#;
+        let rebased = q.rebase_plan_for_review(&j.id, plan_v2, "conflit détecté").unwrap().unwrap();
+        assert_eq!(rebased.state, JobState::NeedsReview);
+        assert_eq!(rebased.stage, Stage::Review);
+        assert_eq!(rebased.last_error.as_deref(), Some("conflit détecté"));
+        assert_eq!(q.get_artifact(&j.id, "plan").unwrap().as_deref(), Some(plan_v2.as_slice()));
+        assert!(q.get_artifact(&j.id, "approved").unwrap().is_none());
+        assert!(q.get_artifact(&j.id, "approved_plan_sha").unwrap().is_none());
+        assert!(q.job_run_id(&j.id).unwrap().unwrap() > run1);
+    }
+
+    #[test]
+    fn run_id_fencing_blocks_stale_worker_after_cancel_and_retry() {
+        let q = Queue::open_in_memory().unwrap();
+        let (j, _) = q.enqueue(JobKind::Ingest, src("fence1"), "p", None, 0, 1).unwrap();
+        let (mut claimed, stale_run) = q.claim_next_runnable_with_run().unwrap().unwrap();
+        assert_eq!(q.job_run_id(&j.id).unwrap(), Some(stale_run));
+
+        // Cancel and retry -> run_id advances
+        let cancelled = q.set_state(&j.id, JobState::Cancelled, Some("stop")).unwrap().unwrap();
+        assert!(q.job_run_id(&j.id).unwrap().unwrap() > stale_run);
+        let retried = q.update_retry(&cancelled, None, None).unwrap().unwrap();
+        assert_eq!(retried.state, JobState::Queued);
+        let (active_job, active_run) = q.claim_next_runnable_with_run().unwrap().unwrap();
+        assert!(active_run > stale_run);
+
+        // Stale worker cannot update job or write artifact
+        claimed.stage = Stage::Classify;
+        assert!(!q.update_for_run(&claimed, stale_run).unwrap());
+        assert!(!q.put_artifact_for_run(&j.id, stale_run, "stale_key", b"bad").unwrap());
+        assert!(q.get_artifact(&j.id, "stale_key").unwrap().is_none());
+
+        // Active worker succeeds
+        let mut ok_job = active_job;
+        ok_job.stage = Stage::Convert;
+        assert!(q.update_for_run(&ok_job, active_run).unwrap());
+        assert!(q.put_artifact_for_run(&j.id, active_run, "fresh_key", b"ok").unwrap());
+        assert_eq!(q.get_artifact(&j.id, "fresh_key").unwrap().as_deref(), Some(b"ok".as_slice()));
+    }
+
+    #[test]
+    fn durable_undo_revert_intent_lifecycle_and_paged_states() {
+        let q = Queue::open_in_memory().unwrap();
+        q.record_undo("j1", "main", &[serde_json::json!({"vault": "main", "path": "n.md"})]).unwrap();
+        let entries = q.undo_for_job("j1").unwrap();
+        let undo_id = entries[0].0;
+        assert!(q.pending_reverts().unwrap().is_empty());
+
+        q.begin_undo_revert(undo_id).unwrap();
+        let pending = q.pending_reverts().unwrap();
+        assert_eq!(pending.len(), 1);
+        assert_eq!(pending[0].0, undo_id);
+        assert_eq!(pending[0].1, "j1");
+        assert_eq!(pending[0].2, "main");
+
+        q.finish_undo_revert(undo_id).unwrap();
+        assert!(q.pending_reverts().unwrap().is_empty());
+        assert!(q.undo_for_job("j1").unwrap().is_empty());
+
+        // list_states_paged
+        for i in 0..5 {
+            q.enqueue(JobKind::Ingest, src(&format!("pg{i}")), "p", None, 0, 1).unwrap();
+        }
+        let p1 = q.list_states_paged(&[JobState::Queued], 2, 0).unwrap();
+        let p2 = q.list_states_paged(&[JobState::Queued], 2, 2).unwrap();
+        let p3 = q.list_states_paged(&[JobState::Queued], 2, 4).unwrap();
+        let p4 = q.list_states_paged(&[JobState::Queued], 2, 10).unwrap();
+        assert_eq!((p1.len(), p2.len(), p3.len(), p4.len()), (2, 2, 1, 0));
+        assert_ne!(p1[0].id, p2[0].id);
     }
 }

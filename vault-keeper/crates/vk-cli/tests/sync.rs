@@ -22,6 +22,7 @@ fn sync_met_en_file_puis_deduplique() {
     let (home, vault, src) = (d.path().join("home"), d.path().join("Coffre"), d.path().join("Cours"));
     let dir = src.join("BA1").join("INFO").join("F101 Prog");
     std::fs::create_dir_all(&dir).unwrap();
+    std::fs::create_dir_all(&vault).unwrap();
     std::fs::create_dir_all(home.join("config")).unwrap();
     std::fs::write(dir.join("cours.md"), "# Cours\nTexte").unwrap();
     std::fs::write(dir.join(".cache.md"), "caché").unwrap();

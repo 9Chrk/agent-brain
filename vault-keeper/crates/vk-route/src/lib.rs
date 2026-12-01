@@ -95,6 +95,29 @@ impl Router {
             inbox("aucune règle et LLM indisponible (pause, politique ou sensibilité)")
         }
     }
+
+    /// Indique si un fichier peut être ignoré **avant** conversion d'après son nom seul.
+    ///
+    /// Respecte strictement l'ordre des règles et le dossier forcé :
+    /// * si `forced_folder` est `true`, le watcher impose une destination ⇒ `None` ;
+    /// * dès qu'une règle `on = "content"` est rencontrée, retourne `None` (elle
+    ///   pourrait correspondre après conversion et prime sur les règles suivantes) ;
+    /// * dès qu'une règle `on = "name"` correspond : `Some(reason)` si `action == "skip"`,
+    ///   sinon `None` (une règle non-skip antérieure prend le dessus).
+    pub fn early_skip_on_name(&self, file_name: &str, forced_folder: bool) -> Option<String> {
+        if forced_folder {
+            return None;
+        }
+        for (re, r) in &self.rules {
+            if r.on == "content" {
+                return None;
+            }
+            if r.on == "name" && re.is_match(file_name) {
+                return if r.action == "skip" { Some(format!("règle {}", r.pattern)) } else { None };
+            }
+        }
+        None
+    }
 }
 
 #[cfg(test)]
@@ -186,5 +209,74 @@ action = "inbox"
             RouteDecision::Route { note_type, .. } => assert_eq!(note_type.as_deref(), Some("fiche")),
             d => panic!("{d:?}"),
         }
+    }
+
+    #[test]
+    fn early_skip_when_skip_is_first() {
+        let p = profile();
+        let r = Router::new(&p).unwrap();
+        let reason = r.early_skip_on_name("photo.JPG", false).expect("skip attendu");
+        assert!(reason.contains("png|jpe?g"), "{reason}");
+        assert!(r.early_skip_on_name("notes.pdf", false).is_none());
+    }
+
+    #[test]
+    fn early_skip_respects_forced_folder() {
+        let p = profile();
+        let r = Router::new(&p).unwrap();
+        assert!(r.early_skip_on_name("photo.JPG", true).is_none());
+    }
+
+    #[test]
+    fn early_skip_respects_earlier_route_rule() {
+        let p = Profile::parse(
+            r##"
+version = 2
+[[vaults]]
+id = "main"
+path = "/tmp/x"
+  [vaults.folders."04-Administratif"]
+[[routing.rules]]
+pattern = "facture"
+action = "route"
+vault = "main"
+folder = "04-Administratif"
+[[routing.rules]]
+pattern = "\\.jpg$"
+action = "skip"
+"##,
+        )
+        .unwrap();
+        let r = Router::new(&p).unwrap();
+        // Correspond d'abord à la règle `route` : ne doit PAS être ignoré.
+        assert!(r.early_skip_on_name("facture-2026.jpg", false).is_none());
+        // Ne correspond pas à `route`, atteint `skip` : ignoré.
+        assert!(r.early_skip_on_name("vacances.jpg", false).is_some());
+    }
+
+    #[test]
+    fn early_skip_stops_at_earlier_content_rule() {
+        let p = Profile::parse(
+            r##"
+version = 2
+[[vaults]]
+id = "main"
+path = "/tmp/x"
+  [vaults.folders."01-Cours"]
+[[routing.rules]]
+pattern = "^# Important"
+on = "content"
+action = "route"
+vault = "main"
+folder = "01-Cours"
+[[routing.rules]]
+pattern = "\\.md$"
+action = "skip"
+"##,
+        )
+        .unwrap();
+        let r = Router::new(&p).unwrap();
+        // Une règle `on = "content"` précède la règle `skip` : impossible de trancher avant conversion.
+        assert!(r.early_skip_on_name("notes.md", false).is_none());
     }
 }

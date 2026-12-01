@@ -219,14 +219,15 @@ fn git_snapshot_commits_locally() {
 
 #[test]
 fn adapters_parse_formats() {
-    let o = |s: &str| RunOutput { status: Some(0), stdout: s.into(), stderr: String::new(), elapsed: Duration::ZERO };
+    let o =
+        |s: &str| RunOutput { status: Some(0), stdout: s.into(), stderr: String::new(), stdout_truncated: false, elapsed: Duration::ZERO };
     let p = adapters::Codex.parse(&o("log...\n{\"x\":1}\nmore {\"title\":\"t\",\"b\":2}\n")).unwrap();
     assert_eq!(p.value["title"], "t");
     let g = adapters::Gemini
         .parse(&o(r#"{"response":"{\"t\":1,\"u\":2}","stats":{"models":{"m":{"tokens":{"prompt":5,"candidates":3,"cached":1}}}}}"#))
         .unwrap();
     assert_eq!((g.value["t"].as_u64(), g.input_tokens, g.output_tokens), (Some(1), Some(5), Some(3)));
-    let bad = RunOutput { status: Some(1), stdout: String::new(), stderr: "boom".into(), elapsed: Duration::ZERO };
+    let bad = RunOutput { status: Some(1), stdout: String::new(), stderr: "boom".into(), stdout_truncated: false, elapsed: Duration::ZERO };
     assert!(adapters::Generic.parse(&bad).is_err());
 }
 
@@ -352,4 +353,261 @@ fn outil_absent_est_reconnu_par_son_message() {
     assert!(tools::is_tool_missing(tools::OCR_MISSING));
     assert!(tools::is_tool_missing("transcription indisponible : installez whisper.cpp (optionnel)"));
     assert!(!tools::is_tool_missing("document vide"));
+}
+
+// ------------------------------------------------------------------ VK-46
+
+#[cfg(unix)]
+fn fake_git(dir: &Path, fail_step: &str, log_file: &Path) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let p = dir.join("fake-git");
+    let script = format!(
+        r#"#!/bin/sh
+step=""
+args=" $* "
+case "$1" in
+  init) step="init" ;;
+  add) step="add" ;;
+  status) step="status" ;;
+  diff)
+    if [ "$2" = "--cached" ]; then
+      step="diff --cached"
+    else
+      step="diff"
+    fi
+    ;;
+  *)
+    case "$args" in
+      *" commit "*) step="commit" ;;
+      *) step="$1" ;;
+    esac
+    ;;
+esac
+printf '%s\n' "$step" >> '{log}'
+if [ "$step" = '{fail}' ]; then
+  printf 'fatal: simulated failure on %s\n' "$step" >&2
+  exit 128
+fi
+case "$step" in
+  status) printf 'M a.md\n' ;;
+  "diff --cached") printf 'a.md\n' ;;
+esac
+exit 0
+"#,
+        log = log_file.display(),
+        fail = fail_step,
+    );
+    std::fs::write(&p, script).unwrap();
+    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+    p
+}
+
+#[cfg(unix)]
+#[test]
+fn git_snapshot_propagates_step_failures_and_never_commits() {
+    for (step, create_dot_git) in [("init", false), ("add", true), ("status", true)] {
+        let bin_dir = tempfile::tempdir().unwrap();
+        let repo_dir = tempfile::tempdir().unwrap();
+        if create_dot_git {
+            std::fs::create_dir(repo_dir.path().join(".git")).unwrap();
+        }
+        let log_file = bin_dir.path().join("calls.log");
+        let bin = fake_git(bin_dir.path(), step, &log_file);
+        let err = git::with_git_bin_for_tests(&bin, || git::snapshot(repo_dir.path(), "vk: test")).unwrap_err().to_string();
+        assert!(err.contains(&format!("git {step}")), "step={step}, err={err}");
+        assert!(err.contains("statut Some(128)"), "step={step}, err={err}");
+        let log = std::fs::read_to_string(&log_file).unwrap_or_default();
+        assert!(!log.lines().any(|l| l == "commit"), "commit ne doit pas être exécuté après échec de {step} (log={log:?})");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn git_backup_propagates_step_failures_and_never_commits_on_precheck_error() {
+    for step in ["add", "diff --cached"] {
+        let bin_dir = tempfile::tempdir().unwrap();
+        let repo_dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(repo_dir.path().join(".git")).unwrap();
+        let log_file = bin_dir.path().join("calls.log");
+        let bin = fake_git(bin_dir.path(), step, &log_file);
+        let err = git::with_git_bin_for_tests(&bin, || git::backup(repo_dir.path(), "Auto-backup")).unwrap_err().to_string();
+        assert!(err.contains(&format!("git {step}")), "step={step}, err={err}");
+        assert!(err.contains("statut Some(128)"), "step={step}, err={err}");
+        let log = std::fs::read_to_string(&log_file).unwrap_or_default();
+        assert!(!log.lines().any(|l| l == "commit"), "commit ne doit pas être exécuté après échec de {step} (log={log:?})");
+    }
+
+    // Échec sur commit lui-même : l'erreur nomme également l'étape commit.
+    let bin_dir = tempfile::tempdir().unwrap();
+    let repo_dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(repo_dir.path().join(".git")).unwrap();
+    let log_file = bin_dir.path().join("calls.log");
+    let bin = fake_git(bin_dir.path(), "commit", &log_file);
+    let err = git::with_git_bin_for_tests(&bin, || git::backup(repo_dir.path(), "Auto-backup")).unwrap_err().to_string();
+    assert!(err.contains("git commit") && err.contains("statut Some(128)"), "{err}");
+}
+
+// ------------------------------------------------------------------ VK-54
+
+#[test]
+fn codex_parse_accepts_single_field_object() {
+    let out = RunOutput {
+        status: Some(0),
+        stdout: r#"{"ok": true}"#.into(),
+        stderr: String::new(),
+        stdout_truncated: false,
+        elapsed: Duration::ZERO,
+    };
+    let parsed = adapters::Codex.parse(&out).unwrap();
+    assert_eq!(parsed.value, serde_json::json!({"ok": true}));
+}
+
+#[test]
+fn codex_parse_returns_root_object_not_nested_multi_field_object() {
+    let payload =
+        r#"{"notes": [{"title": "Note A", "body": "Texte avec } et \"guillemets\" et {", "links": {"target": "B", "kind": "rel"}}]}"#;
+    let out =
+        RunOutput { status: Some(0), stdout: payload.into(), stderr: String::new(), stdout_truncated: false, elapsed: Duration::ZERO };
+    let parsed = adapters::Codex.parse(&out).unwrap();
+    assert!(parsed.value.get("notes").is_some(), "objet racine attendu, reçu : {}", parsed.value);
+    assert!(parsed.value.get("target").is_none(), "objet imbriqué sélectionné à tort : {}", parsed.value);
+    assert!(parsed.value.get("title").is_none(), "objet imbriqué sélectionné à tort : {}", parsed.value);
+    assert_eq!(parsed.value["notes"][0]["links"]["target"], "B");
+    assert_eq!(parsed.value["notes"][0]["body"], "Texte avec } et \"guillemets\" et {");
+}
+
+#[test]
+fn codex_parse_handles_diagnostics_and_inline_json_before_final_root() {
+    let stdout = concat!(
+        "INFO starting codex session {unmatched brace\n",
+        "DEBUG config {not json} inline {\"step\": 1, \"meta\": {\"a\": 1, \"b\": 2}}\n",
+        "WARN intermediate {\"status\": \"running\"}\n",
+        "Result:\n",
+        "{\"summary\": \"final\", \"notes\": [{\"title\": \"T\", \"links\": {\"from\": \"A\", \"to\": \"B\"}}]}\n",
+        "INFO done\n",
+    );
+    let out = RunOutput { status: Some(0), stdout: stdout.into(), stderr: String::new(), stdout_truncated: false, elapsed: Duration::ZERO };
+    let parsed = adapters::Codex.parse(&out).unwrap();
+    assert_eq!(parsed.value["summary"], "final");
+    assert_eq!(parsed.value["notes"][0]["links"]["to"], "B");
+}
+
+// ------------------------------------------------------------------ VK-55
+
+#[cfg(unix)]
+#[test]
+fn fake_agent_nonzero_exit_with_valid_json_is_rejected() {
+    let d = tempfile::tempdir().unwrap();
+    let p = fake_agent(d.path(), r#"cat > /dev/null; echo '{"ok": true}'; exit 1"#);
+    let prov = AgentProvider {
+        id: "failing-generic".into(),
+        program: p,
+        adapter: adapters::by_name("generic"),
+        model_fast: None,
+        model_smart: None,
+        timeout: Duration::from_secs(5),
+        denied_paths: vec![],
+    };
+    let err = prov.call_json(&req(Sensitivity::Public), &serde_json::json!({}), &CancelToken::new()).unwrap_err().to_string();
+    assert!(err.contains("a échoué"), "{err}");
+}
+
+#[test]
+fn adapters_reject_nonzero_exit_and_preserve_claude_error_message() {
+    let out_valid_json = RunOutput {
+        status: Some(1),
+        stdout: r#"{"ok": true}"#.into(),
+        stderr: String::new(),
+        stdout_truncated: false,
+        elapsed: Duration::ZERO,
+    };
+    assert!(adapters::Generic.parse(&out_valid_json).is_err());
+    assert!(adapters::Codex.parse(&out_valid_json).is_err());
+    assert!(adapters::Gemini.parse(&out_valid_json).is_err());
+    assert!(adapters::QwenCode.parse(&out_valid_json).is_err());
+
+    let claude_ok_json_bad_exit = RunOutput {
+        status: Some(1),
+        stdout: r#"{"is_error":false,"structured_output":{"ok":true}}"#.into(),
+        stderr: String::new(),
+        stdout_truncated: false,
+        elapsed: Duration::ZERO,
+    };
+    assert!(adapters::ClaudeCode.parse(&claude_ok_json_bad_exit).is_err());
+
+    let claude_is_error_bad_exit = RunOutput {
+        status: Some(1),
+        stdout: r#"{"is_error":true,"result":"quota dépassé"}"#.into(),
+        stderr: String::new(),
+        stdout_truncated: false,
+        elapsed: Duration::ZERO,
+    };
+    let err = adapters::ClaudeCode.parse(&claude_is_error_bad_exit).unwrap_err().to_string();
+    assert!(err.contains("quota dépassé"), "{err}");
+}
+
+#[test]
+fn adapters_reject_truncated_stdout_flag() {
+    let truncated = RunOutput {
+        status: Some(0),
+        stdout: r#"{"ok": true}"#.into(),
+        stderr: String::new(),
+        stdout_truncated: true,
+        elapsed: Duration::ZERO,
+    };
+    for adapter in [
+        adapters::by_name("generic"),
+        adapters::by_name("codex"),
+        adapters::by_name("gemini"),
+        adapters::by_name("qwen"),
+        adapters::by_name("claude"),
+    ] {
+        let err = adapter.parse(&truncated).unwrap_err().to_string();
+        assert!(err.contains("sortie agent tronquée (limite dépassée)"), "adapter={}, err={err}", adapter.name());
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn sandbox_detects_stdout_truncation_at_limit() {
+    let d = tempfile::tempdir().unwrap();
+    // Exactement 64 octets : non tronqué.
+    let exact = fake_agent(d.path(), "printf '%064d' 0");
+    let out_exact = run_sandboxed_with_limit(
+        RunSpec { program: &exact, args: vec![], stdin: None, extra_env: &[], timeout: Duration::from_secs(5), cwd: None },
+        &[],
+        64,
+        &CancelToken::new(),
+    )
+    .unwrap();
+    assert!(!out_exact.stdout_truncated);
+    assert_eq!(out_exact.stdout.len(), 64);
+
+    // 65 octets (> limite de 64) : tronqué à 64 octets et marqué `stdout_truncated = true`.
+    let over = fake_agent(d.path(), "printf '%065d' 0");
+    let out_over = run_sandboxed_with_limit(
+        RunSpec { program: &over, args: vec![], stdin: None, extra_env: &[], timeout: Duration::from_secs(5), cwd: None },
+        &[],
+        64,
+        &CancelToken::new(),
+    )
+    .unwrap();
+    assert!(out_over.stdout_truncated);
+    assert_eq!(out_over.stdout.len(), 64);
+    let err = adapters::Generic.parse(&out_over).unwrap_err().to_string();
+    assert!(err.contains("sortie agent tronquée (limite dépassée)"), "{err}");
+
+    // Flux dépassant largement le tampon du pipe : s'arrête proprement sans blocage.
+    let huge = fake_agent(d.path(), "head -c 262144 /dev/zero | tr '\\0' 'a'");
+    let out_huge = run_sandboxed_with_limit(
+        RunSpec { program: &huge, args: vec![], stdin: None, extra_env: &[], timeout: Duration::from_secs(5), cwd: None },
+        &[],
+        64,
+        &CancelToken::new(),
+    )
+    .unwrap();
+    assert!(out_huge.stdout_truncated);
+    assert_eq!(out_huge.stdout.len(), 64);
+    let err_huge = adapters::Generic.parse(&out_huge).unwrap_err().to_string();
+    assert!(err_huge.contains("sortie agent tronquée (limite dépassée)"), "{err_huge}");
 }

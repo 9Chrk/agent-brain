@@ -27,7 +27,11 @@ export function Audit({ go }: ScreenProps) {
           <li>✓ Seul le module réseau peut ouvrir une connexion, et seulement vers les hôtes ci-dessous (HTTPS, sans redirection).</li>
           <li>✓ Clés API dans le trousseau de l'OS, jamais relisibles par l'interface.</li>
           <li>✓ Secrets masqués avant tout envoi ; dossiers « secret » réservés aux modèles locaux.</li>
-          <li>{updates ? "⚠ Mises à jour automatiques activées : seule exception réseau (signées)." : "✓ Mises à jour automatiques désactivées."}</li>
+          <li>
+            {updates
+              ? "✓ Mises à jour manuelles uniquement (GitHub Releases) — app.updates dans profile.toml est réservé et ne déclenche aucune vérification ni téléchargement réseau automatique."
+              : "✓ Mises à jour manuelles uniquement (GitHub Releases) — aucune vérification ni téléchargement réseau automatique."}
+          </li>
           <li>⚠ Un agent CLI gère lui-même son réseau : l'app ne peut pas le filtrer.</li>
         </ul>
       </Panel>

@@ -22,6 +22,7 @@ use wasmi::{Config, Engine, Linker, Module, Store, StoreLimits, StoreLimitsBuild
 pub const DEFAULT_FUEL: u64 = 200_000_000;
 pub const MAX_MEMORY: usize = 64 * 1024 * 1024;
 pub const MAX_OUTPUT: usize = 4 * 1024 * 1024;
+pub const MAX_MODULE_BYTES: u64 = 16 * 1024 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Manifest {
@@ -64,10 +65,11 @@ impl Plugin {
         let wasm = if bytes.starts_with(b"\0asm") {
             bytes.to_vec()
         } else {
-            wat::parse_bytes(bytes).map_err(|e| VkError::Config(format!("WAT : {e}")))?.into_owned()
+            wat::parse_bytes(bytes).map_err(|_| VkError::Config(format!("plugin {} : syntaxe WAT invalide", manifest.name)))?.into_owned()
         };
         let mut cfg = Config::default();
         cfg.consume_fuel(true);
+        cfg.wasm_multi_memory(false);
         let engine = Engine::new(&cfg);
         let module =
             Module::new(&engine, &wasm[..]).map_err(|e| VkError::Config(format!("plugin {} : module invalide ({e})", manifest.name)))?;
@@ -84,20 +86,37 @@ impl Plugin {
 
     /// Charge un dossier de plugin (`plugin.toml` + module), sans sortir du dossier.
     pub fn load_dir(dir: &Path) -> VkResult<Self> {
-        let mt = std::fs::read_to_string(dir.join("plugin.toml")).map_err(|e| VkError::Config(format!("{} : {e}", dir.display())))?;
+        let canon_dir = std::fs::canonicalize(dir).map_err(|e| VkError::Config(format!("{} : {e}", dir.display())))?;
+        let mt = std::fs::read_to_string(canon_dir.join("plugin.toml")).map_err(|e| VkError::Config(format!("{} : {e}", dir.display())))?;
         let m: Manifest = toml::from_str(&mt).map_err(|e| VkError::Config(format!("plugin.toml : {e}")))?;
         if !vk_types::distill::is_safe_relative(&m.module) {
             return Err(VkError::Config(format!("plugin {} : chemin de module invalide", m.name)));
         }
-        let bytes = std::fs::read(dir.join(&m.module)).map_err(|e| VkError::Config(format!("{} : {e}", m.module)))?;
+        let mod_path = canon_dir.join(&m.module);
+        let sym = std::fs::symlink_metadata(&mod_path).map_err(|e| VkError::Config(format!("{} : {e}", m.module)))?;
+        if sym.file_type().is_symlink() {
+            return Err(VkError::Config(format!("plugin {} : lien symbolique interdit", m.name)));
+        }
+        let canon_mod = std::fs::canonicalize(&mod_path).map_err(|e| VkError::Config(format!("{} : {e}", m.module)))?;
+        if !canon_mod.starts_with(&canon_dir) {
+            return Err(VkError::Config(format!("plugin {} : chemin hors du dossier du plugin", m.name)));
+        }
+        let meta = std::fs::metadata(&canon_mod).map_err(|e| VkError::Config(format!("{} : {e}", m.module)))?;
+        if !meta.is_file() {
+            return Err(VkError::Config(format!("plugin {} : le module n'est pas un fichier régulier", m.name)));
+        }
+        if meta.len() > MAX_MODULE_BYTES {
+            return Err(VkError::Config(format!("plugin {} : module trop volumineux", m.name)));
+        }
+        let bytes = std::fs::read(&canon_mod).map_err(|e| VkError::Config(format!("{} : {e}", m.module)))?;
         Self::from_bytes(m, &bytes)
     }
 
     /// Exécute la transformation texte → texte.
     pub fn process(&self, input: &str) -> VkResult<String> {
         let err = |m: String| VkError::Other(format!("plugin {} : {m}", self.manifest.name));
-        let mut store =
-            Store::new(&self.engine, HostState { limits: StoreLimitsBuilder::new().memory_size(MAX_MEMORY).instances(1).build() });
+        let limits = StoreLimitsBuilder::new().memory_size(MAX_MEMORY).memories(1).tables(4).table_elements(10_000).instances(1).build();
+        let mut store = Store::new(&self.engine, HostState { limits });
         store.limiter(|s| &mut s.limits);
         store.set_fuel(self.manifest.fuel.unwrap_or(DEFAULT_FUEL).min(DEFAULT_FUEL * 5)).map_err(|e| err(e.to_string()))?;
         let linker = Linker::<HostState>::new(&self.engine);

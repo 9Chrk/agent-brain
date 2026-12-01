@@ -12,6 +12,10 @@ use vk_types::classify::Classification;
 use vk_types::provider::Provider;
 use vk_types::*;
 
+fn default_true() -> bool {
+    true
+}
+
 /// Artefact `estimate` : coût estimé avant l'appel.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CostEstimate {
@@ -20,6 +24,30 @@ pub struct CostEstimate {
     pub input_tokens: u64,
     pub output_tokens: u64,
     pub cost_usd: f64,
+    #[serde(default = "default_true")]
+    pub price_known: bool,
+}
+
+/// Résultat détaillé du découpage d'un texte long en tranches Markdown.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChunkedText {
+    pub chunks: Vec<String>,
+    pub covered_chars: usize,
+    pub total_chars: usize,
+    pub truncated: bool,
+}
+
+/// Artefact `synthesis_partial` : enregistré quand la synthèse Map-Reduce d'un
+/// document long n'a pas couvert 100 % du texte (troncature ou arrêt sur erreur).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SynthesisPartial {
+    pub parts_done: usize,
+    pub parts_total: usize,
+    pub covered_chars: usize,
+    pub total_chars: usize,
+    pub coverage_pct: u8,
+    pub truncated: bool,
+    pub stop_reason: Option<String>,
 }
 
 /// Artefact `review` : issue de la relecture / du vote.
@@ -171,9 +199,9 @@ impl Engine {
         text: &str,
         max_chunk: usize,
     ) -> VkResult<String> {
-        let chunks = split_markdown_chunks(text, max_chunk.max(2_000), 6);
-        if chunks.len() <= 1 {
-            return Ok(text.chars().take(max_chunk).collect());
+        let chunked = split_markdown_chunks_detailed(text, max_chunk.max(2_000), 6);
+        if chunked.chunks.len() <= 1 && !chunked.truncated {
+            return Ok(chunked.chunks.into_iter().next().unwrap_or_default());
         }
         let schema = serde_json::json!({
             "type": "object",
@@ -189,9 +217,13 @@ impl Engine {
                 .filter(|s| !s.is_empty())
                 .ok_or_else(|| VkError::InvalidOutput("champ summary manquant".into()))
         };
-        let mut summaries = Vec::with_capacity(chunks.len());
-        let total = chunks.len();
-        for (idx, chunk) in chunks.into_iter().enumerate() {
+        let total = chunked.chunks.len();
+        let mut summaries = Vec::with_capacity(total);
+        let mut summarized_chars = 0usize;
+        let mut stop_reason: Option<String> = None;
+        let mut first_error: Option<VkError> = None;
+        for (idx, chunk) in chunked.chunks.into_iter().enumerate() {
+            let chunk_len = chunk.chars().count();
             self.llm_preflight()?;
             let req = LlmRequest {
                 task: LlmTask::Distill,
@@ -209,32 +241,130 @@ impl Engine {
                 local: self.local_hints_for(provider_id),
             };
             match self.call_validated(job_id, provider, &req, &schema, &parse) {
-                Ok(s) => summaries.push(format!("### Partie {}/{total}\n{s}", idx + 1)),
+                Ok(s) => {
+                    summarized_chars = summarized_chars.saturating_add(chunk_len);
+                    summaries.push(format!("### Partie {}/{total}\n{s}", idx + 1));
+                }
                 Err(e @ (VkError::Paused(_) | VkError::Cancelled | VkError::Budget(_))) => return Err(e),
-                Err(_) => break,
+                Err(e) => {
+                    stop_reason = Some(e.to_string());
+                    first_error = Some(e);
+                    break;
+                }
             }
         }
         if summaries.is_empty() {
-            Ok(text.chars().take(max_chunk).collect())
+            if let Some(err) = first_error {
+                return Err(err);
+            }
+            return Ok(String::new());
+        }
+        let done = summaries.len();
+        let partial = done < total || chunked.truncated;
+        if partial {
+            let covered = if done == total { chunked.covered_chars } else { summarized_chars.min(chunked.total_chars) };
+            let raw_pct =
+                if chunked.total_chars == 0 { 100 } else { ((covered as f64 / chunked.total_chars as f64) * 100.0).round() as usize };
+            let pct = if covered < chunked.total_chars { raw_pct.min(99) } else { raw_pct.min(100) } as u8;
+            let info = SynthesisPartial {
+                parts_done: done,
+                parts_total: total,
+                covered_chars: covered,
+                total_chars: chunked.total_chars,
+                coverage_pct: pct,
+                truncated: chunked.truncated,
+                stop_reason: stop_reason.clone(),
+            };
+            if self.queue.get(job_id)?.is_some() {
+                self.queue.put_json(job_id, "synthesis_partial", &info)?;
+            }
+            let header = match (&stop_reason, chunked.truncated) {
+                (Some(reason), true) => format!(
+                    "[synthèse partielle : {done}/{total} parties traitées, couverture ~{pct}% (document tronqué au-delà de {total} parties) — arrêt : {reason}]"
+                ),
+                (Some(reason), false) => {
+                    format!("[synthèse partielle : {done}/{total} parties traitées, couverture ~{pct}% — arrêt : {reason}]")
+                }
+                (None, _) => {
+                    format!("[synthèse partielle : {done}/{total} parties traitées, couverture ~{pct}% — document tronqué au-delà de {total} parties]")
+                }
+            };
+            self.hub.log("warn", format!("job {job_id} : {header}"));
+            Ok(format!("{header}\n\n{}", summaries.join("\n\n")))
         } else {
             Ok(format!("[synthèse par sections d'un document long ({total} parties)]\n\n{}", summaries.join("\n\n")))
         }
     }
 }
 
-/// Découpe un texte long en au plus `max_chunks` tranches d'au plus `chunk_chars` caractères,
-/// en privilégiant les coupures sur titres Markdown (`# `) ou sauts de paragraphe.
-pub(crate) fn split_markdown_chunks(text: &str, chunk_chars: usize, max_chunks: usize) -> Vec<String> {
-    if text.chars().count() <= chunk_chars || max_chunks <= 1 {
-        return vec![text.chars().take(chunk_chars).collect()];
+/// Coupe une chaîne au plus à `max_chars` caractères en privilégiant une fin de phrase
+/// ou une limite de mot dans la seconde moitié de la fenêtre, puis repli sur la frontière de caractère.
+fn split_slice_boundary(s: &str, max_chars: usize) -> (&str, &str) {
+    let Some((hard_end, _)) = s.char_indices().nth(max_chars) else {
+        return (s, "");
+    };
+    let window = &s[..hard_end];
+    let min_chars = max_chars / 2;
+    let mut best_sentence: Option<usize> = None;
+    let mut best_word: Option<usize> = None;
+    let chars: Vec<(usize, char)> = window.char_indices().collect();
+    for (ci, &(bi, ch)) in chars.iter().enumerate() {
+        if ci < min_chars {
+            continue;
+        }
+        if ch == '\n' {
+            best_sentence = Some(bi);
+            best_word = Some(bi);
+        } else if matches!(ch, '.' | '!' | '?') {
+            let next_is_sep = chars.get(ci + 1).is_none_or(|&(_, next)| next.is_whitespace());
+            if next_is_sep {
+                best_sentence = Some(bi + ch.len_utf8());
+            }
+        } else if ch.is_whitespace() {
+            best_word = Some(bi);
+        }
     }
-    let mut chunks = vec![];
+    let cut = best_sentence.or(best_word).unwrap_or(hard_end);
+    let left = s[..cut].trim_end();
+    if left.is_empty() {
+        return (&s[..hard_end], &s[hard_end..]);
+    }
+    let right = s[cut..].trim_start();
+    (left, right)
+}
+
+/// Découpe un texte long en au plus `max_chunks` tranches d'au plus `chunk_chars` caractères,
+/// avec comptabilité précise de la couverture et de la troncature éventuelle.
+pub(crate) fn split_markdown_chunks_detailed(text: &str, chunk_chars: usize, max_chunks: usize) -> ChunkedText {
+    let total_chars = text.chars().count();
+    if max_chunks == 0 || chunk_chars == 0 {
+        return ChunkedText { chunks: Vec::new(), covered_chars: 0, total_chars, truncated: total_chars > 0 };
+    }
+    if total_chars <= chunk_chars {
+        return ChunkedText { chunks: vec![text.to_string()], covered_chars: total_chars, total_chars, truncated: false };
+    }
+    if max_chunks == 1 {
+        let (left, right) = split_slice_boundary(text, chunk_chars);
+        let covered_chars = left.chars().count();
+        return ChunkedText {
+            chunks: vec![left.to_string()],
+            covered_chars,
+            total_chars,
+            truncated: !right.is_empty() || covered_chars < total_chars,
+        };
+    }
+    let mut chunks = Vec::new();
     let mut cur = String::new();
     let mut cur_len = 0usize;
+    let mut truncated = false;
     for para in text.split("\n\n") {
         let p = para.trim();
         if p.is_empty() {
             continue;
+        }
+        if chunks.len() >= max_chunks {
+            truncated = true;
+            break;
         }
         let plen = p.chars().count();
         let is_heading = p.starts_with("# ") || p.starts_with("## ");
@@ -242,20 +372,31 @@ pub(crate) fn split_markdown_chunks(text: &str, chunk_chars: usize, max_chunks: 
             chunks.push(std::mem::take(&mut cur));
             cur_len = 0;
             if chunks.len() >= max_chunks {
-                return chunks;
+                truncated = true;
+                break;
             }
         }
         if plen > chunk_chars {
-            // Paragraphe géant : découpe par tranche de caractères.
-            let slice: String = p.chars().take(chunk_chars.saturating_sub(cur_len)).collect();
-            if !cur.is_empty() {
-                cur.push_str("\n\n");
+            // Paragraphe géant : découpe en boucle jusqu'à épuisement ou atteinte de `max_chunks`.
+            let mut rest = p;
+            while !rest.is_empty() {
+                if chunks.len() >= max_chunks {
+                    truncated = true;
+                    break;
+                }
+                let rlen = rest.chars().count();
+                if rlen <= chunk_chars {
+                    cur.push_str(rest);
+                    cur_len = rlen;
+                    rest = "";
+                } else {
+                    let (left, right) = split_slice_boundary(rest, chunk_chars);
+                    chunks.push(left.to_string());
+                    rest = right;
+                }
             }
-            cur.push_str(&slice);
-            chunks.push(std::mem::take(&mut cur));
-            cur_len = 0;
-            if chunks.len() >= max_chunks {
-                return chunks;
+            if truncated {
+                break;
             }
         } else {
             if !cur.is_empty() {
@@ -266,10 +407,22 @@ pub(crate) fn split_markdown_chunks(text: &str, chunk_chars: usize, max_chunks: 
             cur_len += plen;
         }
     }
-    if !cur.trim().is_empty() && chunks.len() < max_chunks {
-        chunks.push(cur);
+    if !cur.trim().is_empty() {
+        if chunks.len() < max_chunks {
+            chunks.push(cur);
+        } else {
+            truncated = true;
+        }
     }
-    chunks
+    let covered_chars = if truncated { chunks.iter().map(|c| c.chars().count()).sum::<usize>().min(total_chars) } else { total_chars };
+    ChunkedText { chunks, covered_chars, total_chars, truncated }
+}
+
+/// Découpe un texte long en au plus `max_chunks` tranches d'au plus `chunk_chars` caractères,
+/// en privilégiant les coupures sur titres Markdown (`# `) ou sauts de paragraphe.
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) fn split_markdown_chunks(text: &str, chunk_chars: usize, max_chunks: usize) -> Vec<String> {
+    split_markdown_chunks_detailed(text, chunk_chars, max_chunks).chunks
 }
 
 impl Engine {
@@ -356,13 +509,14 @@ impl Engine {
     pub(crate) fn cost_of(&self, provider: &dyn Provider, req: &LlmRequest) -> CostEstimate {
         let est = provider.estimate(req);
         let model = provider.model_for(req);
-        let cost_usd = self.pricing().cost(&model, est.input_tokens, est.output_tokens, 0);
+        let cost_opt = self.pricing().cost_opt(&model, est.input_tokens, est.output_tokens, 0);
         CostEstimate {
             provider: provider.id().to_string(),
             model,
             input_tokens: est.input_tokens,
             output_tokens: est.output_tokens,
-            cost_usd,
+            cost_usd: cost_opt.unwrap_or(0.0),
+            price_known: cost_opt.is_some(),
         }
     }
 
@@ -710,6 +864,7 @@ impl Engine {
             input_tokens: (req.system.chars().count() + req.prompt.chars().count()) as u64 / 4,
             output_tokens: max_out as u64 / 2,
             cost_usd: 0.0,
+            price_known: false,
         });
         Ok(RouteExplanation {
             classification: class,
@@ -723,5 +878,180 @@ impl Engine {
             est_output_tokens: est.output_tokens,
             est_cost_usd: est.cost_usd,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::disallowed_methods)]
+
+    use super::*;
+    use std::path::PathBuf;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+    use vk_config::AppPaths;
+    use vk_types::provider::{CancelToken, Caps};
+
+    fn test_engine() -> (tempfile::TempDir, Arc<Engine>, PathBuf) {
+        let dir = tempfile::tempdir().unwrap();
+        let vault = dir.path().join("Vault");
+        let inbox = dir.path().join("Inbox");
+        std::fs::create_dir_all(vault.join("01-Cours")).unwrap();
+        std::fs::create_dir_all(&inbox).unwrap();
+        let profile = format!(
+            r#"
+version = 1
+[[vaults]]
+id = "main"
+path = '{}'
+policy = "auto"
+
+[[watchers]]
+id = "inbox"
+path = '{}'
+vault = "main"
+
+[[providers]]
+id = "local"
+kind = "local"
+flavor = "ollama"
+base_url = "http://127.0.0.1:9"
+model_fast = "qwen2.5"
+
+[llm]
+policy = "local_only"
+routing = {{ distill = "local" }}
+"#,
+            vault.display(),
+            inbox.display(),
+        );
+        let paths = AppPaths::under(&dir.path().join("app"));
+        paths.ensure().unwrap();
+        std::fs::write(paths.profile(), profile).unwrap();
+        let presets = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../presets");
+        let engine = Engine::open(paths, presets, Arc::new(vk_secrets::MemoryStore::default())).unwrap();
+        (dir, engine, inbox)
+    }
+
+    struct FailOnChunkProvider {
+        fail_at_call: usize,
+        calls: AtomicUsize,
+    }
+
+    impl Provider for FailOnChunkProvider {
+        fn id(&self) -> &str {
+            "local"
+        }
+        fn kind(&self) -> ProviderKind {
+            ProviderKind::Local
+        }
+        fn caps(&self) -> Caps {
+            Caps { json_schema: true, max_context: 100_000, local: true, measured_usage: true }
+        }
+        fn model_for(&self, _: &LlmRequest) -> String {
+            "qwen2.5".into()
+        }
+        fn call_json(&self, req: &LlmRequest, _: &serde_json::Value, _: &CancelToken) -> VkResult<(serde_json::Value, Usage)> {
+            let n = self.calls.fetch_add(1, Ordering::SeqCst) + 1;
+            if n >= self.fail_at_call {
+                return Err(VkError::Other(format!("panne simulée sur chunk {n}")));
+            }
+            let usage = Usage {
+                provider: "local".into(),
+                model: "qwen2.5".into(),
+                input_tokens: 120,
+                output_tokens: 30,
+                cached_tokens: 0,
+                cost_estimate: 0.0,
+                measured: true,
+                job_id: req.job_id.clone(),
+                at: now_iso(),
+                latency_ms: 5,
+            };
+            Ok((serde_json::json!({ "summary": format!("résumé partie {n}") }), usage))
+        }
+    }
+
+    #[test]
+    fn oversized_single_paragraph_preserves_start_middle_end() {
+        let filler = "alpha beta gamma delta epsilon. ";
+        let text = format!("DEBUT_MARQUEUR {} MILIEU_MARQUEUR {} FIN_MARQUEUR", filler.repeat(40), filler.repeat(40),);
+        assert!(!text.contains("\n\n"));
+        let res = split_markdown_chunks_detailed(&text, 600, 8);
+        assert!(res.chunks.len() > 2, "attendu plusieurs tranches, obtenu {}", res.chunks.len());
+        assert!(!res.truncated);
+        assert_eq!(res.covered_chars, res.total_chars);
+        let joined = res.chunks.join(" ");
+        assert!(joined.contains("DEBUT_MARQUEUR"));
+        assert!(joined.contains("MILIEU_MARQUEUR"));
+        assert!(joined.contains("FIN_MARQUEUR"));
+        for c in &res.chunks {
+            assert!(c.chars().count() <= 600, "tranche trop longue : {}", c.chars().count());
+        }
+        assert_eq!(split_markdown_chunks(&text, 600, 8), res.chunks);
+    }
+
+    #[test]
+    fn text_exceeding_max_chunks_marks_truncated_and_covered_chars() {
+        let text = "x".repeat(5_500);
+        let res = split_markdown_chunks_detailed(&text, 1_000, 3);
+        assert_eq!(res.chunks.len(), 3);
+        assert!(res.truncated);
+        assert_eq!(res.total_chars, 5_500);
+        assert_eq!(res.covered_chars, 3_000);
+        assert!(res.covered_chars < res.total_chars);
+    }
+
+    #[test]
+    fn map_reduce_partial_failure_on_chunk_2_reports_honest_header_and_records_usage() {
+        let (_dir, engine, inbox) = test_engine();
+        let file = inbox.join("long.md");
+        std::fs::write(&file, "contenu").unwrap();
+        let (job, _) = engine.submit_file(&file, SourceKind::Drop, None).unwrap();
+
+        let p1 = format!("Partie une. {}", "mot ".repeat(600));
+        let p2 = format!("Partie deux. {}", "mot ".repeat(600));
+        let p3 = format!("Partie trois. {}", "mot ".repeat(600));
+        let text = format!("{p1}\n\n{p2}\n\n{p3}");
+        let expected_chunks = split_markdown_chunks_detailed(&text, 2_000, 6);
+        assert!(expected_chunks.chunks.len() >= 3, "attendu au moins 3 tranches");
+
+        let provider = FailOnChunkProvider { fail_at_call: 2, calls: AtomicUsize::new(0) };
+        let out = engine.map_reduce_long_text(&job.id, &provider, &None, "local", Sensitivity::Private, &text, 2_000).unwrap();
+        let total = expected_chunks.chunks.len();
+        assert!(out.starts_with(&format!("[synthèse partielle : 1/{total} parties traitées")), "{out}");
+        assert!(out.contains("panne simulée sur chunk 2"), "{out}");
+        assert!(!out.contains(&format!("({total} parties)")), "ne doit pas prétendre que toutes les parties ont réussi : {out}");
+        assert!(out.contains("résumé partie 1"), "{out}");
+
+        let partial: SynthesisPartial = engine.queue.get_json(&job.id, "synthesis_partial").unwrap().expect("artefact synthesis_partial");
+        assert_eq!(partial.parts_done, 1);
+        assert_eq!(partial.parts_total, total);
+        assert!(partial.stop_reason.as_deref().unwrap_or("").contains("panne simulée"));
+        assert!(partial.coverage_pct < 100);
+
+        let usage: Vec<Usage> = engine.queue.get_json(&job.id, "usage").unwrap().expect("usage chunk 1 enregistré");
+        assert_eq!(usage.len(), 1);
+        assert_eq!(usage[0].input_tokens, 120);
+    }
+
+    #[test]
+    fn map_reduce_failure_on_chunk_1_propagates_error_without_raw_fallback() {
+        let (_dir, engine, inbox) = test_engine();
+        let file = inbox.join("long_fail.md");
+        std::fs::write(&file, "contenu").unwrap();
+        let (job, _) = engine.submit_file(&file, SourceKind::Drop, None).unwrap();
+
+        let text = format!("{}\n\n{}", "alpha ".repeat(500), "beta ".repeat(500));
+        let provider = FailOnChunkProvider { fail_at_call: 1, calls: AtomicUsize::new(0) };
+        let err = engine.map_reduce_long_text(&job.id, &provider, &None, "local", Sensitivity::Private, &text, 2_000).unwrap_err();
+        assert!(err.to_string().contains("panne simulée sur chunk 1"), "{err}");
+    }
+
+    #[test]
+    fn cost_estimate_defaults_price_known_for_legacy_json() {
+        let raw = r#"{"provider":"cloud","model":"m","input_tokens":10,"output_tokens":5,"cost_usd":0.1}"#;
+        let est: CostEstimate = serde_json::from_str(raw).unwrap();
+        assert!(est.price_known);
     }
 }
