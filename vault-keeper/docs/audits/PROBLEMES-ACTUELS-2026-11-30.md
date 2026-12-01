@@ -72,6 +72,22 @@ Ce dossier sert à préparer des lots de correction. Il part de l’app install�
 | VK-62 | Un hook de capture peut échouer sans diagnostic local visible | Une capture attendue peut manquer sans explication dans l’application | Retours du script et branches CLI recoupés | P2 |
 | VK-63 | Le tag de release et la version du paquet sont définis séparément | Une release peut contenir un installateur dont la version diffère de celle annoncée | Workflow de release et manifestes recoupés | P2 |
 | VK-64 | Le réglage `app.updates` ne déclenche aucune mise à jour | Un profil peut annoncer une préférence de mise à jour sans effet sur la version installée | Schéma du profil, initialisation Tauri et parcours de distribution relus | P2 |
+| VK-65 | Un plan recalculé après conflit peut s’appliquer avant sa nouvelle revue | Après un arrêt, l’écriture peut reprendre sur un plan que l’utilisateur n’a pas confirmé | Ordre des mutations et reprise SQLite recoupés | P1 |
+| VK-66 | Une relance peut remettre en file un job encore exécuté | Deux exécutions du même job peuvent se disputer son état et ses artefacts | Annulation, reprise de ligne et enregistrement des exécutions recoupés | P1 |
+| VK-67 | L’annulation peut solder son journal alors que le coffre est indisponible | Une note créée par Vault Keeper peut rester dans le coffre d’origine après son retour | Ouverture du coffre, restauration et marquage SQLite recoupés | P1 |
+| VK-68 | Une restauration réussie peut rester enregistrée comme non annulée | Après redémarrage, l’annulation peut signaler un conflit sur une note qu’elle a déjà restaurée | Ordre disque puis SQLite et comparaison d’empreintes recoupés | P1 |
+| VK-69 | Un renommage réussi peut laisser l’ancien identifiant dans les plans et l’undo | Des jobs en revue peuvent échouer et des écritures déjà effectuées devenir impossibles à annuler | Colonnes renommées, données sérialisées et contrôle à la restauration recoupés | P1 |
+| VK-70 | Un événement de l’ancienne surveillance peut être associé au nouveau coffre | Après modification d’une source, un ancien événement peut alimenter une destination différente de celle configurée au moment de sa réception | Révision des événements, enregistrement du profil et sélection du coffre recoupés | P1 |
+| VK-71 | Le changement de jour budgétaire peut être consommé pendant une pause | Un job redevenu admissible peut rester en attente pendant la nouvelle journée | Marqueur UTC, sélection des jobs et levée de pause recoupés | P1 |
+| VK-72 | La File et la Revue peuvent cacher des jobs encore actionnables | Un job à revoir ou à reprendre peut rester compté mais inaccessible dans la liste | Fenêtre IPC, requête SQLite et filtrage des écrans recoupés | P1 |
+| VK-73 | Le questionnaire peut appliquer les réponses d’une branche abandonnée | Le profil LLM sauvegardé peut différer du choix final du questionnaire | Conservation du brouillon et application des effets Rust recoupées | P1 |
+| VK-74 | Un démon peut démarrer sans reprendre les jobs d’un ancien démon | Un job sans propriétaire peut rester affiché comme en cours malgré le retour du worker | Vérification des verrous à l’ouverture et acquisition du démon recoupées | P2 |
+| VK-75 | La redirection en Inbox peut produire des chemins en conflit ou des liens cassés | La première extraction de tâches peut échouer et un découpage peut créer un sommaire incohérent | Plans de tâches et de découpage comparés à la redirection et à la simulation | P2 |
+| VK-76 | La cible d’une fiche de cours dépend des fichiers voisins | Un support peut se retrouver dans deux fiches, ou partager une fiche avec un autre support | Construction du nom, détection des homonymes et écriture de la fiche recoupées | P2 |
+| VK-77 | Les embeddings conservent le même identifiant lors d’un changement d’origine | La recherche peut comparer des vecteurs calculés par deux instances différentes sous le même nom de modèle | Chemins d’appel et requêtes vérifiés, SQL exécuté en mémoire | P2 |
+| VK-78 | Le filtre de dossier accepte des noms ou des préfixes au-delà du dossier demandé | Une recherche filtrée peut inclure des notes d’un dossier voisin ou des notes dont seul le titre du fichier correspond | Filtrage des chemins et application à la recherche confirmés | P2 |
+| VK-79 | Des types de fichiers choisis ensemble peuvent se remplacer | Une source peut ignorer les formats sélectionnés avant le dernier effet appliqué | Options du questionnaire et remplacement de valeurs recoupés | P2 |
+| VK-80 | La détection de modèles peut écraser un brouillon déjà modifié | Les champs saisis ou le type de fournisseur choisi peuvent changer lorsqu’une ancienne détection aboutit | Détection IPC et parcours du formulaire recoupés | P2 |
 
 P0 signifie perte de disponibilité du produit. P1 couvre les problèmes qui affectent le traitement, la récupération ou le diagnostic. P2 couvre les cas dont l’impact dépend du profil ou de la charge. « Confirmé dans le code » décrit une propriété du chemin exécuté. Une mesure ou un rejet effectivement observé est signalé séparément.
 
@@ -82,6 +98,7 @@ P0 signifie perte de disponibilité du produit. P1 couvre les problèmes qui aff
 - **Modifications locales présentes avant cet audit.** `Cargo.toml` contient déjà un essai avec `panic = "unwind"`. `scripts/check-boundaries.sh` contient le garde-fou associé et un exemple local sert de sonde PDF. Le code et le test de capture présentent un autre diff local. Le rejeu release après le changement de stratégie de panique n’a pas fourni de résultat exploitable dans les traces disponibles. Le statut du correctif reste « candidat à valider ».
 - **Sources.** Rapport macOS fourni, trois rapports locaux comparés, journal et métadonnées SQLite consultés pendant l’investigation, sonde de conversion locale, puis relecture du code et des audits de novembre. Les extraits du document utilisateur, les chemins privés et les identifiants complets sont exclus de ce dossier.
 - **Complément du 1er décembre 2026.** Revue statique des 14 composants du périmètre sur `9chrk/vault-keeper-audit-2026-11-30`, au commit [`dd74946b`](https://github.com/9Chrk/agent-brain/commit/dd74946b35677425b7224e77e1ffab3f1b4b13bc). Les constats VK-43 à VK-64 et leurs critères d’acceptation portent sur cette révision. Les vérifications d’exécution restent à mener dans un profil de test. Les observations de l’incident et la référence à `main` ci-dessus concernent le relevé du 30 novembre.
+- **Seconde passe du 1er décembre 2026.** Revue du commit [`dc88a1cb`](https://github.com/9Chrk/agent-brain/commit/dc88a1cbc254553a5eb7d708ad975a1c89aa2bdb) autour de la reprise des écritures, de la file, de la surveillance, du questionnaire, des cours et de la recherche. Les constats VK-65 à VK-80 proviennent de la lecture du code. Pour VK-77, les requêtes extraites du code ont aussi été exécutées dans une base SQLite en mémoire avec une note synthétique. Cet essai vérifie les critères de réutilisation et de sélection des vecteurs. Le basculement complet entre deux instances Ollama et les autres scénarios d’acceptation restent à exécuter.
 
 Le parcours concerné va du dépôt ou du dossier suivi à la prise de job SQLite, puis à la conversion, à la préparation de la note et à son application via un plan. Le crash s’est produit en amont de la préparation de la note. Les comportements d’archivage, de revue et d’application restent des frontières distinctes à vérifier lors des tests de reprise.
 
@@ -496,6 +513,10 @@ Références : [audit initial d’ingestion](ingestion-workflow-2026-11.md) · [
 17. **Fiabiliser les appels modèles et les agents.** Couvrir la réutilisation des clés, les plafonds et le repli après annulation. Valider le statut et le format des sorties d’agents avant leur consommation (VK-48 à VK-52, VK-54 et VK-55).
 18. **Vérifier le cycle des données dérivées et le démarrage.** Couvrir les ouvertures SQLite concurrentes, les récapitulatifs et les hooks de capture, la reprise d’indexation et les recherches filtrées (VK-53, VK-56 à VK-59, VK-61 et VK-62).
 19. **Valider la distribution.** Contrôler les versions des paquets et tester le remplacement d’une installation sur les trois systèmes pris en charge (VK-63 et VK-64).
+20. **Vérifier la reprise des écritures et des décisions.** Interrompre la remise en revue d’un plan, rejouer une annulation et vérifier les références après renommage. Exercer aussi les plans redirigés vers Inbox (VK-65, VK-67 à VK-69 et VK-75).
+21. **Réconcilier la file lors d’une pause, d’une relance et d’un changement de surveillance.** Couvrir les changements de propriétaire, la fin de l’ancien worker et la révision de la source, ainsi que l’accès aux jobs anciens depuis l’interface (VK-66, VK-70 à VK-72 et VK-74).
+22. **Vérifier les choix d’installation et de configuration.** Rejouer les changements de branche du questionnaire, la sélection de plusieurs formats et la détection différée d’un fournisseur (VK-73, VK-79 et VK-80).
+23. **Vérifier l’identité des fiches de cours et des résultats de recherche.** Exercer les noms voisins, le changement de provenance des embeddings et la correspondance par dossier (VK-76 à VK-78).
 
 Lors de chaque lot, conserver la révision du dépôt, le type de build, l’identité du bundle, le scénario, le code de sortie et les états avant/après. Rejouer les tests documentés dans le [justfile](../../justfile) et rapporter séparément les résultats des tests moteur, des tests UI, du build et du lancement du paquet.
 
@@ -525,6 +546,13 @@ Lors de chaque lot, conserver la révision du dépôt, le type de build, l’ide
 | Captures successives et événements de hook | Checkpoints, formats de transcript et diagnostic local | Couverture du récapitulatif et visibilité des échecs | VK-56, VK-61, VK-62 |
 | Index et recherche affichée | Scan initial, jardinage, périmètre de requête et réponses hors ordre | Couverture de l’index et résultats propres à la requête | VK-57 à VK-59 |
 | Installation puis remplacement du paquet | Version du tag et métadonnées des installateurs | Version effective et conservation du profil et de la base | VK-63, VK-64 |
+| Conflit de plan et redémarrage | Recalcul du plan, révocation de l’approbation et retour en revue | Aucune application avant revue de la nouvelle révision | VK-65 |
+| Annulation et renommage d’un coffre | Racine indisponible, restauration avant marquage, identifiants sérialisés | Journal durable et restauration dans le bon coffre après réouverture | VK-67 à VK-69 |
+| Continuité du traitement | Fin du worker précédent, marqueur UTC, acquisition du démon | Un seul propriétaire et reprise des jobs admissibles ou abandonnés | VK-66, VK-71, VK-74 |
+| Configuration de sources et questionnaire | Révision du watcher, branche abandonnée, choix multiples et détection tardive | Destination d’origine respectée et profil conforme aux choix finaux | VK-70, VK-73, VK-79, VK-80 |
+| Accès aux actions de la File et de la Revue | Plus de 300 jobs récents autour d’un ancien job encore actif | Un job compté reste accessible et actionnable | VK-72 |
+| Écriture en Inbox et mise à jour des cours | Destinations internes d’un plan et stabilité des noms des fiches | Liens valides et fiche propre à chaque support | VK-75, VK-76 |
+| Filtrage et classement de recherche | Origine du modèle d’embedding et limites des segments de dossier | Vecteurs comparables et portée exacte du filtre | VK-77, VK-78 |
 
 Les constats VK-10 à VK-64 proviennent de la lecture du code et des contrats entre couches. La matrice prépare leur validation en environnement isolé. Elle ne constitue pas un relevé de tests exécutés sur le bundle installé.
 
@@ -810,3 +838,197 @@ Le profil désérialise `app.updates` et le décrit comme un choix de mises à j
 **Acceptation.** Installer deux versions successives avec un profil et une base d’essai, vérifier leur version effective et la conservation des données. Tant que le parcours reste manuel, aucune interface ou documentation ne doit indiquer que `app.updates` active un téléchargement automatique.
 
 **Code.** [Champ du profil](https://github.com/9Chrk/agent-brain/blob/dd74946b35677425b7224e77e1ffab3f1b4b13bc/vault-keeper/crates/vk-config/src/lib.rs#L506-L512) · [Plugins au démarrage](https://github.com/9Chrk/agent-brain/blob/dd74946b35677425b7224e77e1ffab3f1b4b13bc/vault-keeper/app/src-tauri/src/lib.rs#L553-L578) · [Configuration du bundle](https://github.com/9Chrk/agent-brain/blob/dd74946b35677425b7224e77e1ffab3f1b4b13bc/vault-keeper/app/src-tauri/tauri.conf.json#L36-L51) · [Installation distribuée](https://github.com/9Chrk/agent-brain/blob/dd74946b35677425b7224e77e1ffab3f1b4b13bc/vault-keeper/INSTALL.md#L3-L11).
+
+## 49. Seconde passe du 1er décembre 2026
+
+### VK-65 — Un plan recalculé après conflit peut s’appliquer avant sa nouvelle revue
+
+En cas de conflit à l’étape Apply, le moteur persiste le plan recalculé, retire l’approbation puis demande au pipeline de persister l’état `NeedsReview`. En cas d’arrêt dans cet intervalle, la reprise remet le job en file à l’étape Apply. Cette étape relit le plan recalculé sans passer par le contrôle d’approbation de l’étape Review.
+
+**Impact.** Après un arrêt, l’écriture peut reprendre sur un plan que l’utilisateur n’a pas confirmé.
+
+**Travail à préparer.** Persister ensemble le nouveau plan, la révocation de l’approbation et le retour en revue. À la reprise, exiger une décision valide pour la révision effectivement appliquée.
+
+**Acceptation.** Avec des notes synthétiques, interrompre le traitement aux frontières de persistance du conflit. Après redémarrage, la révision recalculée reste en revue et le coffre ne change qu’après confirmation.
+
+**Code.** [Vérification en revue](https://github.com/9Chrk/agent-brain/blob/dc88a1cbc254553a5eb7d708ad975a1c89aa2bdb/vault-keeper/crates/vk-engine/src/pipeline.rs#L627-L647) · [Recalcul du plan](https://github.com/9Chrk/agent-brain/blob/dc88a1cbc254553a5eb7d708ad975a1c89aa2bdb/vault-keeper/crates/vk-engine/src/pipeline.rs#L648-L674) · [État de fin](https://github.com/9Chrk/agent-brain/blob/dc88a1cbc254553a5eb7d708ad975a1c89aa2bdb/vault-keeper/crates/vk-engine/src/pipeline.rs#L236-L248) · [Récupération SQLite](https://github.com/9Chrk/agent-brain/blob/dc88a1cbc254553a5eb7d708ad975a1c89aa2bdb/vault-keeper/crates/vk-queue/src/lib.rs#L662-L665).
+
+### VK-66 — Une relance peut remettre en file un job encore exécuté
+
+Annuler écrit `Cancelled` et demande l’arrêt de l’exécution sans attendre la libération du job. Relancer peut aussitôt remettre cette ligne en file. Une autre boucle peut alors prendre le job pendant que l’ancienne exécution se termine. Le registre d’exécutions et les écritures de progression se basent sur le seul identifiant du job. Les mises à jour de l’ancien worker peuvent donc atteindre le nouveau cycle après la sortie de l’état `Cancelled`.
+
+**Impact.** Deux exécutions du même job peuvent se disputer son état et ses artefacts.
+
+**Travail à préparer.** Différer la relance jusqu’à la fin du traitement précédent ou attribuer un identifiant à chaque exécution et l’exiger pour les mutations SQLite, les artefacts et les écritures.
+
+**Acceptation.** Avec deux workers et un fournisseur local simulé dont la réponse est retardée, annuler puis relancer immédiatement. Vérifier qu’une seule exécution peut faire progresser le job et que la fin de l’ancienne ne retire pas le contrôle d’annulation de la nouvelle.
+
+**Code.** [Relance et annulation](https://github.com/9Chrk/agent-brain/blob/dc88a1cbc254553a5eb7d708ad975a1c89aa2bdb/vault-keeper/crates/vk-engine/src/lib.rs#L968-L1009) · [Registre des exécutions](https://github.com/9Chrk/agent-brain/blob/dc88a1cbc254553a5eb7d708ad975a1c89aa2bdb/vault-keeper/crates/vk-engine/src/pipeline.rs#L138-L151) · [Prise d’un job](https://github.com/9Chrk/agent-brain/blob/dc88a1cbc254553a5eb7d708ad975a1c89aa2bdb/vault-keeper/crates/vk-queue/src/lib.rs#L400-L421) · [Transitions et relance](https://github.com/9Chrk/agent-brain/blob/dc88a1cbc254553a5eb7d708ad975a1c89aa2bdb/vault-keeper/crates/vk-queue/src/lib.rs#L540-L598).
+
+### VK-67 — L’annulation peut solder son journal alors que le coffre est indisponible
+
+L’ouverture d’un coffre peut recréer une racine manquante. Si l’annulation d’une création ouvre cette nouvelle racine, la restauration interprète le fichier absent comme un résultat déjà atteint. Le moteur marque alors l’entrée comme annulée, même si le coffre d’origine a simplement été déplacé ou démonté.
+
+**Impact.** Une note créée par Vault Keeper peut rester dans le coffre d’origine après son retour.
+
+**Travail à préparer.** Distinguer l’ouverture d’un coffre existant de son initialisation. Exiger une racine identifiée avant de considérer l’absence d’une note comme la preuve d’une annulation.
+
+**Acceptation.** Mettre temporairement hors ligne un coffre de test contenant une note créée par un job. L’annulation conserve son entrée en attente sans recréer de racine. Après retour du coffre, le moteur annule la création et met le journal à jour.
+
+**Code.** [Ouverture du coffre](https://github.com/9Chrk/agent-brain/blob/dc88a1cbc254553a5eb7d708ad975a1c89aa2bdb/vault-keeper/crates/vk-engine/src/lib.rs#L353-L360) · [Annulation et marquage](https://github.com/9Chrk/agent-brain/blob/dc88a1cbc254553a5eb7d708ad975a1c89aa2bdb/vault-keeper/crates/vk-engine/src/lib.rs#L1057-L1069) · [Note absente lors de la restauration](https://github.com/9Chrk/agent-brain/blob/dc88a1cbc254553a5eb7d708ad975a1c89aa2bdb/vault-keeper/crates/vk-vault/src/lib.rs#L580-L590).
+
+### VK-68 — Une restauration réussie peut rester enregistrée comme non annulée
+
+Pour annuler la modification d’une note, la restauration vérifie l’empreinte du contenu après écriture, puis rétablit le texte antérieur. Le moteur marque le journal SQLite et actualise l’index ensuite. Si le processus s’arrête après la restauration et avant le marquage, le rejeu compare le texte restauré à l’empreinte issue de l’écriture et peut conclure à un conflit.
+
+**Impact.** Après redémarrage, l’annulation peut signaler un conflit sur une note qu’elle a déjà restaurée.
+
+**Travail à préparer.** Persister une intention d’annulation avant la mutation et réconcilier la version attendue du fichier, le journal et l’index à la reprise.
+
+**Acceptation.** Sur une note synthétique, interrompre l’annulation entre la restauration et le marquage. Après réouverture, le moteur termine l’annulation une seule fois sans faux conflit. Dans un second essai, une édition externe effectuée entre-temps doit être préservée.
+
+**Code.** [Restauration et empreintes](https://github.com/9Chrk/agent-brain/blob/dc88a1cbc254553a5eb7d708ad975a1c89aa2bdb/vault-keeper/crates/vk-vault/src/lib.rs#L580-L605) · [Finalisation et index](https://github.com/9Chrk/agent-brain/blob/dc88a1cbc254553a5eb7d708ad975a1c89aa2bdb/vault-keeper/crates/vk-engine/src/lib.rs#L1057-L1071) · [Marquage SQLite](https://github.com/9Chrk/agent-brain/blob/dc88a1cbc254553a5eb7d708ad975a1c89aa2bdb/vault-keeper/crates/vk-queue/src/lib.rs#L901-L904).
+
+### VK-69 — Un renommage réussi peut laisser l’ancien identifiant dans les plans et l’undo
+
+Le renommage met à jour les colonnes `vault` des jobs et de plusieurs tables, puis sauvegarde le profil. Le plan du job reste un document séparé dans la table des artefacts. La revue et l’application chargent ce document et ouvrent le coffre d’après `plan.vault`. La ligne d’undo possède aussi une entrée sérialisée avec son propre identifiant de coffre. Après un renommage achevé, le moteur peut ouvrir le nouveau coffre d’après la colonne SQLite, puis refuser l’entrée d’annulation qui porte encore l’ancien identifiant.
+
+**Impact.** Des jobs en revue peuvent échouer et des écritures déjà effectuées devenir impossibles à annuler.
+
+**Travail à préparer.** Inclure les références sérialisées dans le protocole de renommage ou utiliser une identité interne stable pour les plans et l’annulation. Traiter les plans déjà en file et conserver le contrôle de leur révision.
+
+**Acceptation.** Renommer un coffre de test avec un plan en revue, un plan prêt à appliquer et une écriture annulable. Après réouverture, les deux plans retrouvent le bon coffre et la restauration de l’écriture déjà effectuée fonctionne avec le nouvel identifiant.
+
+**Code.** [Protocole moteur](https://github.com/9Chrk/agent-brain/blob/dc88a1cbc254553a5eb7d708ad975a1c89aa2bdb/vault-keeper/crates/vk-engine/src/lib.rs#L378-L389) · [Colonnes renommées](https://github.com/9Chrk/agent-brain/blob/dc88a1cbc254553a5eb7d708ad975a1c89aa2bdb/vault-keeper/crates/vk-queue/src/search.rs#L133-L143) · [Aperçu de revue](https://github.com/9Chrk/agent-brain/blob/dc88a1cbc254553a5eb7d708ad975a1c89aa2bdb/vault-keeper/crates/vk-engine/src/lib.rs#L845-L850) · [Chargement et application du plan](https://github.com/9Chrk/agent-brain/blob/dc88a1cbc254553a5eb7d708ad975a1c89aa2bdb/vault-keeper/crates/vk-engine/src/pipeline.rs#L648-L663) · [Lecture des entrées d’annulation](https://github.com/9Chrk/agent-brain/blob/dc88a1cbc254553a5eb7d708ad975a1c89aa2bdb/vault-keeper/crates/vk-queue/src/lib.rs#L863-L871) · [Contrôle de l’identité lors de la restauration](https://github.com/9Chrk/agent-brain/blob/dc88a1cbc254553a5eb7d708ad975a1c89aa2bdb/vault-keeper/crates/vk-vault/src/lib.rs#L580-L589).
+
+### VK-70 — Un événement de l’ancienne surveillance peut être associé au nouveau coffre
+
+L’application persiste le profil avant de recharger la surveillance. Le worker vérifie la génération de l’événement avant d’ouvrir et de lire le fichier. La mise en file résout ensuite l’identifiant du watcher dans le profil courant. Si le watcher a changé, cette lecture peut utiliser sa nouvelle destination. S’il a été retiré, le moteur peut prendre le coffre et le pipeline par défaut.
+
+**Impact.** Après modification d’une source, un ancien événement peut alimenter une destination différente de celle configurée au moment de sa réception.
+
+**Travail à préparer.** Associer l’événement à la révision et à la racine qui l’ont produit. Revalider cette association avant de créer le job et traiter explicitement les événements de watchers retirés.
+
+**Acceptation.** Retarder la lecture d’un fichier éligible de test. Modifier la racine et la destination, puis tester séparément le retrait de la source. Vérifier qu’aucun événement ancien n’atterrit dans un autre coffre.
+
+**Code.** [Sauvegarde et rechargement](https://github.com/9Chrk/agent-brain/blob/dc88a1cbc254553a5eb7d708ad975a1c89aa2bdb/vault-keeper/app/src-tauri/src/lib.rs#L265-L281) · [Vérification de génération](https://github.com/9Chrk/agent-brain/blob/dc88a1cbc254553a5eb7d708ad975a1c89aa2bdb/vault-keeper/crates/vk-engine/src/vk_watch_handle.rs#L161-L170) · [Lecture du fichier](https://github.com/9Chrk/agent-brain/blob/dc88a1cbc254553a5eb7d708ad975a1c89aa2bdb/vault-keeper/crates/vk-engine/src/lib.rs#L395-L411) · [Résolution à la mise en file](https://github.com/9Chrk/agent-brain/blob/dc88a1cbc254553a5eb7d708ad975a1c89aa2bdb/vault-keeper/crates/vk-engine/src/lib.rs#L436-L449).
+
+### VK-71 — Le changement de jour budgétaire peut être consommé pendant une pause
+
+Le moteur enregistre le nouveau jour avant le réveil des jobs `WaitingBudget`. Le réveil ignore les jobs tant que la pause globale ou celle de leur source s’applique. La levée de pause ne réexamine ensuite que les jobs `Paused`. Un échec SQLite après l’enregistrement du jour peut aussi laisser le marqueur à jour alors que des jobs restent en attente.
+
+**Impact.** Un job redevenu admissible peut rester en attente pendant la nouvelle journée.
+
+**Travail à préparer.** Rendre la réévaluation rejouable et la déclencher à la levée de la pause applicable. Conserver l’attente lorsque le nouveau budget reste insuffisant.
+
+**Acceptation.** Avec une horloge et un fournisseur simulés, franchir minuit UTC avec une pause globale, puis avec une pause de source. Après la reprise, les jobs admissibles repartent le même jour. Injecter aussi un échec SQLite transitoire au réveil.
+
+**Code.** [Transition du jour UTC](https://github.com/9Chrk/agent-brain/blob/dc88a1cbc254553a5eb7d708ad975a1c89aa2bdb/vault-keeper/crates/vk-engine/src/lib.rs#L484-L506) · [Levée de pause](https://github.com/9Chrk/agent-brain/blob/dc88a1cbc254553a5eb7d708ad975a1c89aa2bdb/vault-keeper/crates/vk-engine/src/lib.rs#L552-L571) · [Réexamen du budget](https://github.com/9Chrk/agent-brain/blob/dc88a1cbc254553a5eb7d708ad975a1c89aa2bdb/vault-keeper/crates/vk-engine/src/lib.rs#L591-L607).
+
+### VK-72 — La File et la Revue peuvent cacher des jobs encore actionnables
+
+Le store récupère les 300 jobs les plus récemment mis à jour, tous états confondus. Le traitement des événements applique la même taille de fenêtre. La File et la Revue filtrent ensuite cet ensemble côté React, puis paginent les résultats. Après suffisamment de jobs récents terminés, une ancienne revue ou une ancienne pause peut sortir de la fenêtre. L’audit d’ingestion initial décrivait déjà l’effet de cette limite sur les compteurs d’Accueil. Les compteurs globaux sont depuis lus depuis le statut, mais la limite s’applique toujours à la navigation dans les listes.
+
+**Impact.** Un job à revoir ou à reprendre peut rester compté mais inaccessible dans la liste.
+
+**Travail à préparer.** Interroger le backend par état avant d’appliquer la limite, puis paginer les résultats de la portée affichée.
+
+**Acceptation.** Préparer une revue et une pause anciennes, suivies de plus de 300 jobs terminés. Vérifier la concordance entre les compteurs et les listes et l’accès aux actions pour les anciens jobs.
+
+**Code.** [Fenêtre initiale et événements](https://github.com/9Chrk/agent-brain/blob/dc88a1cbc254553a5eb7d708ad975a1c89aa2bdb/vault-keeper/app/ui/src/store.tsx#L66-L124) · [Tri et limite SQLite](https://github.com/9Chrk/agent-brain/blob/dc88a1cbc254553a5eb7d708ad975a1c89aa2bdb/vault-keeper/crates/vk-queue/src/lib.rs#L323-L331) · [Sélection de la Revue](https://github.com/9Chrk/agent-brain/blob/dc88a1cbc254553a5eb7d708ad975a1c89aa2bdb/vault-keeper/app/ui/src/features/review/Review.tsx#L33-L58) · [Sélection de la File](https://github.com/9Chrk/agent-brain/blob/dc88a1cbc254553a5eb7d708ad975a1c89aa2bdb/vault-keeper/app/ui/src/features/queue/Queue.tsx#L29-L39) · [Compteurs de l’Accueil](https://github.com/9Chrk/agent-brain/blob/dc88a1cbc254553a5eb7d708ad975a1c89aa2bdb/vault-keeper/app/ui/src/App.tsx#L212-L217) · [Relevé de novembre](https://github.com/9Chrk/agent-brain/blob/dc88a1cbc254553a5eb7d708ad975a1c89aa2bdb/vault-keeper/docs/audits/ingestion-workflow-2026-11.md#L390-L405).
+
+### VK-73 — Le questionnaire peut appliquer les réponses d’une branche abandonnée
+
+L’interface garde les réponses quand l’utilisateur revient en arrière et envoie le dictionnaire complet. La validation de l’interface suit le parcours affiché. La construction du profil applique les réponses dans l’ordre du questionnaire, y compris celles d’une ancienne branche. Une réponse de configuration agent peut donc continuer à ajouter ses effets après le choix final d’un fournisseur API.
+
+**Impact.** Le profil LLM sauvegardé peut différer du choix final du questionnaire.
+
+**Travail à préparer.** Calculer le parcours actif côté Rust à partir des réponses finales et appliquer uniquement les effets des questions atteignables. Conserver les brouillons dans l’interface pour permettre un retour à la branche précédente.
+
+**Acceptation.** Dans un profil de test, configurer un agent, revenir en arrière et terminer en mode API. Refaire le scénario dans l’autre sens. Vérifier que les nouveaux effets suivent le choix final et que les fournisseurs préexistants hors de ce choix sont conservés.
+
+**Code.** [Envoi du brouillon et retour arrière](https://github.com/9Chrk/agent-brain/blob/dc88a1cbc254553a5eb7d708ad975a1c89aa2bdb/vault-keeper/app/ui/src/features/onboarding/Onboarding.tsx#L143-L189) · [Parcours visible](https://github.com/9Chrk/agent-brain/blob/dc88a1cbc254553a5eb7d708ad975a1c89aa2bdb/vault-keeper/app/ui/src/features/onboarding/flow.ts#L11-L23) · [Application des réponses](https://github.com/9Chrk/agent-brain/blob/dc88a1cbc254553a5eb7d708ad975a1c89aa2bdb/vault-keeper/crates/vk-onboarding/src/lib.rs#L156-L205) · [Branches du questionnaire](https://github.com/9Chrk/agent-brain/blob/dc88a1cbc254553a5eb7d708ad975a1c89aa2bdb/vault-keeper/presets/questionnaire.yaml#L40-L78).
+
+### VK-74 — Un démon peut démarrer sans reprendre les jobs d’un ancien démon
+
+L’ouverture du moteur diffère la récupération si le verrou du démon ou celui des jobs est tenu. Plus tard, le démarrage du worker peut acquérir le verrou du démon sans refaire le contrôle. Si le démon précédent s’est arrêté entre ces deux moments, les jobs encore `Running` restent hors de la sélection des jobs mis en file.
+
+**Impact.** Un job sans propriétaire peut rester affiché comme en cours malgré le retour du worker.
+
+**Travail à préparer.** Rapprocher la récupération de l’acquisition du verrou de propriétaire. Conserver la vérification des traitements CLI actifs et permettre un nouveau contrôle si leur verrou était encore tenu.
+
+**Acceptation.** Ouvrir deux moteurs de test sur la même base. Ouvrir le second pendant que le premier détient le verrou, puis arrêter le premier avec un job synthétique en cours. Démarrer le second sans rouvrir le moteur et vérifier qu’il reprend le job abandonné.
+
+**Code.** [Vérification à l’ouverture](https://github.com/9Chrk/agent-brain/blob/dc88a1cbc254553a5eb7d708ad975a1c89aa2bdb/vault-keeper/crates/vk-engine/src/lib.rs#L217-L247) · [Démarrage du démon](https://github.com/9Chrk/agent-brain/blob/dc88a1cbc254553a5eb7d708ad975a1c89aa2bdb/vault-keeper/crates/vk-engine/src/vk_watch_handle.rs#L152-L160) · [Sélection de la file](https://github.com/9Chrk/agent-brain/blob/dc88a1cbc254553a5eb7d708ad975a1c89aa2bdb/vault-keeper/crates/vk-queue/src/lib.rs#L400-L421).
+
+### VK-75 — La redirection en Inbox peut produire des chemins en conflit ou des liens cassés
+
+La redirection choisit les destinations opération par opération d’après les fichiers déjà présents. Un plan de tâches peut créer une note puis ajouter une section au même chemin. La redirection transforme ces opérations en créations qui peuvent viser la même destination et être refusées par le simulateur. Dans un plan de découpage, le sommaire conserve les anciens chemins inscrits dans son corps et les opérations explicites d’ajout de lien sont écartées.
+
+**Impact.** La première extraction de tâches peut échouer et un découpage peut créer un sommaire incohérent.
+
+**Travail à préparer.** Calculer les destinations et les réserver pour le plan entier. Regrouper les opérations qui concernent la même note et réécrire les liens entre les notes redirigées.
+
+**Acceptation.** Envoyer une première extraction de tâches en Inbox et vérifier que la note créée contient les tâches. Envoyer un découpage et ouvrir depuis le sommaire chaque note créée à sa nouvelle destination.
+
+**Code.** [Redirection et noms uniques](https://github.com/9Chrk/agent-brain/blob/dc88a1cbc254553a5eb7d708ad975a1c89aa2bdb/vault-keeper/crates/vk-plan/src/lib.rs#L161-L195) · [Plan d’extraction de tâches](https://github.com/9Chrk/agent-brain/blob/dc88a1cbc254553a5eb7d708ad975a1c89aa2bdb/vault-keeper/crates/vk-plan/src/actions.rs#L277-L287) · [Sommaire du découpage](https://github.com/9Chrk/agent-brain/blob/dc88a1cbc254553a5eb7d708ad975a1c89aa2bdb/vault-keeper/crates/vk-plan/src/actions.rs#L147-L164) · [Conflit de création](https://github.com/9Chrk/agent-brain/blob/dc88a1cbc254553a5eb7d708ad975a1c89aa2bdb/vault-keeper/crates/vk-vault/src/lib.rs#L370-L389).
+
+### VK-76 — La cible d’une fiche de cours dépend des fichiers voisins
+
+Le nom d’une fiche est calculé à partir du nom normalisé du support. Pour un support non Markdown, le suffixe d’extension dépend de la présence actuelle d’un voisin de même nom parmi trois extensions. Après l’ajout ou le retrait d’un voisin, une nouvelle version du même support peut donc viser un autre chemin. Deux noms différents qui aboutissent à la même forme normalisée peuvent aussi viser le même chemin. Si la fiche existe, le plan y ajoute une section sans vérifier l’identité du support.
+
+**Impact.** Un support peut se retrouver dans deux fiches, ou partager une fiche avec un autre support.
+
+**Travail à préparer.** Donner à la fiche une destination stable par source relative et vérifier son identité avant d’ajouter une section. Prévoir la reprise des fiches générées selon l’ancienne convention.
+
+**Acceptation.** Sur un coffre de test, importer puis modifier un support après l’ajout et le retrait d’un voisin. L’historique doit rester dans une seule fiche. Deux supports de noms distincts qui se normalisent à l’identique doivent garder deux destinations et deux liens utilisables.
+
+**Code.** [Suffixe d’extension](https://github.com/9Chrk/agent-brain/blob/dc88a1cbc254553a5eb7d708ad975a1c89aa2bdb/vault-keeper/crates/vk-engine/src/courses.rs#L65-L84) · [Normalisation des noms](https://github.com/9Chrk/agent-brain/blob/dc88a1cbc254553a5eb7d708ad975a1c89aa2bdb/vault-keeper/crates/vk-ingest/src/courses.rs#L20-L30) · [Chemin et mise à jour de la fiche](https://github.com/9Chrk/agent-brain/blob/dc88a1cbc254553a5eb7d708ad975a1c89aa2bdb/vault-keeper/crates/vk-plan/src/courses.rs#L94-L140).
+
+### VK-77 — Les embeddings conservent le même identifiant lors d’un changement d’origine
+
+Le moteur choisit une instance Ollama et un nom de modèle. Pour réutiliser un vecteur de note, SQLite vérifie le nom, le chemin du coffre et l’empreinte du contenu. Pour sélectionner les vecteurs à comparer à la requête, la base vérifie le nom et la dimension. Changer d’instance ou remplacer un modèle derrière le même nom peut laisser les anciens vecteurs actifs lorsque la dimension reste identique.
+
+**Impact.** La recherche peut comparer des vecteurs calculés par deux instances différentes sous le même nom de modèle.
+
+**Travail à préparer.** Associer les vecteurs à l’identité de l’instance et à la version du modèle si elle est disponible. Invalider les vecteurs dont la provenance ne correspond plus, avec recherche plein texte pendant la reconstruction.
+
+**Acceptation.** Basculer entre deux instances Ollama simulées avec le même nom de modèle et des vecteurs de même dimension. Vérifier la réutilisation lorsqu’elles sont identiques, puis la reconstruction et le repli plein texte lors d’un changement d’identité.
+
+**Code.** [Sélection de l’instance et réutilisation](https://github.com/9Chrk/agent-brain/blob/dc88a1cbc254553a5eb7d708ad975a1c89aa2bdb/vault-keeper/crates/vk-engine/src/search.rs#L50-L62) · [Création des embeddings](https://github.com/9Chrk/agent-brain/blob/dc88a1cbc254553a5eb7d708ad975a1c89aa2bdb/vault-keeper/crates/vk-engine/src/search.rs#L98-L107) · [Embedding de requête](https://github.com/9Chrk/agent-brain/blob/dc88a1cbc254553a5eb7d708ad975a1c89aa2bdb/vault-keeper/crates/vk-engine/src/search.rs#L145-L153) · [Empreinte et nom du modèle](https://github.com/9Chrk/agent-brain/blob/dc88a1cbc254553a5eb7d708ad975a1c89aa2bdb/vault-keeper/crates/vk-queue/src/search.rs#L465-L487) · [Sélection par modèle et dimension](https://github.com/9Chrk/agent-brain/blob/dc88a1cbc254553a5eb7d708ad975a1c89aa2bdb/vault-keeper/crates/vk-queue/src/search.rs#L524-L537).
+
+### VK-78 — Le filtre de dossier accepte des noms ou des préfixes au-delà du dossier demandé
+
+Le filtre compare une chaîne au début du chemin ou après une barre oblique, sans vérifier où se termine le segment. Il applique cette règle au chemin complet de la note. Une recherche `folder:Cours` peut ainsi inclure `Cours-archives/Introduction` et `Notes/Cours`. Ce deuxième chemin désigne une note nommée « Cours ».
+
+**Impact.** Une recherche filtrée peut inclure des notes d’un dossier voisin ou des notes dont seul le titre du fichier correspond.
+
+**Travail à préparer.** Comparer les segments de répertoire avec leur frontière. Conserver la correspondance avec les sous-dossiers de la portée choisie et documenter la syntaxe des chemins.
+
+**Acceptation.** Sur un index de test, vérifier que les notes dans `Cours` et ses sous-dossiers correspondent, tandis que celles de `Cours-archives` et la note `Notes/Cours` restent hors du filtre.
+
+**Code.** [Filtre par chaîne](https://github.com/9Chrk/agent-brain/blob/dc88a1cbc254553a5eb7d708ad975a1c89aa2bdb/vault-keeper/crates/vk-queue/src/search.rs#L354-L360) · [Application du filtre](https://github.com/9Chrk/agent-brain/blob/dc88a1cbc254553a5eb7d708ad975a1c89aa2bdb/vault-keeper/crates/vk-queue/src/search.rs#L413-L431) · [Filtre sans terme textuel](https://github.com/9Chrk/agent-brain/blob/dc88a1cbc254553a5eb7d708ad975a1c89aa2bdb/vault-keeper/crates/vk-queue/src/search.rs#L437-L457).
+
+### VK-79 — Des types de fichiers choisis ensemble peuvent se remplacer
+
+Le questionnaire permet de sélectionner plusieurs types de fichiers. Plusieurs options définissent `watchers.inbox.include`. Le générateur applique les effets dans l’ordre des options du fichier et assigne successivement le même champ. En sélectionnant Word ou LibreOffice avec Pages web, les motifs HTML peuvent rester seuls dans le profil.
+
+**Impact.** Une source peut ignorer les formats sélectionnés avant le dernier effet appliqué.
+
+**Travail à préparer.** Construire l’union des motifs des types sélectionnés et conserver le comportement de la catégorie qui accepte tous les formats.
+
+**Acceptation.** Avec un dossier de test, sélectionner les types documents et pages web. Vérifier les motifs du profil et l’admission des deux familles indépendamment de l’ordre des clics. Vérifier aussi la sélection générique.
+
+**Code.** [Options de formats](https://github.com/9Chrk/agent-brain/blob/dc88a1cbc254553a5eb7d708ad975a1c89aa2bdb/vault-keeper/presets/questionnaire.yaml#L99-L113) · [Ordre d’application](https://github.com/9Chrk/agent-brain/blob/dc88a1cbc254553a5eb7d708ad975a1c89aa2bdb/vault-keeper/crates/vk-onboarding/src/lib.rs#L175-L219) · [Écriture d’une valeur](https://github.com/9Chrk/agent-brain/blob/dc88a1cbc254553a5eb7d708ad975a1c89aa2bdb/vault-keeper/crates/vk-onboarding/src/lib.rs#L321-L350).
+
+### VK-80 — La détection de modèles peut écraser un brouillon déjà modifié
+
+Le formulaire lance une détection asynchrone quand l’utilisateur choisit un type de fournisseur. Il ouvre la configuration avant la réponse. Quand celle-ci arrive, le code recrée le brouillon pour le type initial. Les champs et la navigation restent disponibles pendant l’attente, de sorte qu’une détection tardive peut effacer une saisie ou rétablir un type abandonné.
+
+**Impact.** Les champs saisis ou le type de fournisseur choisi peuvent changer lorsqu’une ancienne détection aboutit.
+
+**Travail à préparer.** Invalider les résultats associés à un ancien choix et préremplir uniquement les champs du brouillon courant qui sont restés intacts.
+
+**Acceptation.** Retarder la détection IPC simulée, saisir l’URL et le modèle, puis vérifier leur conservation. Dans un second essai, revenir en arrière et sélectionner API avant le retour d’une détection locale. Le choix reste API.
+
+**Code.** [Détection et résultat](https://github.com/9Chrk/agent-brain/blob/dc88a1cbc254553a5eb7d708ad975a1c89aa2bdb/vault-keeper/app/ui/src/features/llm/AddWizard.tsx#L30-L52) · [Navigation pendant la configuration](https://github.com/9Chrk/agent-brain/blob/dc88a1cbc254553a5eb7d708ad975a1c89aa2bdb/vault-keeper/app/ui/src/features/llm/AddWizard.tsx#L125-L145) · [Champs du brouillon](https://github.com/9Chrk/agent-brain/blob/dc88a1cbc254553a5eb7d708ad975a1c89aa2bdb/vault-keeper/app/ui/src/features/llm/AddWizard.tsx#L320-L359).
