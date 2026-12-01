@@ -50,6 +50,28 @@ Ce dossier sert à préparer des lots de correction. Il part de l’app install�
 | VK-40 | Un profil illisible peut empêcher l’ouverture de l’interface de récupération | Impossible d’atteindre les réglages pour réparer le démarrage | Propagation de l’erreur jusqu’au démarrage Tauri vérifiée dans le code | P1 |
 | VK-41 | La déduplication peut fusionner deux intentions d’ingestion distinctes | Le second dépôt peut réutiliser le premier pipeline ou contexte de source | Clé de déduplication et retour avant insertion confirmés | P2 |
 | VK-42 | La priorité stricte ne garantit pas de progression des jobs moins prioritaires | Un ancien job peut attendre tant que des jobs plus prioritaires restent admissibles | Ordre SQL confirmé, impact sous charge à mesurer | P2 |
+| VK-43 | Modifier une note hors UTF-8 peut altérer ses octets | Une note ancienne peut perdre des caractères que l’annulation ne sait plus restituer | Décodage, empreintes et données d’annulation recoupés | P1 |
+| VK-44 | Une insertion Markdown peut viser la mauvaise rubrique | Une mise à jour apparaît sous un autre titre ou dans un exemple de code | Recherche de rubrique et calcul du point d’insertion confirmés | P2 |
+| VK-45 | Le rendu YAML peut changer le type d’une propriété textuelle | Obsidian peut interpréter un titre ou un résumé comme une liste, un nombre ou un booléen | Construction des métadonnées et sérialisation recoupées | P2 |
+| VK-46 | Une commande Git intermédiaire peut échouer sans arrêter la sauvegarde | L’index peut être incomplet ou la sauvegarde peut être présentée comme inutile | Codes de sortie et décisions de sauvegarde recoupés | P1 |
+| VK-47 | Le filtrage anticipé peut court-circuiter l’ordre des règles | Un document peut être ignoré malgré une règle prioritaire ou une destination imposée | Contrôle avant conversion et routeur principal comparés | P1 |
+| VK-48 | La clé d’un fournisseur reste liée à son seul identifiant | Une nouvelle configuration peut réutiliser une clé prévue pour l’ancienne origine | Indexation du trousseau, rechargement du profil et création des fournisseurs recoupés | P1 |
+| VK-49 | Un prix inconnu est compté comme nul dans le plafond cloud | Un modèle payant sans tarif configuré peut continuer à consommer malgré un plafond en dollars | Catalogue, estimation, admission et comptabilisation recoupés | P1 |
+| VK-50 | La réservation du budget est inférieure à la sortie autorisée | Un appel admis près du plafond peut le dépasser même avec un tarif renseigné | Estimation par défaut, admission et paramètres d’appel comparés | P2 |
+| VK-51 | Un fournisseur HTTP sans télémétrie peut être compté comme mesuré à zéro | Les quotas de jetons et l’historique d’usage peuvent sous-estimer les appels | Extraction de l’usage et total SQLite recoupés | P2 |
+| VK-52 | Le repli HTTP peut démarrer après l’annulation de l’appel | Une requête supplémentaire peut partir après le retour de l’action d’annulation | Repli OpenAI-compatible et portée du jeton d’annulation recoupés | P1 |
+| VK-53 | L’ouverture SQLite modifie le schéma avant de vérifier sa compatibilité | Un ancien binaire peut modifier une base qu’il refuse ensuite, et deux démarrages peuvent se gêner pendant une migration | Ordre des vérifications et mode de transaction examinés | P2 |
+| VK-54 | L’adaptateur Codex peut choisir un fragment de la réponse structurée | Une réponse exploitable peut être rejetée ou interprétée comme un résultat incomplet | Sélection JSON, schéma et test de connexion recoupés | P1 |
+| VK-55 | Un agent peut échouer après avoir produit une sortie acceptée | Une sortie partielle peut être traitée comme le résultat d’un processus arrivé à terme | Contrôle de statut et lecture bornée recoupés | P2 |
+| VK-56 | Le récapitulatif de session ne couvre que le dernier segment capturé | Les décisions du début de session peuvent manquer malgré des captures intermédiaires réussies | Déclenchement, artefact et prompt de récapitulatif recoupés | P2 |
+| VK-57 | Un premier scan interrompu peut laisser un index partiel considéré comme prêt | La recherche peut omettre des notes jusqu’à une réindexation explicite | Persistance par note et condition d’initialisation recoupées | P1 |
+| VK-58 | Le jardinage automatique peut laisser l’index dans l’état d’avant l’ajout de liens | Le texte recherché peut différer du Markdown effectivement enregistré | Ordre Apply, Garden et normalisation de l’index recoupés | P2 |
+| VK-59 | La recherche mélange d’anciens résultats avec le filtre courant | En sélectionnant un coffre, des notes présentes peuvent manquer et un ancien tour peut rester en chargement | État React et appel IPC recoupés | P2 |
+| VK-60 | L’envoi en Inbox perd la révision du plan affiché | Une décision prise sur un aperçu ancien peut appliquer la version courante du plan | Interface, payload IPC et vérification moteur recoupés | P1 |
+| VK-61 | Le lecteur de capture ignore les messages du rollout Codex vérifié | Une installation suivant le guide peut laisser les conversations Codex sans capture | Guide et lecteur comparés au format JSONL Codex amont, version installée à tester | P2 |
+| VK-62 | Un hook de capture peut échouer sans diagnostic local visible | Une capture attendue peut manquer sans explication dans l’application | Retours du script et branches CLI recoupés | P2 |
+| VK-63 | Le tag de release et la version du paquet sont définis séparément | Une release peut contenir un installateur dont la version diffère de celle annoncée | Workflow de release et manifestes recoupés | P2 |
+| VK-64 | Le réglage `app.updates` ne déclenche aucune mise à jour | Un profil peut annoncer une préférence de mise à jour sans effet sur la version installée | Schéma du profil, initialisation Tauri et parcours de distribution relus | P2 |
 
 P0 signifie perte de disponibilité du produit. P1 couvre les problèmes qui affectent le traitement, la récupération ou le diagnostic. P2 couvre les cas dont l’impact dépend du profil ou de la charge. « Confirmé dans le code » décrit une propriété du chemin exécuté. Une mesure ou un rejet effectivement observé est signalé séparément.
 
@@ -59,6 +81,7 @@ P0 signifie perte de disponibilité du produit. P1 couvre les problèmes qui aff
 - **Dépôt.** Le commit `17d598b` a remanié la reprise, les verrous, les budgets, les watchers et le traitement des événements. Le rejeu documenté du 28 novembre a exercé des scénarios isolés avec un faux Ollama. Le commit `64d80f9` concerne le rendu du résultat de sauvegarde.
 - **Modifications locales présentes avant cet audit.** `Cargo.toml` contient déjà un essai avec `panic = "unwind"`. `scripts/check-boundaries.sh` contient le garde-fou associé et un exemple local sert de sonde PDF. Le code et le test de capture présentent un autre diff local. Le rejeu release après le changement de stratégie de panique n’a pas fourni de résultat exploitable dans les traces disponibles. Le statut du correctif reste « candidat à valider ».
 - **Sources.** Rapport macOS fourni, trois rapports locaux comparés, journal et métadonnées SQLite consultés pendant l’investigation, sonde de conversion locale, puis relecture du code et des audits de novembre. Les extraits du document utilisateur, les chemins privés et les identifiants complets sont exclus de ce dossier.
+- **Complément du 1er décembre 2026.** Revue statique des 14 composants du périmètre sur `9chrk/vault-keeper-audit-2026-11-30`, au commit [`dd74946b`](https://github.com/9Chrk/agent-brain/commit/dd74946b35677425b7224e77e1ffab3f1b4b13bc). Les constats VK-43 à VK-64 et leurs critères d’acceptation portent sur cette révision. Les vérifications d’exécution restent à mener dans un profil de test. Les observations de l’incident et la référence à `main` ci-dessus concernent le relevé du 30 novembre.
 
 Le parcours concerné va du dépôt ou du dossier suivi à la prise de job SQLite, puis à la conversion, à la préparation de la note et à son application via un plan. Le crash s’est produit en amont de la préparation de la note. Les comportements d’archivage, de revue et d’application restent des frontières distinctes à vérifier lors des tests de reprise.
 
@@ -468,6 +491,11 @@ Références : [audit initial d’ingestion](ingestion-workflow-2026-11.md) · [
 12. **Réconcilier l’état après le retour d’une dépendance.** Tester le rétablissement du trousseau et la remise en file après reprise thermique (VK-37, VK-38).
 13. **Valider les destinations avant l’ingestion.** Tester les règles de routage à la sauvegarde, à l’import et lors de la reprise d’un profil existant (VK-39).
 14. **Valider le démarrage dégradé et les règles de file.** Tester un profil invalide, les intentions concurrentes sur un contenu identique et l’attente sous priorité soutenue (VK-40 à VK-42).
+15. **Préserver les écritures et les décisions de revue.** Couvrir les encodages existants et la révision envoyée en Inbox (VK-43, VK-60). Dans le même lot, vérifier les rubriques Markdown et le typage YAML (VK-44, VK-45).
+16. **Garantir l’issue du routage et des sauvegardes.** Exercer les règles qui se recouvrent, les destinations imposées et les erreurs Git intermédiaires (VK-46, VK-47).
+17. **Fiabiliser les appels modèles et les agents.** Couvrir la réutilisation des clés, les plafonds et le repli après annulation. Valider le statut et le format des sorties d’agents avant leur consommation (VK-48 à VK-52, VK-54 et VK-55).
+18. **Vérifier le cycle des données dérivées et le démarrage.** Couvrir les ouvertures SQLite concurrentes, les récapitulatifs et les hooks de capture, la reprise d’indexation et les recherches filtrées (VK-53, VK-56 à VK-59, VK-61 et VK-62).
+19. **Valider la distribution.** Contrôler les versions des paquets et tester le remplacement d’une installation sur les trois systèmes pris en charge (VK-63 et VK-64).
 
 Lors de chaque lot, conserver la révision du dépôt, le type de build, l’identité du bundle, le scénario, le code de sortie et les états avant/après. Rejouer les tests documentés dans le [justfile](../../justfile) et rapporter séparément les résultats des tests moteur, des tests UI, du build et du lancement du paquet.
 
@@ -490,5 +518,295 @@ Lors de chaque lot, conserver la révision du dépôt, le type de build, l’ide
 | Support et partage de profil | Export de besoins avec paramètres identifiants simulés | Contrôle du contenu copié et distinction avec le trousseau | VK-36 |
 | Retour à la normale après une panne transitoire | Trousseau indisponible ou SQLite en échec lors de la reprise thermique | Actualité du statut et traitement des jobs restés bloqués | VK-37, VK-38 |
 | Démarrage dégradé et pression sur la file | Profil illisible, contenus identiques ou arrivée prioritaire continue | Accès à la récupération, traitement attendu et délai d’attente | VK-40, VK-41, VK-42 |
+| Écriture de note et revue d’un plan modifié | Encodage disque, rubriques, frontmatter et révision IPC | Conservation des octets, propriétés lisibles et accord sur la révision affichée | VK-43 à VK-45, VK-60 |
+| Règles recouvrantes et sauvegarde dégradée | Préfiltrage de l’ingestion et codes de sortie Git | Destination effective et résultat fidèle de la sauvegarde | VK-46, VK-47 |
+| Changement ou incident de fournisseur | Liaison clé-origine, estimation, télémétrie et annulation | Appels attendus et comptabilité cohérente | VK-48 à VK-52 |
+| Ouverture de base et sortie d’agent | Version SQLite, verrou de migration, statut et JSON | Base préservée et résultat d’agent complet | VK-53 à VK-55 |
+| Captures successives et événements de hook | Checkpoints, formats de transcript et diagnostic local | Couverture du récapitulatif et visibilité des échecs | VK-56, VK-61, VK-62 |
+| Index et recherche affichée | Scan initial, jardinage, périmètre de requête et réponses hors ordre | Couverture de l’index et résultats propres à la requête | VK-57 à VK-59 |
+| Installation puis remplacement du paquet | Version du tag et métadonnées des installateurs | Version effective et conservation du profil et de la base | VK-63, VK-64 |
 
-Les constats VK-10 à VK-42 proviennent de la lecture du code et des contrats entre couches. La matrice prépare leur validation en environnement isolé. Elle ne constitue pas un relevé de tests exécutés sur le bundle installé.
+Les constats VK-10 à VK-64 proviennent de la lecture du code et des contrats entre couches. La matrice prépare leur validation en environnement isolé. Elle ne constitue pas un relevé de tests exécutés sur le bundle installé.
+
+## 48. Complément d’audit du 1er décembre 2026
+
+| Composant examiné | Constats |
+|---|---|
+| Écriture des coffres | VK-43 · Voir aussi VK-02, VK-10, VK-11, VK-16, VK-35 |
+| Rendu Markdown et YAML | VK-44, VK-45 |
+| Sauvegardes Git | VK-46 · Voir aussi VK-13 |
+| Routage | VK-47 · Voir aussi VK-39, VK-41 |
+| Trousseau de secrets | VK-48 · Voir aussi VK-37 |
+| Moteur LLM et fournisseurs | VK-49, VK-50, VK-51, VK-52 · Voir aussi VK-19, VK-21, VK-22, VK-24, VK-32 |
+| SQLite et migrations | VK-53 · Voir aussi VK-03, VK-06, VK-15, VK-33, VK-34, VK-42 |
+| Exécution des agents externes | VK-54, VK-55 · Voir aussi VK-29, VK-30 pour la conversion et l’OCR |
+| Capture des conversations | VK-56, VK-61 · Voir aussi VK-09, VK-20 |
+| Indexation et recherche | VK-57, VK-58 · Voir aussi VK-12, VK-18, VK-24 |
+| Interface React | VK-59, VK-60 · Voir aussi VK-05, VK-13, VK-25, VK-26 |
+| IPC Tauri | VK-60 · Voir aussi VK-05, VK-14, VK-16, VK-40 |
+| Hooks Claude Code et Codex | VK-61, VK-62 |
+| Installation et mises à jour | VK-63, VK-64 · Voir aussi VK-07 |
+
+### VK-43 — Modifier une note hors UTF-8 peut altérer ses octets
+
+La lecture utilisée dans les opérations d’écriture décode avec substitution UTF-8. Les empreintes et le contenu d’annulation sont construits à partir du texte ainsi obtenu. Si une note contient des octets incompatibles, une réécriture peut persister des caractères de remplacement, y compris dans les parties laissées intactes par l’opération.
+
+**Impact.** Une note ancienne peut perdre des caractères que l’annulation ne sait plus restituer.
+
+**Travail à préparer.** Valider l’encodage avant toute modification d’une note existante et utiliser les octets d’origine pour vérifier sa version.
+
+**Acceptation.** Sur un coffre temporaire, une note dans un encodage non pris en charge produit un refus explicite et sa somme reste identique. Une note UTF-8 peut toujours être modifiée puis annulée, avec retour aux octets d’origine.
+
+**Code.** [Simulation et annulation](https://github.com/9Chrk/agent-brain/blob/dd74946b35677425b7224e77e1ffab3f1b4b13bc/vault-keeper/crates/vk-vault/src/lib.rs#L253-L268) · [Lecture de la note](https://github.com/9Chrk/agent-brain/blob/dd74946b35677425b7224e77e1ffab3f1b4b13bc/vault-keeper/crates/vk-vault/src/lib.rs#L602-L605) · [Écriture](https://github.com/9Chrk/agent-brain/blob/dd74946b35677425b7224e77e1ffab3f1b4b13bc/vault-keeper/crates/vk-vault/src/lib.rs#L472-L483).
+
+### VK-44 — Une insertion Markdown peut viser la mauvaise rubrique
+
+`insert_under` cherche la première occurrence textuelle du titre puis la prochaine ligne commençant par `## `. Cette recherche accepte un préfixe de titre et ne distingue pas les blocs de code du corps Markdown.
+
+**Impact.** Une mise à jour apparaît sous un autre titre ou dans un exemple de code.
+
+**Travail à préparer.** Identifier les titres de niveau deux hors frontmatter et hors blocs de code, comparer le libellé complet et insérer selon les limites de la rubrique.
+
+**Acceptation.** Dans une note de test qui contient des titres au préfixe commun et un exemple de code avec un pseudo-titre, vérifier que l’aperçu et l’écriture visent la rubrique exacte et préservent les autres blocs.
+
+**Code.** [Insertion Markdown](https://github.com/9Chrk/agent-brain/blob/dd74946b35677425b7224e77e1ffab3f1b4b13bc/vault-keeper/crates/vk-vault/src/render.rs#L292-L331).
+
+### VK-45 — Le rendu YAML peut changer le type d’une propriété textuelle
+
+Le plan crée des propriétés textuelles pour le titre et le résumé. Le rendu déduit le type du contenu de la chaîne. Il traite notamment les valeurs encadrées de crochets comme des listes déjà sérialisées et laisse certains nombres ou booléens apparents sans guillemets.
+
+**Impact.** Obsidian peut interpréter un titre ou un résumé comme une liste, un nombre ou un booléen.
+
+**Travail à préparer.** Transporter jusqu’au sérialiseur le type attendu des métadonnées, en particulier la différence entre du texte et la liste des tags.
+
+**Acceptation.** Relire le frontmatter généré avec un parseur YAML. Les titres ou résumés avec crochets ou ressemblant à des nombres ou booléens doivent rester des chaînes. `tags` doit rester une liste.
+
+**Code.** [Métadonnées du plan](https://github.com/9Chrk/agent-brain/blob/dd74946b35677425b7224e77e1ffab3f1b4b13bc/vault-keeper/crates/vk-plan/src/lib.rs#L65-L78) · [Rendu du frontmatter](https://github.com/9Chrk/agent-brain/blob/dd74946b35677425b7224e77e1ffab3f1b4b13bc/vault-keeper/crates/vk-vault/src/render.rs#L206-L235).
+
+### VK-46 — Une commande Git intermédiaire peut échouer sans arrêter la sauvegarde
+
+Le lanceur renvoie le statut du processus même lorsque Git sort en erreur. Les chemins de sauvegarde et de snapshot ignorent les statuts de `init`, `add`, `status` et `diff --cached --name-only` lorsqu’ils exécutent ces commandes. Le moteur peut alors annoncer qu’il n’y a rien à sauvegarder sur la seule base d’une sortie vide ou continuer avec l’index déjà en place.
+
+**Impact.** L’index peut être incomplet ou la sauvegarde peut être présentée comme inutile.
+
+**Travail à préparer.** Vérifier le statut de chaque commande. Interpréter la sortie de `status` et de `diff --cached --name-only` après une exécution réussie et interrompre la suite de la sauvegarde si un prérequis a échoué.
+
+**Acceptation.** Avec un Git simulé, couvrir init, ajout et lecture d’index en échec. Le résultat doit nommer l’étape en défaut et empêcher tout commit ou push de l’index incomplet.
+
+**Code.** [Statut du sous-processus](https://github.com/9Chrk/agent-brain/blob/dd74946b35677425b7224e77e1ffab3f1b4b13bc/vault-keeper/crates/vk-agents/src/lib.rs#L151-L176) · [Snapshot et sauvegarde](https://github.com/9Chrk/agent-brain/blob/dd74946b35677425b7224e77e1ffab3f1b4b13bc/vault-keeper/crates/vk-agents/src/git.rs#L70-L119) · [Suite de la sauvegarde](https://github.com/9Chrk/agent-brain/blob/dd74946b35677425b7224e77e1ffab3f1b4b13bc/vault-keeper/crates/vk-engine/src/backup.rs#L80-L99).
+
+### VK-47 — Le filtrage anticipé peut court-circuiter l’ordre des règles
+
+Avant la conversion, le moteur cherche une règle `skip` qui correspond au nom. Cette recherche peut trouver une règle située après une autre règle applicable. Le routeur principal parcourt les règles dans l’ordre et tient compte de la destination imposée. L’étape anticipée et la décision finale peuvent donc diverger.
+
+**Impact.** Un document peut être ignoré malgré une règle prioritaire ou une destination imposée.
+
+**Travail à préparer.** Conserver une seule règle de priorité. Limiter le rejet anticipé aux cas où il est certain de reproduire la décision du routeur principal.
+
+**Acceptation.** Vérifier dans un profil de test deux règles qui se recouvrent, puis une source dont la destination est imposée. Le diagnostic et l’ingestion doivent appliquer le même ordre de décision.
+
+**Code.** [Contrôle anticipé](https://github.com/9Chrk/agent-brain/blob/dd74946b35677425b7224e77e1ffab3f1b4b13bc/vault-keeper/crates/vk-engine/src/pipeline.rs#L324-L343) · [Routage du job](https://github.com/9Chrk/agent-brain/blob/dd74946b35677425b7224e77e1ffab3f1b4b13bc/vault-keeper/crates/vk-engine/src/pipeline.rs#L432-L470) · [Priorité du routeur](https://github.com/9Chrk/agent-brain/blob/dd74946b35677425b7224e77e1ffab3f1b4b13bc/vault-keeper/crates/vk-route/src/lib.rs#L58-L90).
+
+### VK-48 — La clé d’un fournisseur reste liée à son seul identifiant
+
+Le trousseau stocke la clé sous l’identifiant du fournisseur. Le rechargement du profil vide le cache et le constructeur d’API reprend la clé du même identifiant. Le cycle de vie de la clé suit donc l’identifiant même quand l’origine change ou quand une configuration est retirée puis recréée.
+
+**Impact.** Une nouvelle configuration peut réutiliser une clé prévue pour l’ancienne origine.
+
+**Travail à préparer.** Demander de confirmer ou de remplacer la clé lors d’un changement d’origine ou de protocole d’API. Rendre explicite le choix de conserver ou de supprimer la clé au retrait du fournisseur.
+
+**Acceptation.** Avec un trousseau mémoire et un fournisseur simulé, un changement d’origine exige la confirmation de la clé avant l’appel. Un changement de libellé seul conserve la configuration de la clé.
+
+**Code.** [Stockage de la clé](https://github.com/9Chrk/agent-brain/blob/dd74946b35677425b7224e77e1ffab3f1b4b13bc/vault-keeper/crates/vk-secrets/src/lib.rs#L78-L101) · [Rechargement](https://github.com/9Chrk/agent-brain/blob/dd74946b35677425b7224e77e1ffab3f1b4b13bc/vault-keeper/crates/vk-engine/src/lib.rs#L274-L291) · [Construction du fournisseur](https://github.com/9Chrk/agent-brain/blob/dd74946b35677425b7224e77e1ffab3f1b4b13bc/vault-keeper/crates/vk-engine/src/lib.rs#L673-L701).
+
+### VK-49 — Un prix inconnu est compté comme nul dans le plafond cloud
+
+Le catalogue renvoie zéro lorsqu’un prix manque. Les estimations d’admission et la comptabilisation après appel utilisent ce même calcul. Le catalogue livré contient des prix zéro explicites pour des modèles locaux, et la représentation du coût ne distingue pas ces prix d’un modèle cloud absent du catalogue.
+
+**Impact.** Un modèle payant sans tarif configuré peut continuer à consommer malgré un plafond en dollars.
+
+**Travail à préparer.** Représenter un tarif inconnu et définir son traitement sous un plafond monétaire, avec un prix explicite ou une politique choisie pour le fournisseur.
+
+**Acceptation.** Sur un fournisseur simulé, couvrir un modèle sans tarif, un modèle déclaré gratuit et un modèle avec tarif. Vérifier leurs états d’admission et leurs coûts enregistrés.
+
+**Code.** [Calcul de prix](https://github.com/9Chrk/agent-brain/blob/dd74946b35677425b7224e77e1ffab3f1b4b13bc/vault-keeper/crates/vk-llm/src/pricing.rs#L30-L41) · [Catalogue livré](https://github.com/9Chrk/agent-brain/blob/dd74946b35677425b7224e77e1ffab3f1b4b13bc/vault-keeper/presets/pricing.toml#L12-L22) · [Estimation](https://github.com/9Chrk/agent-brain/blob/dd74946b35677425b7224e77e1ffab3f1b4b13bc/vault-keeper/crates/vk-engine/src/actions.rs#L356-L366) · [Admission et comptabilisation](https://github.com/9Chrk/agent-brain/blob/dd74946b35677425b7224e77e1ffab3f1b4b13bc/vault-keeper/crates/vk-engine/src/budget.rs#L20-L65).
+
+### VK-50 — La réservation du budget est inférieure à la sortie autorisée
+
+L’estimation commune réserve la moitié du maximum de sortie demandé. Le budget admet l’appel d’après cette estimation, alors que le fournisseur HTTP peut produire jusqu’au maximum demandé. L’usage est réglé après l’appel.
+
+**Impact.** Un appel admis près du plafond peut le dépasser même avec un tarif renseigné.
+
+**Travail à préparer.** Pour un plafond strict, réserver une borne explicite pour l’entrée et la sortie, et adapter la sortie autorisée si nécessaire. Décrire le niveau de garantie offert par chaque type de fournisseur.
+
+**Acceptation.** Avec un fournisseur simulé et un budget proche de sa limite, vérifier le comportement d’une réponse à la longueur maximale et la libération de la réservation après l’appel.
+
+**Code.** [Réservation de sortie](https://github.com/9Chrk/agent-brain/blob/dd74946b35677425b7224e77e1ffab3f1b4b13bc/vault-keeper/crates/vk-types/src/provider.rs#L50-L63) · [Admission et comptabilisation](https://github.com/9Chrk/agent-brain/blob/dd74946b35677425b7224e77e1ffab3f1b4b13bc/vault-keeper/crates/vk-engine/src/budget.rs#L20-L65) · [Paramètres du fournisseur HTTP](https://github.com/9Chrk/agent-brain/blob/dd74946b35677425b7224e77e1ffab3f1b4b13bc/vault-keeper/crates/vk-llm/src/providers.rs#L107-L122).
+
+### VK-51 — Un fournisseur HTTP sans télémétrie peut être compté comme mesuré à zéro
+
+Les champs de jetons manquants ou illisibles sont ramenés à zéro. Le fournisseur construit ensuite un enregistrement marqué `measured: true` et la base additionne les compteurs d’entrée et de sortie pour le budget. Une réponse métier valide peut donc fournir une ligne d’usage à zéro avec un statut mesuré.
+
+**Impact.** Les quotas de jetons et l’historique d’usage peuvent sous-estimer les appels.
+
+**Travail à préparer.** Distinguer les compteurs présents, partiels et absents. Utiliser une estimation identifiée ou exposer l’absence de mesure selon la politique du quota.
+
+**Acceptation.** Sur un endpoint simulé renvoyant une réponse métier valide, vérifier les cas sans télémétrie, à télémétrie partielle et avec des zéros explicites. Le statut et le calcul du quota reflètent chaque cas.
+
+**Code.** [Valeur par défaut](https://github.com/9Chrk/agent-brain/blob/dd74946b35677425b7224e77e1ffab3f1b4b13bc/vault-keeper/crates/vk-llm/src/providers.rs#L49-L56) · [Construction de l’usage](https://github.com/9Chrk/agent-brain/blob/dd74946b35677425b7224e77e1ffab3f1b4b13bc/vault-keeper/crates/vk-llm/src/providers.rs#L137-L183) · [Agrégat des jetons](https://github.com/9Chrk/agent-brain/blob/dd74946b35677425b7224e77e1ffab3f1b4b13bc/vault-keeper/crates/vk-queue/src/budget.rs#L67-L73).
+
+### VK-52 — Le repli HTTP peut démarrer après l’annulation de l’appel
+
+Le fournisseur OpenAI-compatible renvoie une requête en mode JSON simple après un statut HTTP 400. L’enveloppe d’annulation peut rendre la main au demandeur pendant que le thread poursuit l’appel en cours. Le thread ne vérifie pas l’annulation entre la première réponse et le repli.
+
+**Impact.** Une requête supplémentaire peut partir après le retour de l’action d’annulation.
+
+**Travail à préparer.** Vérifier l’annulation avant tout nouvel envoi et réserver le repli aux refus explicites du format structuré. Utiliser une échéance commune aux deux tentatives.
+
+**Acceptation.** Avec un endpoint simulé, annuler pendant une réponse 400 retardée et vérifier qu’aucun second envoi ne démarre. Vérifier aussi qu’un refus de format explicite permet le repli quand l’appel est actif.
+
+**Code.** [Repli HTTP](https://github.com/9Chrk/agent-brain/blob/dd74946b35677425b7224e77e1ffab3f1b4b13bc/vault-keeper/crates/vk-llm/src/providers.rs#L127-L135) · [Lancement du thread](https://github.com/9Chrk/agent-brain/blob/dd74946b35677425b7224e77e1ffab3f1b4b13bc/vault-keeper/crates/vk-llm/src/providers.rs#L209-L223) · [Retour d’annulation](https://github.com/9Chrk/agent-brain/blob/dd74946b35677425b7224e77e1ffab3f1b4b13bc/vault-keeper/crates/vk-types/src/provider.rs#L66-L87).
+
+### VK-53 — L’ouverture SQLite modifie le schéma avant de vérifier sa compatibilité
+
+L’ouverture initialise les schémas principal et de recherche avant de vérifier `user_version` et `meta.schema`. La migration v1 vers v2 ouvre ensuite une transaction différée, lit la structure et tente de prendre un verrou d’écriture. Deux connexions peuvent observer la même structure avant que l’une doive promouvoir sa transaction.
+
+**Impact.** Un ancien binaire peut modifier une base qu’il refuse ensuite, et deux démarrages peuvent se gêner pendant une migration.
+
+**Travail à préparer.** Vérifier les versions avant toute modification persistante. Sérialiser la lecture de l’état et l’écriture de migration dans une transaction qui réserve le verrou d’écriture dès le début.
+
+**Acceptation.** L’ouverture d’une base de test issue d’une version ultérieure est refusée et laisse intacts schéma, versions et mode de journal. Deux ouvertures simultanées d’une base v1 aboutissent à une base v2 avec ses lignes et index conservés.
+
+**Code.** [Migration et ouverture](https://github.com/9Chrk/agent-brain/blob/dd74946b35677425b7224e77e1ffab3f1b4b13bc/vault-keeper/crates/vk-queue/src/lib.rs#L112-L163) · [Schéma de recherche](https://github.com/9Chrk/agent-brain/blob/dd74946b35677425b7224e77e1ffab3f1b4b13bc/vault-keeper/crates/vk-queue/src/search.rs#L15-L39) · [Test de migration existant](https://github.com/9Chrk/agent-brain/blob/dd74946b35677425b7224e77e1ffab3f1b4b13bc/vault-keeper/crates/vk-queue/src/lib.rs#L1118-L1142).
+
+### VK-54 — L’adaptateur Codex peut choisir un fragment de la réponse structurée
+
+L’adaptateur cherche une accolade en remontant depuis la fin de stdout et retient le premier objet avec plus d’un champ. Un objet imbriqué peut donc être retenu avant l’objet qui l’englobe. Cette condition écarte aussi le résultat à un champ demandé par le test de connexion.
+
+**Impact.** Une réponse exploitable peut être rejetée ou interprétée comme un résultat incomplet.
+
+**Travail à préparer.** Sélectionner la réponse finale structurée à sa racine selon le format de sortie de l’agent et vérifier sa conformité au schéma demandé.
+
+**Acceptation.** Avec une sortie Codex simulée, couvrir un objet à un champ, une réponse avec des notes ou des liens imbriqués et une réponse accompagnée de messages de diagnostic.
+
+**Code.** [Sélection de l’objet](https://github.com/9Chrk/agent-brain/blob/dd74946b35677425b7224e77e1ffab3f1b4b13bc/vault-keeper/crates/vk-agents/src/adapters.rs#L164-L172) · [Test de connexion](https://github.com/9Chrk/agent-brain/blob/dd74946b35677425b7224e77e1ffab3f1b4b13bc/vault-keeper/crates/vk-engine/src/lib.rs#L704-L720) · [Jeu de test actuel](https://github.com/9Chrk/agent-brain/blob/dd74946b35677425b7224e77e1ffab3f1b4b13bc/vault-keeper/crates/vk-agents/src/tests.rs#L220-L230).
+
+### VK-55 — Un agent peut échouer après avoir produit une sortie acceptée
+
+Le contrôle partagé rejette un code de sortie non nul seulement si stdout est vide. Lorsqu’une sortie non vide contient un JSON utilisable, plusieurs adaptateurs poursuivent l’analyse. Le lecteur borné ne transmet pas d’indication explicite de troncature.
+
+**Impact.** Une sortie partielle peut être traitée comme le résultat d’un processus arrivé à terme.
+
+**Travail à préparer.** Valider le statut et l’intégralité de la sortie avant de publier le résultat. Prévoir un traitement spécifique uniquement si le format d’un adaptateur garantit explicitement un autre statut de succès.
+
+**Acceptation.** Avec des doubles locaux, retourner un JSON valide suivi d’un code en erreur, puis une réponse qui dépasse la limite de lecture. Dans les deux cas, vérifier que le moteur reçoit une erreur exploitable.
+
+**Code.** [Contrôle du processus](https://github.com/9Chrk/agent-brain/blob/dd74946b35677425b7224e77e1ffab3f1b4b13bc/vault-keeper/crates/vk-agents/src/adapters.rs#L65-L71) · [Exemple d’analyse](https://github.com/9Chrk/agent-brain/blob/dd74946b35677425b7224e77e1ffab3f1b4b13bc/vault-keeper/crates/vk-agents/src/adapters.rs#L164-L172) · [Limite de lecture](https://github.com/9Chrk/agent-brain/blob/dd74946b35677425b7224e77e1ffab3f1b4b13bc/vault-keeper/crates/vk-agents/src/lib.rs#L139-L150).
+
+### VK-56 — Le récapitulatif de session ne couvre que le dernier segment capturé
+
+La décision de produire un récapitulatif à `PreCompact` ou `SessionEnd` utilise le nombre total de tours, mais le job reçoit uniquement ceux qui suivent le dernier checkpoint. Il peut même être créé avec un texte vide lorsque le curseur est en fin de transcript. Le prompt demande ensuite une synthèse de la session sur la seule base de ce texte.
+
+**Impact.** Les décisions du début de session peuvent manquer malgré des captures intermédiaires réussies.
+
+**Travail à préparer.** Construire un contexte de récapitulatif borné couvrant toute la session, distinct du contexte d’extraction incrémentale. Sans contenu disponible, signaler l’absence de récapitulatif et éviter l’appel au modèle.
+
+**Acceptation.** Après plusieurs `Stop` aboutis, déclencher `SessionEnd` sans nouveau tour. Le récapitulatif conserve les décisions de début et de fin de session et ne relance pas l’extraction des faits précédents.
+
+**Code.** [Décision de récapituler](https://github.com/9Chrk/agent-brain/blob/dd74946b35677425b7224e77e1ffab3f1b4b13bc/vault-keeper/crates/vk-ingest/src/capture.rs#L177-L187) · [Contexte soumis](https://github.com/9Chrk/agent-brain/blob/dd74946b35677425b7224e77e1ffab3f1b4b13bc/vault-keeper/crates/vk-engine/src/capture.rs#L123-L175) · [Prompt du récapitulatif](https://github.com/9Chrk/agent-brain/blob/dd74946b35677425b7224e77e1ffab3f1b4b13bc/vault-keeper/crates/vk-engine/src/capture.rs#L267-L282).
+
+### VK-57 — Un premier scan interrompu peut laisser un index partiel considéré comme prêt
+
+Le premier scan valide les entrées une par une. Une erreur peut interrompre ce scan après une première insertion. Une recherche suivante initialise l’index seulement lorsque son nombre d’entrées vaut zéro. Une seule note enregistrée suffit donc à masquer un premier scan incomplet.
+
+**Impact.** La recherche peut omettre des notes jusqu’à une réindexation explicite.
+
+**Travail à préparer.** Enregistrer l’achèvement d’un scan par coffre et par racine, ou publier une génération complète de l’index. Exposer l’état partiel et reprendre le scan selon le cas.
+
+**Acceptation.** Interrompre le premier scan d’un coffre temporaire après la première note. La recherche suivante reprend le scan ou affiche l’état incomplet, et la recherche retrouve toutes les notes après reprise.
+
+**Code.** [Scan et initialisation](https://github.com/9Chrk/agent-brain/blob/dd74946b35677425b7224e77e1ffab3f1b4b13bc/vault-keeper/crates/vk-engine/src/search.rs#L86-L141) · [Transaction par note](https://github.com/9Chrk/agent-brain/blob/dd74946b35677425b7224e77e1ffab3f1b4b13bc/vault-keeper/crates/vk-queue/src/search.rs#L107-L130).
+
+### VK-58 — Le jardinage automatique peut laisser l’index dans l’état d’avant l’ajout de liens
+
+L’étape Apply actualise l’index. L’étape Garden peut ensuite modifier les notes par un plan d’ajout de liens, journaliser l’écriture et avancer sans réindexer les chemins modifiés. Le texte indexé conserve la cible des wikiliens après normalisation.
+
+**Impact.** Le texte recherché peut différer du Markdown effectivement enregistré.
+
+**Travail à préparer.** Mettre à jour l’index pour les chemins écrits lors du jardinage, y compris au moment de reprendre un checkpoint d’écriture déjà effectué.
+
+**Acceptation.** Comparer le texte indexé et le Markdown après application et jardinage sur un coffre temporaire. Refaire la comparaison après une reprise contrôlée entre l’écriture et l’actualisation de l’index.
+
+**Code.** [Enchaînement Apply et Garden](https://github.com/9Chrk/agent-brain/blob/dd74946b35677425b7224e77e1ffab3f1b4b13bc/vault-keeper/crates/vk-engine/src/pipeline.rs#L663-L706) · [Normalisation des wikiliens](https://github.com/9Chrk/agent-brain/blob/dd74946b35677425b7224e77e1ffab3f1b4b13bc/vault-keeper/crates/vk-engine/src/search.rs#L18-L21) · [Actualisation des chemins](https://github.com/9Chrk/agent-brain/blob/dd74946b35677425b7224e77e1ffab3f1b4b13bc/vault-keeper/crates/vk-engine/src/search.rs#L188-L207).
+
+### VK-59 — La recherche mélange d’anciens résultats avec le filtre courant
+
+La requête transmet le coffre choisi et limite le retour à 40 notes. Après un changement de coffre, la recherche en direct peut sortir parce que le texte égale `lastSubmitted.current`. Les tours affichés sont alors filtrés côté écran, même quand les résultats disponibles sont ceux d’un autre coffre ou seulement les premiers résultats globaux. Par ailleurs, si deux recherches distinctes se chevauchent, la réponse la plus ancienne est ignorée alors que son tour peut rester affiché avec `hits: null`.
+
+**Impact.** En sélectionnant un coffre, des notes présentes peuvent manquer et un ancien tour peut rester en chargement.
+
+**Travail à préparer.** Identifier chaque requête par son texte et son périmètre, relancer le tour courant lors d’un changement de coffre et terminer les tours conservés, y compris quand une recherche est abandonnée.
+
+**Acceptation.** Sur un index de test, changer de coffre et revenir à « Tous les coffres » à texte identique. Vérifier les résultats contre une requête fraîche. Avec deux réponses simulées qui se terminent dans l’ordre inverse, chaque tour conservé affiche un résultat, une erreur ou une recherche interrompue.
+
+**Code.** [Requête et déclenchement](https://github.com/9Chrk/agent-brain/blob/dd74946b35677425b7224e77e1ffab3f1b4b13bc/vault-keeper/app/ui/src/features/search/Search.tsx#L95-L136) · [Résultats affichés](https://github.com/9Chrk/agent-brain/blob/dd74946b35677425b7224e77e1ffab3f1b4b13bc/vault-keeper/app/ui/src/features/search/Search.tsx#L375-L406).
+
+### VK-60 — L’envoi en Inbox perd la révision du plan affiché
+
+L’aperçu de revue contient l’empreinte du plan. Le bouton et le raccourci d’approbation la transmettent, tandis que leurs équivalents « Envoyer en Inbox » transmettent seulement l’identifiant du job. La commande Tauri accepte pourtant `expected_revision`. Sans cette valeur, le moteur relit le plan courant, le redirige et peut l’appliquer. La comparaison lors de la prise du job continue à protéger la version lue par le moteur pendant l’action.
+
+**Impact.** Une décision prise sur un aperçu ancien peut appliquer la version courante du plan.
+
+**Travail à préparer.** Faire passer la révision de l’aperçu dans le contrat TypeScript et dans les deux points d’entrée de l’action. Présenter le conflit de révision avec un accès au nouvel aperçu.
+
+**Acceptation.** En test de contrat, changer le plan entre son affichage et l’action Inbox. Le bouton et le raccourci doivent tous deux refuser la révision périmée avant écriture. La version à jour doit pouvoir être envoyée.
+
+**Code.** [Actions de revue](https://github.com/9Chrk/agent-brain/blob/dd74946b35677425b7224e77e1ffab3f1b4b13bc/vault-keeper/app/ui/src/features/review/Review.tsx#L215-L223) · [Boutons de revue](https://github.com/9Chrk/agent-brain/blob/dd74946b35677425b7224e77e1ffab3f1b4b13bc/vault-keeper/app/ui/src/features/review/Review.tsx#L300-L305) · [Pont TypeScript](https://github.com/9Chrk/agent-brain/blob/dd74946b35677425b7224e77e1ffab3f1b4b13bc/vault-keeper/app/ui/src/ipc/api.ts#L341-L347) · [Commande Rust](https://github.com/9Chrk/agent-brain/blob/dd74946b35677425b7224e77e1ffab3f1b4b13bc/vault-keeper/app/src-tauri/src/lib.rs#L121-L136) · [Contrôle de révision](https://github.com/9Chrk/agent-brain/blob/dd74946b35677425b7224e77e1ffab3f1b4b13bc/vault-keeper/crates/vk-engine/src/lib.rs#L863-L886) · [Redirection du plan](https://github.com/9Chrk/agent-brain/blob/dd74946b35677425b7224e77e1ffab3f1b4b13bc/vault-keeper/crates/vk-engine/src/lib.rs#L898-L909).
+
+### VK-61 — Le lecteur de capture ignore les messages du rollout Codex vérifié
+
+Le guide inclut `~/.codex/hooks.json` dans la migration. Le script d’installation affiche le bloc Claude Code et laisse l’enveloppe Codex à adapter. Vault Keeper lit des enregistrements racine `user` ou `assistant` avec `message.content`. Sur la révision Codex amont vérifiée, le hook expose le chemin du rollout et les messages JSONL sont des `response_item` dont le rôle et le contenu sont dans `payload`. Le lecteur Vault Keeper ignore ces enregistrements.
+
+**Impact.** Une installation suivant le guide peut laisser les conversations Codex sans capture.
+
+**Travail à préparer.** Fournir un gabarit pour chaque client pris en charge et versionner les contrats d’enveloppe et de transcript dans des fixtures synthétiques.
+
+**Acceptation.** Avec des données d’essai, vérifier que le hook `Stop` de chaque client documenté produit exactement un job contenant les tours attendus. Un format inconnu doit produire un diagnostic distinct.
+
+**Code.** [Guide d’installation](https://github.com/9Chrk/agent-brain/blob/dd74946b35677425b7224e77e1ffab3f1b4b13bc/vault-keeper/INSTALL.md#L73-L91) · [Sortie de l’installateur](https://github.com/9Chrk/agent-brain/blob/dd74946b35677425b7224e77e1ffab3f1b4b13bc/agent-config/hooks/install-vk-hooks.sh#L13-L16) · [Enveloppe attendue](https://github.com/9Chrk/agent-brain/blob/dd74946b35677425b7224e77e1ffab3f1b4b13bc/vault-keeper/crates/vk-cli/src/capture.rs#L60-L81) · [Format du transcript](https://github.com/9Chrk/agent-brain/blob/dd74946b35677425b7224e77e1ffab3f1b4b13bc/vault-keeper/crates/vk-ingest/src/capture.rs#L105-L130) · [Chemin de transcript côté Codex](https://github.com/openai/codex/blob/8c04e2529c7793ab55d4d29457f2aef3fbdb4125/codex-rs/core/src/session/mod.rs#L6448-L6462) · [Messages JSONL de test côté Codex](https://github.com/openai/codex/blob/8c04e2529c7793ab55d4d29457f2aef3fbdb4125/codex-rs/memories/write/src/rollout_input_tests.rs#L6-L40).
+
+### VK-62 — Un hook de capture peut échouer sans diagnostic local visible
+
+Le wrapper sort silencieusement si `vk` est absent et masque la sortie d’erreur par défaut. La CLI traite également certaines erreurs d’entrée ou de démarrage en sortant avec succès pour éviter de perturber le client hôte. Ces chemins rendent un incident difficile à distinguer d’un événement volontairement ignoré.
+
+**Impact.** Une capture attendue peut manquer sans explication dans l’application.
+
+**Travail à préparer.** Conserver un résultat non bloquant pour le client et émettre un diagnostic local borné sans copier le contenu des conversations.
+
+**Acceptation.** Sur un profil de test, couvrir un binaire absent, une enveloppe incomplète et une file indisponible. Le client continue de fonctionner et le diagnostic distingue ces états d’une capture réussie ou ignorée.
+
+**Code.** [Wrapper de capture](https://github.com/9Chrk/agent-brain/blob/dd74946b35677425b7224e77e1ffab3f1b4b13bc/agent-config/hooks/vk-capture.sh#L7-L19) · [Sortie CLI](https://github.com/9Chrk/agent-brain/blob/dd74946b35677425b7224e77e1ffab3f1b4b13bc/vault-keeper/crates/vk-cli/src/capture.rs#L108-L125).
+
+### VK-63 — Le tag de release et la version du paquet sont définis séparément
+
+Le workflow se déclenche sur `vk-v*` et reprend le tag dans le titre de la release. Le bundle Tauri lit sa version dans `tauri.conf.json` et les binaires Rust utilisent la version du workspace. Le workflow ne compare pas ces versions avant de produire les installateurs. Il produit séparément les sommes de contrôle, qui vérifient l’intégrité des fichiers distribués.
+
+**Impact.** Une release peut contenir un installateur dont la version diffère de celle annoncée.
+
+**Travail à préparer.** Contrôler au début du workflow que le tag correspond à la version des manifestes utilisés pour les paquets et les binaires distribués.
+
+**Acceptation.** Sur une release de test, un tag en désaccord avec les manifestes bloque la production du brouillon. En cas d’accord, vérifier la version dans les métadonnées des installateurs des trois OS, puis vérifier leurs sommes publiées.
+
+**Code.** [Déclencheur et publication](https://github.com/9Chrk/agent-brain/blob/dd74946b35677425b7224e77e1ffab3f1b4b13bc/.github/workflows/vault-keeper-release.yml#L6-L49) · [Version Tauri](https://github.com/9Chrk/agent-brain/blob/dd74946b35677425b7224e77e1ffab3f1b4b13bc/vault-keeper/app/src-tauri/tauri.conf.json#L1-L10) · [Version du workspace](https://github.com/9Chrk/agent-brain/blob/dd74946b35677425b7224e77e1ffab3f1b4b13bc/vault-keeper/Cargo.toml#L5-L15).
+
+### VK-64 — Le réglage `app.updates` ne déclenche aucune mise à jour
+
+Le profil désérialise `app.updates` et le décrit comme un choix de mises à jour automatiques, désactivé par défaut. Le démarrage Tauri ne charge aucun module de mise à jour et la configuration du bundle ne définit aucun canal. L’installation documentée passe par le téléchargement manuel depuis les Releases GitHub.
+
+**Impact.** Un profil peut annoncer une préférence de mise à jour sans effet sur la version installée.
+
+**Travail à préparer.** Documenter le parcours manuel de mise à jour et le statut du champ dans le profil. Si un mécanisme est ajouté, aligner la documentation sur le comportement mesuré et vérifier la compatibilité des profils existants.
+
+**Acceptation.** Installer deux versions successives avec un profil et une base d’essai, vérifier leur version effective et la conservation des données. Tant que le parcours reste manuel, aucune interface ou documentation ne doit indiquer que `app.updates` active un téléchargement automatique.
+
+**Code.** [Champ du profil](https://github.com/9Chrk/agent-brain/blob/dd74946b35677425b7224e77e1ffab3f1b4b13bc/vault-keeper/crates/vk-config/src/lib.rs#L506-L512) · [Plugins au démarrage](https://github.com/9Chrk/agent-brain/blob/dd74946b35677425b7224e77e1ffab3f1b4b13bc/vault-keeper/app/src-tauri/src/lib.rs#L553-L578) · [Configuration du bundle](https://github.com/9Chrk/agent-brain/blob/dd74946b35677425b7224e77e1ffab3f1b4b13bc/vault-keeper/app/src-tauri/tauri.conf.json#L36-L51) · [Installation distribuée](https://github.com/9Chrk/agent-brain/blob/dd74946b35677425b7224e77e1ffab3f1b4b13bc/vault-keeper/INSTALL.md#L3-L11).
