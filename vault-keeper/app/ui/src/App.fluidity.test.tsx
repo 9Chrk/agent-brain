@@ -58,6 +58,9 @@ vi.mock("./features/routing/Routing", () => ({
 vi.mock("./features/llm/Llm", () => ({
   Llm: () => <div data-test="llm-body">Modèles body</div>,
 }));
+vi.mock("./features/settings/Settings", () => ({
+  Settings: () => <div data-test="settings-body">Réglages body</div>,
+}));
 
 import { App } from "./App";
 
@@ -159,6 +162,61 @@ describe("Fluidité de navigation (Decode sections + keep-alive Cortex & Recherc
       expect(counters.searchActive.at(-1)).toBe(false);
       expect(host.querySelectorAll("h1")).toHaveLength(1);
       expect(host.querySelector("h1")?.textContent).toContain("Ton cortex");
+    } finally {
+      act(() => root.unmount());
+      host.remove();
+    }
+  });
+
+  it("propose un retour en un clic vers « Comment ça marche » à l'étape exacte après un saut vers une section", async () => {
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+
+    try {
+      await act(async () => {
+        root.render(<App />);
+      });
+
+      // Ouvre Réglages puis l'onglet « Comment ça marche »
+      const settingsBtn = Array.from(host.querySelectorAll<HTMLButtonElement>("button.nav")).find((b) => b.textContent?.trim() === "Réglages")!;
+      await act(async () => {
+        settingsBtn.click();
+      });
+      const howtoTab = Array.from(host.querySelectorAll<HTMLButtonElement>("button.page-tab")).find((b) => b.textContent?.trim() === "Comment ça marche")!;
+      await act(async () => {
+        howtoTab.click();
+      });
+      expect(host.querySelector('[data-screen-ready="howto"]')).not.toBeNull();
+
+      // Sélectionne l'étape « Routage : où ça va ? » puis clique sur le lien « Aiguillage → »
+      const stepBtns = host.querySelectorAll<HTMLButtonElement>(".howto-node");
+      const routingStepIdx = Array.from(stepBtns).findIndex((b) => /routage/i.test(b.getAttribute("aria-label") ?? ""));
+      expect(routingStepIdx).toBeGreaterThanOrEqual(0);
+      await act(async () => {
+        stepBtns[routingStepIdx].click();
+      });
+      const jumpBtn = Array.from(host.querySelectorAll<HTMLButtonElement>(".howto-where button")).find((b) => /aiguillage/i.test(b.textContent ?? ""))!;
+      expect(jumpBtn).toBeTruthy();
+      await act(async () => {
+        jumpBtn.click();
+      });
+
+      // On est sur Aiguillage avec la pilule de retour visible
+      expect(host.querySelector('[data-screen-ready="routing"]')).not.toBeNull();
+      const returnPill = host.querySelector(".howto-return");
+      expect(returnPill).not.toBeNull();
+      expect(returnPill?.textContent).toContain("Revenir à « Comment ça marche »");
+      expect(returnPill?.textContent).toContain(`${routingStepIdx + 1}/`);
+
+      // Clic sur retour : revient sur Comment ça marche exactement à l'étape quittée et masque la pilule
+      await act(async () => {
+        host.querySelector<HTMLButtonElement>(".howto-return-go")!.click();
+      });
+      expect(host.querySelector('[data-screen-ready="howto"]')).not.toBeNull();
+      expect(host.querySelector(".howto-return")).toBeNull();
+      const activeStep = host.querySelector<HTMLButtonElement>('.howto-node[aria-current="step"]');
+      expect(activeStep?.getAttribute("aria-label")).toMatch(/routage/i);
     } finally {
       act(() => root.unmount());
       host.remove();

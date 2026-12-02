@@ -1,14 +1,28 @@
-/* Visite guidée : projecteur + bulle. Couleurs, rayons, durées : uniquement les tokens Obsidienne. */
-.tour { position: fixed; inset: 0; z-index: 1000; }
+/* Visite guidée : projecteur fluide (position + dimensions) + bulle. */
+.tour {
+  --tour-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --tour-morph: 380ms;
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+}
 .tour-block { position: absolute; inset: 0; }
-.tour-spot, .tour-veil { position: absolute; top: 0; left: 0; pointer-events: none; }
+.tour-spot, .tour-veil { position: fixed; top: 0; left: 0; pointer-events: none; }
 .tour-spot {
   border-radius: var(--radius);
   box-shadow: 0 0 0 9999px var(--scrim), 0 0 0 2px var(--signal), var(--signal-glow);
   opacity: 0;
-  transition: transform var(--motion) var(--ease-out), opacity var(--motion);
+  will-change: transform, width, height;
+  transition: opacity 220ms var(--ease-out);
 }
-.tour-veil { width: 100%; height: 100%; background: var(--scrim); opacity: 0; transition: opacity var(--motion); }
+.tour.is-morphing .tour-spot {
+  transition:
+    transform var(--tour-morph) var(--tour-ease),
+    width var(--tour-morph) var(--tour-ease),
+    height var(--tour-morph) var(--tour-ease),
+    opacity 220ms var(--ease-out);
+}
+.tour-veil { width: 100%; height: 100%; background: var(--scrim); opacity: 0; transition: opacity 220ms var(--ease-out); }
 .tour.is-shown .tour-spot, .tour.is-shown .tour-veil { opacity: 1; }
 .tour-bubble.panel {
   position: fixed; top: 0; left: 0; z-index: 2;
@@ -16,13 +30,25 @@
   border-color: var(--border-strong);
   box-shadow: var(--shadow-pop);
   opacity: 0;
-  transition: transform var(--motion) var(--ease-out), opacity var(--motion);
+  will-change: transform, opacity;
+  transition: opacity 220ms var(--ease-out);
+}
+.tour.is-morphing .tour-bubble.panel {
+  transition:
+    transform var(--tour-morph) var(--tour-ease),
+    opacity 220ms var(--ease-out);
 }
 .tour.is-shown .tour-bubble.panel { opacity: 1; }
 .tour-inner { position: relative; }
+.tour-step-content { animation: tour-step-in 220ms var(--tour-ease) both; }
+@keyframes tour-step-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
 .tour-bubble .panel-head h2 { text-transform: none; letter-spacing: 0; font: 600 14px var(--font-ui); color: var(--fg); }
 .tour-count { font-family: var(--font-mono); }
 .tour-body { margin: 0 0 var(--space-4); color: var(--fg-muted); line-height: 1.5; }
 @media (prefers-reduced-motion: reduce) {
-  .tour-spot, .tour-veil, .tour-bubble.panel { transition: none; }
+  .tour-spot, .tour-veil, .tour-bubble.panel, .tour.is-morphing .tour-spot, .tour.is-morphing .tour-bubble.panel { transition: none; }
+  .tour-step-content { animation: none; }
 }

@@ -19,14 +19,22 @@ import { Howto } from "./features/howto/Howto";
 
 const Onboarding = lazy(() => import("./features/onboarding/Onboarding").then((m) => ({ default: m.Onboarding })));
 
+export interface HowtoReturn {
+  stepIndex: number;
+  stepTitle: string;
+  total: number;
+}
+
 export interface ScreenProps {
-  go: (s: ScreenId, opts?: { jobId?: string }) => void;
+  go: (s: ScreenId, opts?: { jobId?: string; fromHowto?: HowtoReturn }) => void;
   ascii: boolean;
   setAscii: (v: boolean) => void;
   liquidGlass?: boolean;
   setLiquidGlass?: (v: boolean) => void;
   focusJobId?: string | null;
   clearFocusJob?: () => void;
+  /** Étape à restaurer en revenant sur « Comment ça marche ». */
+  howtoStep?: number | null;
   /** Faux quand l'écran est gardé monté en arrière-plan (Accueil / Recherche). */
   active?: boolean;
   /** Incrémenté à chaque retour sur l'écran (pour rejouer le décodage du titre). */

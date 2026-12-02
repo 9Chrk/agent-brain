@@ -473,3 +473,76 @@ button.stat-tile:hover { background: var(--hover); }
 
 /* Rendu différé natif des longues listes (File, Historique, Audit, Recherche) */
 .list > li, tbody > tr, .turn { content-visibility: auto; contain-intrinsic-size: auto 56px; }
+
+/* Pendant la visite guidée, fige la translation d'entrée de page pour une mesure cible exacte dès l'image 0 */
+.shell.tour-active .page-body { animation: none; }
+
+/* Pilule de retour vers « Comment ça marche » après avoir sauté vers un écran d'illustration */
+.howto-return {
+  position: fixed;
+  left: 50%;
+  bottom: 36px;
+  transform: translateX(-50%);
+  z-index: 30;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  max-width: calc(100vw - 32px);
+  padding: 4px 5px 4px 6px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--signal) 42%, var(--border-strong));
+  background: color-mix(in srgb, var(--bg-hi) 92%, transparent);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: var(--glass-inset), var(--shadow-pop);
+  animation: howto-ret-in var(--motion-slow) var(--ease-spring) both;
+}
+@keyframes howto-ret-in {
+  from { opacity: 0; transform: translate(-50%, 10px) scale(0.97); }
+  to { opacity: 1; transform: translate(-50%, 0) scale(1); }
+}
+.howto-return-go {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  border: 0;
+  background: none;
+  padding: 6px 10px;
+  border-radius: 999px;
+  color: var(--fg);
+  font: 500 12.5px/1.2 var(--font-ui);
+  cursor: pointer;
+  transition: background var(--motion-fast);
+}
+.howto-return-go:hover { background: var(--hover); }
+.howto-return-arrow { color: var(--signal); font-weight: 600; }
+.howto-return-meta {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--bg-sunken);
+  border: 1px solid var(--border);
+  color: var(--fg-muted);
+  font: 500 11px/1.2 var(--font-mono);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 240px;
+}
+.howto-return-close {
+  width: 26px;
+  height: 26px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--fg-muted);
+  font-size: 11px;
+  cursor: pointer;
+  transition: background var(--motion-fast), color var(--motion-fast);
+}
+.howto-return-close:hover { background: var(--hover); color: var(--fg); }
+@media (max-width: 640px) { .howto-return-meta { display: none; } }
+@media (prefers-reduced-motion: reduce) { .howto-return { animation: none; } }

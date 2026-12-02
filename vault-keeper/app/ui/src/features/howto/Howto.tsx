@@ -6,14 +6,28 @@ import "./howto.css";
 
 const STEP_MS = 4500;
 const reduced = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+let rememberedStep: number | null = null;
 
 /** Comment ça marche : un fichier avance d'étape en étape (contenu : steps.ts). */
-export function Howto({ go }: ScreenProps) {
+export function Howto({ go, howtoStep }: ScreenProps) {
   const n = HOWTO_STEPS.length;
   const calm = reduced();
-  const [i, setI] = useState(0);
-  const [playing, setPlaying] = useState(!calm);
+  const initial = howtoStep ?? rememberedStep;
+  const clampedInitial = initial !== null && initial >= 0 && initial < n ? initial : 0;
+  const [i, setI] = useState(clampedInitial);
+  const [playing, setPlaying] = useState(!calm && initial === null);
   const step = HOWTO_STEPS[i];
+
+  useEffect(() => {
+    if (howtoStep !== undefined && howtoStep !== null && howtoStep >= 0 && howtoStep < n) {
+      setI(howtoStep);
+      setPlaying(false);
+    }
+  }, [howtoStep, n]);
+
+  useEffect(() => {
+    rememberedStep = i;
+  }, [i]);
 
   useEffect(() => {
     if (!playing || calm) return;
@@ -24,6 +38,12 @@ export function Howto({ go }: ScreenProps) {
   const pick = (k: number) => {
     setPlaying(false);
     setI(Math.max(0, Math.min(n - 1, k)));
+  };
+
+  const inspectScreen = (page: string) => {
+    setPlaying(false);
+    rememberedStep = i;
+    go(page, { fromHowto: { stepIndex: i, stepTitle: step.title, total: n } });
   };
 
   return (
@@ -90,7 +110,7 @@ export function Howto({ go }: ScreenProps) {
               <span className="eyebrow">{HOWTO_UI.whereTitle}</span>
               <div className="row">
                 {step.where.map((w) => (
-                  <button key={w.page + w.label} className="btn btn-sm" onClick={() => go(w.page)}>
+                  <button key={w.page + w.label} className="btn btn-sm" onClick={() => inspectScreen(w.page)}>
                     {w.label} →
                   </button>
                 ))}

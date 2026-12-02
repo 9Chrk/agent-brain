@@ -3,7 +3,7 @@ import { AsciiBackground } from "./ascii/AsciiBackground";
 import { fxRipple, fxSweep } from "./ascii/bus";
 import { useVk } from "./store";
 import { fmtCost, fmtTokens, isTauri } from "./ipc/api";
-import { PAGES, SECTIONS, findPage, tabsOf, type ScreenId, type Section } from "./nav";
+import { PAGES, SECTIONS, findPage, tabsOf, type HowtoReturn, type ScreenId, type Section } from "./nav";
 import { Palette } from "./components/Palette";
 import { Splash } from "./components/Splash";
 import { Grain } from "./components/Grain";
@@ -67,6 +67,8 @@ function Shell() {
   const [visitKeys, setVisitKeys] = useState({ home: 0, search: 0 });
   const contentRef = useRef<HTMLElement>(null);
   const [focusJobId, setFocusJobId] = useState<string | null>(null);
+  const [howtoReturn, setHowtoReturn] = useState<HowtoReturn | null>(null);
+  const [howtoStep, setHowtoStep] = useState<number | null>(null);
   const [globalDrag, setGlobalDrag] = useState(false);
   const [palette, setPalette] = useState(false);
   const [ascii, setAscii] = useState<boolean>(() => readPref("vk.ascii", true));
@@ -115,12 +117,18 @@ function Shell() {
   screenRef.current = screen;
   const clearFocusJob = useCallback(() => setFocusJobId(null), []);
   const go = useCallback(
-    (s: ScreenId, opts?: { jobId?: string }) => {
+    (s: ScreenId, opts?: { jobId?: string; fromHowto?: HowtoReturn }) => {
       if (s !== screenRef.current) {
         fxSweep();
         if (s === "home" || s === "search") {
           setVisitKeys((k) => ({ ...k, [s]: k[s] + 1 }));
         }
+      }
+      if (opts?.fromHowto) {
+        setHowtoReturn(opts.fromHowto);
+        setHowtoStep(opts.fromHowto.stepIndex);
+      } else if (s === "howto") {
+        setHowtoReturn(null);
       }
       setScreen(s);
       if (s === "home") setMountedHome(true);
@@ -331,7 +339,7 @@ function Shell() {
     <>
       <AsciiBackground state={scene} enabled={ascii} suspended={fullCanvasScreen} />
       {liquidGlass && !fullCanvasScreen && <Grain />}
-      <div className={`shell${collapsed ? " side-collapsed" : ""}${sideAnim ? " side-anim" : ""}`}>
+      <div className={`shell${collapsed ? " side-collapsed" : ""}${sideAnim ? " side-anim" : ""}${tour.status === "active" ? " tour-active" : ""}`}>
         <header className="topbar" data-tauri-drag-region>
           <div className="brand" data-tauri-drag-region>
             <Logo size={22} />
@@ -489,6 +497,7 @@ function Shell() {
                             setLiquidGlass={setLiquidGlass}
                             focusJobId={focusJobId}
                             clearFocusJob={clearFocusJob}
+                            howtoStep={howtoStep}
                           />
                         </div>
                       </Suspense>
@@ -502,6 +511,28 @@ function Shell() {
         <div className="frame-marks" aria-hidden="true" />
         <Ticker />
       </div>
+      {howtoReturn && page.id !== "howto" && !firstRun && tour.status !== "active" && (
+        <div className="howto-return" role="region" aria-label="Retour au guide Comment ça marche">
+          <button type="button" className="howto-return-go" onClick={() => go("howto")}>
+            <span className="howto-return-arrow" aria-hidden="true">
+              ←
+            </span>
+            <span>Revenir à « Comment ça marche »</span>
+            <span className="howto-return-meta">
+              {howtoReturn.stepIndex + 1}/{howtoReturn.total} · {howtoReturn.stepTitle}
+            </span>
+          </button>
+          <button
+            type="button"
+            className="howto-return-close"
+            aria-label="Masquer le retour au guide"
+            title="Masquer"
+            onClick={() => setHowtoReturn(null)}
+          >
+            ✕
+          </button>
+        </div>
+      )}
       {globalDrag && (
         <div className="global-drop" aria-hidden="true">
           <Logo size={48} />
