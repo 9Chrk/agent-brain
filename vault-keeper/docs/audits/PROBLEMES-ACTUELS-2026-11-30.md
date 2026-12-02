@@ -1,6 +1,11 @@
-# Vault Keeper — audit des problèmes actuels
+# Vault Keeper (Synapse) — audit des problèmes actuels
 
 Date de l’audit : 30 novembre 2026 · Base du dépôt inspectée : `main`, `64d80f9` · Incident macOS : 29 novembre 2026, heure de Bruxelles.
+
+> **Statut au 2 décembre 2026 — Résolu.**
+> - **VK-01 à VK-80** (les 80 points de cet audit) et **VK-81 à VK-108** (28 anomalies complémentaires découvertes pendant la correction) ont tous été corrigés et couverts par tests dans le commit `7d91159`.
+> - Les défauts de fluidité UI, la lenteur d’Aiguillage sur grands jeux de règles, l’identité **Synapse** (logo vectoriel + icônes OS + tray), le retour contextuel vers « Comment ça marche » et le morphing fluide du projecteur de la visite guidée ont été traités dans `5c837dd`, `4c27419` et `6c51064`.
+> - Ce document est conservé comme **référence historique** et corpus d’acceptation ; voir [`STATUS.md`](../architecture/STATUS.md) pour l’état à jour.
 
 Ce dossier sert à préparer des lots de correction. Il part de l’app installée, de la file d’ingestion et des écarts encore visibles dans le code. Les rapports de novembre restent utiles comme historique et comme corpus de tests. Le présent relevé les confronte à la base actuelle pour éviter de rouvrir des anomalies déjà traitées.
 

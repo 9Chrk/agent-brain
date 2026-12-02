@@ -82,3 +82,13 @@ Légende : ✅ fait et testé · 🟡 fait, à valider en conditions réelles ·
 |---|---|---|---|
 | F2 | `watch_courses.py` porté : watcher `mirror`, pipeline `cours-sync`, fiche support + MOC en ajout seulement, `vk sync <watcher>` | ✅ | `vk-ingest/courses.rs`, `vk-plan/courses.rs`, `vk-engine/courses.rs`, tests `tests/cours.rs`, `vk-cli/tests/sync.rs` |
 
+## Audit 2026-11-30, Fluidité UI & Identité Synapse (v0.2)
+
+| § | Élément | État | Où / preuve |
+|---|---|---|---|
+| Audit | Résolution complète des 80 points d'audit (`VK-01..VK-80`) + 28 points découverts (`VK-81..VK-108`) | ✅ | `7d91159`, [`PROBLEMES-ACTUELS-2026-11-30.md`](../audits/PROBLEMES-ACTUELS-2026-11-30.md) |
+| Fluidité | Titres de sections avec effet `Decode`, accès non bloquant (`LoadingBlock` + cache `profile`/`presets` dans `store.tsx`), persistance keep-alive d'Accueil (Cortex 3D sans saut de caméra) et Recherche (gravure pré-chauffée instantanée) | ✅ | `5c837dd`, `App.fluidity.test.tsx`, `Routing.test.tsx`, `Vaults.test.tsx` |
+| Perf Aiguillage | Pagination par lots de 25 règles, `RuleRow` mémoïsée, filtre rapide, commandes IPC `profile_json` / `vaults_health` / `list_presets` en `async` + `spawn_blocking` | ✅ | `4c27419`, `Destinations.tsx`, `Destinations.test.tsx`, `app/src-tauri/src/lib.rs` |
+| Identité Synapse | Nom d'app **Synapse**, emblème géométrique vectoriel (`Logo.tsx`), Splash rafraîchi, icônes OS (`icon.icns`, `icon.ico`, PNG, `tray-template.png`) et tray mis à jour (CLI `vk` et `identifier` conservés) | ✅ | `4c27419`, `Logo.test.tsx`, `tauri.conf.json`, `tray.rs` |
+| Guide & Tuto | Retour en un clic vers « Comment ça marche » à l'étape exacte (`.howto-return`) et morphing continu du projecteur de la visite guidée (`transform`/`width`/`height` sans clignotement) | ✅ | `6c51064`, `App.fluidity.test.tsx`, `Tour.test.tsx` |
+
