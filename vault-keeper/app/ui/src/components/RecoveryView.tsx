@@ -86,10 +86,10 @@ export function RecoveryView({ recovery, b, onRecovered }: Props) {
         <section className="panel" aria-label="Diagnostic de la base de file">
           <h2>Diagnostic de la file SQLite</h2>
           <p>
-            Vault Keeper n'a pas pu ouvrir sa base de file locale. L'édition du profil est désactivée car le problème concerne la base de données SQLite :
+            Synapse n'a pas pu ouvrir sa base de file locale. L'édition du profil est désactivée car le problème concerne la base de données SQLite :
           </p>
           <ul>
-            <li>Vérifie qu'aucune autre instance de Vault Keeper (ou commande CLI `vk`) ne verrouille la base.</li>
+            <li>Vérifie qu'aucune autre instance de Synapse (ou commande CLI `vk`) ne verrouille la base.</li>
             <li>Vérifie l'espace disque disponible et les permissions d'écriture sur le dossier de données.</li>
             <li>Si la base ou ses fichiers <code>-wal</code>/<code>-shm</code> sont corrompus, déplace-les en sauvegarde avant de relancer l'application.</li>
           </ul>

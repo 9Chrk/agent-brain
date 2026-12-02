@@ -1,87 +1,76 @@
 import { useId } from "react";
-import { logoGrid, type LogoGrid } from "./diamond";
 import "./logo.css";
 
 /**
- * Logo Vault Keeper en ASCII : diamant taille brillant (couronne large, pavillon en pointe)
- * avec un trou de serrure — le gardien du coffre. Dessin original.
- *
- * Rendu en SVG `<text>` : chaque glyphe est posé sur sa case (x / y explicites), donc la grille
- * reste exacte quelle que soit la police et le logo se met à l'échelle sans flou. Les grilles
- * sont pré-calculées par palier de taille (`logoGrid`) ; sous 28 px, variante dessinée à la main.
- * `mono` : `currentColor` (barre de menus…), sinon la couleur d'accent. Un léger reflet balaie
- * le diamant (transform seulement, coupé si `prefers-reduced-motion`).
- * Le favicon et les icônes d'app restent en image (`src-tauri/icons/`).
+ * Emblème vectoriel Synapse : deux prismes corticaux symétriques reliés par un cœur synaptique.
+ * Lisible de 16 px (favicon / barre de menus) à 1024 px (icône d'app OS).
+ * - `mono` : monochrome `currentColor` sans reflet.
+ * - défaut : facettes adaptées au thème courant (`currentColor`) + cœur lumineux accentué.
  */
-export const CELL_W = 6;
-export const CELL_H = 10;
-
-interface Run {
-  opacity: number;
-  text: string;
-  x: number[];
-  y: number[];
-}
-
-/** Regroupe les glyphes par opacité : un seul `<text>` par teinte (x / y par caractère). */
-export function logoRuns(grid: LogoGrid): Run[] {
-  const runs = new Map<number, Run>();
-  grid.cells.forEach((row, r) =>
-    row.forEach((cell, c) => {
-      if (cell.ch === " ") return;
-      const opacity = Math.round((0.42 + 0.58 * cell.shade) * 10) / 10;
-      let run = runs.get(opacity);
-      if (!run) runs.set(opacity, (run = { opacity, text: "", x: [], y: [] }));
-      run.text += cell.ch;
-      run.x.push(c * CELL_W + CELL_W / 2);
-      run.y.push(r * CELL_H + CELL_H * 0.8);
-    }),
-  );
-  return [...runs.values()].sort((a, b) => a.opacity - b.opacity);
-}
-
-const runCache = new Map<LogoGrid, Run[]>();
-function cachedRuns(grid: LogoGrid): Run[] {
-  let runs = runCache.get(grid);
-  if (!runs) runCache.set(grid, (runs = logoRuns(grid)));
-  return runs;
-}
-
-export function Logo({ size = 24, mono = false, title = "Vault Keeper" }: { size?: number; mono?: boolean; title?: string }) {
+export function Logo({ size = 24, mono = false, title = "Synapse" }: { size?: number; mono?: boolean; title?: string }) {
   const id = useId().replace(/:/g, "");
-  const grid = logoGrid(size);
-  const runs = cachedRuns(grid);
-  const w = grid.cols * CELL_W, h = grid.rows * CELL_H;
-  const glyphs = (fill?: string) =>
-    runs.map((run) => (
-      <text key={run.opacity} x={run.x.join(" ")} y={run.y.join(" ")} fill={fill} fillOpacity={fill ? 1 : run.opacity}>
-        {run.text}
-      </text>
-    ));
+  const gradCore = `syn-core-${id}`;
+  const gradGlint = `syn-glint-${id}`;
+  const maskId = `syn-mask-${id}`;
+
+  const hemispheres = (fill?: string) => (
+    <>
+      {/* Hémisphère gauche */}
+      <path d="M29 8L10 20L20.5 26.2Z" fill={fill ?? "currentColor"} fillOpacity={fill ? 1 : 0.96} />
+      <path d="M29 8L29 20.2L20.5 26.2Z" fill={fill ?? "currentColor"} fillOpacity={fill ? 1 : 0.72} />
+      <path d="M10 20L20.5 26.2L20.5 37.8L10 44Z" fill={fill ?? "currentColor"} fillOpacity={fill ? 1 : 0.62} />
+      <path d="M10 44L20.5 37.8L29 56Z" fill={fill ?? "currentColor"} fillOpacity={fill ? 1 : 0.44} />
+      <path d="M20.5 37.8L29 43.8L29 56Z" fill={fill ?? "currentColor"} fillOpacity={fill ? 1 : 0.78} />
+
+      {/* Hémisphère droit (symétrie axiale x = 32) */}
+      <path d="M35 8L54 20L43.5 26.2Z" fill={fill ?? "currentColor"} fillOpacity={fill ? 1 : 0.88} />
+      <path d="M35 8L35 20.2L43.5 26.2Z" fill={fill ?? "currentColor"} fillOpacity={fill ? 1 : 0.64} />
+      <path d="M54 20L43.5 26.2L43.5 37.8L54 44Z" fill={fill ?? "currentColor"} fillOpacity={fill ? 1 : 0.54} />
+      <path d="M54 44L43.5 37.8L35 56Z" fill={fill ?? "currentColor"} fillOpacity={fill ? 1 : 0.38} />
+      <path d="M43.5 37.8L35 43.8L35 56Z" fill={fill ?? "currentColor"} fillOpacity={fill ? 1 : 0.7} />
+    </>
+  );
+
   return (
     <svg
       width={size}
       height={size}
-      viewBox={`0 0 ${w} ${h}`}
+      viewBox="0 0 64 64"
+      fill="none"
       role="img"
       aria-label={title}
-      className={`logo logo-ascii ${mono ? "logo-mono" : ""} ${grid.cols <= 9 ? "logo-hand" : ""}`}
+      className={`logo logo-synapse${mono ? " logo-mono" : ""}`}
     >
-      <g className="logo-glyphs">{glyphs()}</g>
+      {!mono && (
+        <defs>
+          <linearGradient id={gradCore} x1="32" y1="21" x2="32" y2="43" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#e2dbff" />
+            <stop offset="48%" stopColor="#9d8cff" />
+            <stop offset="100%" stopColor="#6c56e8" />
+          </linearGradient>
+          <mask id={maskId} maskUnits="userSpaceOnUse" x="0" y="0" width="64" height="64">
+            {hemispheres("#fff")}
+            <path d="M32 22L39 32L32 42L25 32Z" fill="#fff" />
+          </mask>
+          <linearGradient id={gradGlint} x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0%" stopColor="#fff" stopOpacity="0" />
+            <stop offset="50%" stopColor="#fff" stopOpacity="0.55" />
+            <stop offset="100%" stopColor="#fff" stopOpacity="0" />
+          </linearGradient>
+        </defs>
+      )}
+      <g className="logo-prism">{hemispheres()}</g>
+      <path
+        className="logo-core"
+        d="M32 22L39 32L32 42L25 32Z"
+        fill={mono ? "currentColor" : `url(#${gradCore})`}
+        fillOpacity={mono ? 0.95 : 1}
+      />
       {!mono && (
         <>
-          <defs>
-            <mask id={`m${id}`} maskUnits="userSpaceOnUse" x="0" y="0" width={w} height={h}>
-              <g className="logo-glyphs">{glyphs("#fff")}</g>
-            </mask>
-            <linearGradient id={`g${id}`} x1="0" y1="0" x2="1" y2="0">
-              <stop offset="0" stopColor="#fff" stopOpacity="0" />
-              <stop offset=".5" stopColor="#fff" stopOpacity=".85" />
-              <stop offset="1" stopColor="#fff" stopOpacity="0" />
-            </linearGradient>
-          </defs>
-          <g mask={`url(#m${id})`} aria-hidden="true">
-            <rect className="logo-glint" x="0" y="0" width={w * 0.4} height={h} fill={`url(#g${id})`} />
+          <path d="M32 22L39 32L32 32Z" fill="#fff" fillOpacity="0.28" />
+          <g mask={`url(#${maskId})`} aria-hidden="true">
+            <rect className="logo-glint" x="0" y="0" width="24" height="64" fill={`url(#${gradGlint})`} />
           </g>
         </>
       )}

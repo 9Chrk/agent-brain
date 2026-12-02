@@ -208,4 +208,68 @@ describe("Destinations rules editing (VK-102)", () => {
       host.remove();
     }
   });
+
+  it("monte par lots de 25 sans bloquer le premier rendu quand il y a beaucoup de règles et filtre correctement", async () => {
+    const manyRules = Array.from({ length: 60 }, (_, i) => ({
+      pattern: i === 42 ? "algebre-lineaire" : `regle-${i}`,
+      on: "name" as const,
+      action: "route" as const,
+      vault: "perso",
+      folder: "01-Notes",
+    }));
+    let latest = makeProfile({ routing: { rules: manyRules } });
+
+    function Harness() {
+      const [p, setP] = useState(latest);
+      return (
+        <Destinations
+          p={p}
+          setP={(next) => {
+            latest = next;
+            setP(next);
+          }}
+          go={vi.fn()}
+        />
+      );
+    }
+
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+
+    try {
+      await act(async () => {
+        root.render(<Harness />);
+      });
+      // Après la trame d'animation, seules 25 lignes sont montées dans le DOM (pas 60).
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 30));
+      });
+
+      expect(host.querySelectorAll("tbody tr")).toHaveLength(25);
+      expect(host.textContent).toContain("25 sur 60 règles affichées");
+
+      // Filtrer retrouve la règle #42 et édite bien son vrai index dans le tableau complet.
+      const filterInput = host.querySelector<HTMLInputElement>('input[aria-label="Filtrer les règles"]')!;
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+      await act(async () => {
+        setter.call(filterInput, "algebre");
+        filterInput.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+
+      expect(host.querySelectorAll("tbody tr")).toHaveLength(1);
+      const patternInput = host.querySelector<HTMLInputElement>('input[aria-label="Regex"]')!;
+      expect(patternInput.value).toBe("algebre-lineaire");
+
+      await act(async () => {
+        setter.call(patternInput, "algebre-modifiee");
+        patternInput.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      expect(latest.routing.rules[42].pattern).toBe("algebre-modifiee");
+      expect(latest.routing.rules).toHaveLength(60);
+    } finally {
+      act(() => root.unmount());
+      host.remove();
+    }
+  });
 });

@@ -251,8 +251,8 @@ export function Machine(_: ScreenProps) {
         <Icon name="info" size={15} />
         <span>
           {st && !st.fan_speed_readable
-            ? "La vitesse des ventilateurs n'est pas lisible sans droits administrateur sur Apple Silicon (ni de façon portable ailleurs). Vault Keeper se fonde sur l'état thermique rapporté par l'OS, la charge CPU et l'alimentation."
-            : "Vault Keeper se fonde sur l'état thermique rapporté par l'OS, la charge CPU et l'alimentation."}
+            ? "La vitesse des ventilateurs n'est pas lisible sans droits administrateur sur Apple Silicon (ni de façon portable ailleurs). Synapse se fonde sur l'état thermique rapporté par l'OS, la charge CPU et l'alimentation."
+            : "Synapse se fonde sur l'état thermique rapporté par l'OS, la charge CPU et l'alimentation."}
         </span>
       </p>
     </div>

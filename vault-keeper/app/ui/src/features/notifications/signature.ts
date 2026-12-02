@@ -53,7 +53,7 @@ export const RULES: readonly Rule[] = [
   { id: "file_missing", test: /no such file|os error 2\b|fichier introuvable/i, title: "Fichier introuvable",
     cause: "Le fichier a été déplacé ou supprimé après le dépôt.", actions: ["dismiss"] },
   { id: "permission", test: /permission refusée|os error 13|operation not permitted/i, title: "Lecture refusée par macOS",
-    cause: "Accorde l'accès complet au disque à Vault Keeper (Réglages Système › Confidentialité et sécurité), puis relance.", actions: RD },
+    cause: "Accorde l'accès complet au disque à Synapse (Réglages Système › Confidentialité et sécurité), puis relance.", actions: RD },
   { id: "conflict", test: /modifiée? depuis la planification|a changé depuis la planification/i, title: "Note modifiée entre-temps",
     cause: "La note cible a changé depuis la préparation.", actions: RD },
   { id: "security", test: /jail|dossier non autorisé|sensibilité|réseau refusé|politique/i, title: "Bloqué par une règle",

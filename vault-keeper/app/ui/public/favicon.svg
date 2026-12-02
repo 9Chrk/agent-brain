@@ -1,1 +1,29 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64"><defs><mask id="k"><rect x="-10" y="-10" width="90" height="90" fill="#fff"/><path d="M32 31.2 a3.8 3.8 0 0 1 2 7.03 L34.9 45 H29.1 L30 38.23 A3.8 3.8 0 0 1 32 31.2 Z" fill="#000"/></mask></defs><g mask="url(#k)"><path d="M4 26 L20 12 L18 26 Z" fill="#7c5cf0" fill-opacity="1" stroke="#ffffff40" stroke-width=".6" stroke-linejoin="round"/><path d="M20 12 L32 26 L18 26 Z" fill="#a58bff" fill-opacity="1" stroke="#ffffff40" stroke-width=".6" stroke-linejoin="round"/><path d="M20 12 L44 12 L32 26 Z" fill="#e4d8ff" fill-opacity="1" stroke="#ffffff40" stroke-width=".6" stroke-linejoin="round"/><path d="M44 12 L46 26 L32 26 Z" fill="#b79cff" fill-opacity="1" stroke="#ffffff40" stroke-width=".6" stroke-linejoin="round"/><path d="M44 12 L60 26 L46 26 Z" fill="#6a48e0" fill-opacity="1" stroke="#ffffff40" stroke-width=".6" stroke-linejoin="round"/><path d="M4 26 L18 26 L32 58 Z" fill="#4a2bb8" fill-opacity="1" stroke="#ffffff40" stroke-width=".6" stroke-linejoin="round"/><path d="M18 26 L32 26 L32 58 Z" fill="#9474ff" fill-opacity="1" stroke="#ffffff40" stroke-width=".6" stroke-linejoin="round"/><path d="M32 26 L46 26 L32 58 Z" fill="#5d3bd0" fill-opacity="1" stroke="#ffffff40" stroke-width=".6" stroke-linejoin="round"/><path d="M46 26 L60 26 L32 58 Z" fill="#33197f" fill-opacity="1" stroke="#ffffff40" stroke-width=".6" stroke-linejoin="round"/></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="42%" r="65%">
+      <stop offset="0%" stop-color="#1e1836"/>
+      <stop offset="55%" stop-color="#110f1b"/>
+      <stop offset="100%" stop-color="#09080f"/>
+    </radialGradient>
+    <linearGradient id="core" x1="32" y1="21" x2="32" y2="43" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ede8ff"/>
+      <stop offset="48%" stop-color="#a594ff"/>
+      <stop offset="100%" stop-color="#6d56ea"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="url(#bg)" stroke="#ffffff" stroke-opacity="0.14" stroke-width="1.2"/>
+  <g transform="translate(32 32) scale(0.76) translate(-32 -32)">
+    <path d="M29 8L10 20L20.5 26.2Z" fill="#f5f3ff" fill-opacity="0.96"/>
+    <path d="M29 8L29 20.2L20.5 26.2Z" fill="#e0dcff" fill-opacity="0.72"/>
+    <path d="M10 20L20.5 26.2L20.5 37.8L10 44Z" fill="#d3ccff" fill-opacity="0.62"/>
+    <path d="M10 44L20.5 37.8L29 56Z" fill="#b4a8f8" fill-opacity="0.46"/>
+    <path d="M20.5 37.8L29 43.8L29 56Z" fill="#dfd9ff" fill-opacity="0.78"/>
+    <path d="M35 8L54 20L43.5 26.2Z" fill="#f0edff" fill-opacity="0.9"/>
+    <path d="M35 8L35 20.2L43.5 26.2Z" fill="#d8d2ff" fill-opacity="0.66"/>
+    <path d="M54 20L43.5 26.2L43.5 37.8L54 44Z" fill="#c7bfff" fill-opacity="0.54"/>
+    <path d="M54 44L43.5 37.8L35 56Z" fill="#a89cf2" fill-opacity="0.4"/>
+    <path d="M43.5 37.8L35 43.8L35 56Z" fill="#d4cdff" fill-opacity="0.72"/>
+    <path d="M32 22L39 32L32 42L25 32Z" fill="url(#core)"/>
+    <path d="M32 22L39 32L32 32Z" fill="#ffffff" fill-opacity="0.32"/>
+  </g>
+</svg>

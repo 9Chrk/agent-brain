@@ -21,22 +21,33 @@
 }
 .splash.out .splash-stage { transform: scale(0.96); opacity: 0; }
 
-.splash-gem { position: relative; }
-.splash-gem pre { margin: 0; font: 13px/1 var(--font-mono); white-space: pre; }
-.splash-rock { color: var(--fg-faint); opacity: 0.55; }
-.splash-art {
+.splash-mark {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 112px;
+  height: 112px;
+}
+.splash-aura {
   position: absolute;
-  inset: 0;
-  color: var(--signal);
-  text-shadow: 0 0 18px color-mix(in srgb, var(--signal) 45%, transparent);
+  inset: -12px;
+  border-radius: 50%;
+  background: radial-gradient(circle, color-mix(in srgb, var(--signal) 34%, transparent) 0%, transparent 68%);
+  opacity: calc(0.28 + 0.72 * var(--boot, 0));
+  transform: scale(calc(0.86 + 0.22 * var(--boot, 0)));
+  transition: opacity 280ms var(--splash-ease), transform 360ms var(--splash-ease);
+}
+.splash-mark .logo-synapse {
+  position: relative;
+  filter: drop-shadow(0 8px 24px color-mix(in srgb, var(--signal) 30%, transparent));
 }
 
 .splash-name {
-  font: 600 13px var(--font-mono);
-  letter-spacing: 0.5em;
+  font: 600 18px/1 var(--font-ui);
+  letter-spacing: 0.14em;
   text-transform: uppercase;
   color: var(--fg);
-  padding-left: 0.5em;
+  padding-left: 0.14em;
 }
 
 /* journal : vraies étapes, horodatées depuis l'ouverture */

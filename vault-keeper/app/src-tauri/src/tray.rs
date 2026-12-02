@@ -110,7 +110,7 @@ fn build_menu(app: &AppHandle, s: &TraySummary) -> tauri::Result<Menu<Wry>> {
         )?));
     }
     sep(&mut items)?;
-    items.push(Box::new(MenuItem::with_id(app, "open", "Ouvrir Vault Keeper", true, None::<&str>)?));
+    items.push(Box::new(MenuItem::with_id(app, "open", "Ouvrir Synapse", true, None::<&str>)?));
     items.push(Box::new(MenuItem::with_id(app, "quit", "Quitter", true, None::<&str>)?));
     let refs: Vec<&dyn IsMenuItem<Wry>> = items.iter().map(|b| b.as_ref()).collect();
     Menu::with_items(app, &refs)
@@ -189,7 +189,7 @@ pub fn install(app: &AppHandle, engine: Arc<Engine>) -> tauri::Result<TrayRefres
         .icon(TRAY_ICON)
         .icon_as_template(true)
         .menu(&menu)
-        .tooltip("Vault Keeper")
+        .tooltip("Synapse")
         .on_menu_event(|app, ev| on_menu(app, ev.id().as_ref()))
         .on_tray_icon_event(|tray, ev| {
             if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = ev {

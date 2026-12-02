@@ -29,11 +29,10 @@ h1, h2, h3 { margin: 0; font-weight: 600; letter-spacing: -0.005em; }
 .top-dock .btn-warn { background: color-mix(in srgb, var(--warn) 12%, transparent); }
 .dock-sep { width: 1px; height: 16px; background: var(--border); margin: 0 3px; }
 .topbar button, .topbar a { -webkit-app-region: no-drag; }
-/* marque : le diamant est centré sur la colonne des icônes du menu (x ≈ 26 px) et sur la
-   hauteur des capitales du nom (le dessin ASCII a sa masse en bas : on le remonte d'1 px) */
-.brand { display: flex; align-items: center; gap: 3px; height: 44px; margin-left: -5px; width: calc(var(--side-w) - 47px); font: 600 12px/1 var(--font-mono); letter-spacing: 0.06em; }
-.brand .logo-ascii { color: var(--fg); transform: translateY(-2px); }
-.brand-word { color: var(--fg); padding-top: 1px; }
+/* marque : emblème Synapse aligné optiquement sur la colonne des icônes du menu */
+.brand { display: flex; align-items: center; gap: 9px; height: 44px; padding-left: 2px; width: calc(var(--side-w) - 52px); font: 600 14px/1 var(--font-ui); letter-spacing: -0.02em; }
+.brand .logo-synapse { color: var(--fg); }
+.brand-word { color: var(--fg); }
 .side-toggle { width: 28px; height: 28px; padding: 0; justify-content: center; color: var(--nav-icon); border-radius: 8px; }
 .side-toggle:hover { color: var(--fg); }
 .side-toggle svg { flex: none; transition: transform var(--motion) var(--ease-out); }

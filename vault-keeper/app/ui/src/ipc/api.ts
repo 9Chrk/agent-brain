@@ -449,7 +449,7 @@ async function createBackend(): Promise<Backend> {
     return (await import("./demo")).demoBackend();
   }
   if (import.meta.env.DEV) return (await import("./mock")).mockBackend();
-  throw new Error("Ouvre Vault Keeper depuis l’application de bureau.");
+  throw new Error("Ouvre Synapse depuis l’application de bureau.");
 }
 
 export function api(): Promise<Backend> {

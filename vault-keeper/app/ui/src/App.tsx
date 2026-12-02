@@ -334,8 +334,8 @@ function Shell() {
       <div className={`shell${collapsed ? " side-collapsed" : ""}${sideAnim ? " side-anim" : ""}`}>
         <header className="topbar" data-tauri-drag-region>
           <div className="brand" data-tauri-drag-region>
-            <Logo size={30} />
-            <span className="brand-word">VAULT KEEPER</span>
+            <Logo size={22} />
+            <span className="brand-word">Synapse</span>
           </div>
           <button
             className="btn btn-ghost side-toggle"

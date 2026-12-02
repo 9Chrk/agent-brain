@@ -1,17 +1,15 @@
-/* Logo ASCII (brand/Logo.tsx). Le reflet n'anime que `transform`. */
-.logo-ascii { display: inline-block; flex: none; overflow: visible; color: var(--fg); }
-.logo-ascii .logo-glyphs { font: 600 10px var(--font-mono); text-anchor: middle; fill: currentColor; }
-.logo-ascii.logo-hand .logo-glyphs { font-weight: 700; font-size: 11px; }
+/* Emblème vectoriel Synapse (brand/Logo.tsx). Le reflet n'anime que `transform`. */
+.logo-synapse { display: inline-block; flex: none; overflow: visible; color: var(--fg); }
 .logo-mono { color: inherit; }
 .logo-glint {
   transform-box: fill-box;
-  transform: translateX(-130%);
-  animation: logo-glint 7s var(--ease-out, ease-out) 1.2s infinite;
+  transform: translateX(-140%);
+  animation: logo-glint 8s var(--ease-out, ease-out) 1.5s infinite;
   mix-blend-mode: screen;
 }
 @keyframes logo-glint {
-  0% { transform: translateX(-130%); }
-  22%, 100% { transform: translateX(280%); }
+  0% { transform: translateX(-140%); }
+  20%, 100% { transform: translateX(320%); }
 }
 @media (prefers-reduced-motion: reduce) {
   .logo-glint { animation: none; display: none; }

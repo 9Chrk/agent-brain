@@ -1,1 +1,66 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="-6 -6 76 76"><defs><mask id="k"><rect x="-10" y="-10" width="90" height="90" fill="#fff"/><path d="M32 31.2 a3.8 3.8 0 0 1 2 7.03 L34.9 45 H29.1 L30 38.23 A3.8 3.8 0 0 1 32 31.2 Z" fill="#000"/></mask></defs><rect x="-6" y="-6" width="76" height="76" rx="17" fill="#0a0910"/><g mask="url(#k)"><path d="M4 26 L20 12 L18 26 Z" fill="#7c5cf0" fill-opacity="1" stroke="#ffffff40" stroke-width=".6" stroke-linejoin="round"/><path d="M20 12 L32 26 L18 26 Z" fill="#a58bff" fill-opacity="1" stroke="#ffffff40" stroke-width=".6" stroke-linejoin="round"/><path d="M20 12 L44 12 L32 26 Z" fill="#e4d8ff" fill-opacity="1" stroke="#ffffff40" stroke-width=".6" stroke-linejoin="round"/><path d="M44 12 L46 26 L32 26 Z" fill="#b79cff" fill-opacity="1" stroke="#ffffff40" stroke-width=".6" stroke-linejoin="round"/><path d="M44 12 L60 26 L46 26 Z" fill="#6a48e0" fill-opacity="1" stroke="#ffffff40" stroke-width=".6" stroke-linejoin="round"/><path d="M4 26 L18 26 L32 58 Z" fill="#4a2bb8" fill-opacity="1" stroke="#ffffff40" stroke-width=".6" stroke-linejoin="round"/><path d="M18 26 L32 26 L32 58 Z" fill="#9474ff" fill-opacity="1" stroke="#ffffff40" stroke-width=".6" stroke-linejoin="round"/><path d="M32 26 L46 26 L32 58 Z" fill="#5d3bd0" fill-opacity="1" stroke="#ffffff40" stroke-width=".6" stroke-linejoin="round"/><path d="M46 26 L60 26 L32 58 Z" fill="#33197f" fill-opacity="1" stroke="#ffffff40" stroke-width=".6" stroke-linejoin="round"/></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" fill="none">
+  <defs>
+    <linearGradient id="plate" x1="160" y1="80" x2="864" y2="944" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#191628"/>
+      <stop offset="52%" stop-color="#0d0c16"/>
+      <stop offset="100%" stop-color="#07070c"/>
+    </linearGradient>
+    <radialGradient id="aura" cx="50%" cy="48%" r="48%">
+      <stop offset="0%" stop-color="#8b7cff" stop-opacity="0.42"/>
+      <stop offset="45%" stop-color="#6c56e8" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#6c56e8" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="rim" x1="120" y1="80" x2="904" y2="944" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.28"/>
+      <stop offset="35%" stop-color="#b8acff" stop-opacity="0.12"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.06"/>
+    </linearGradient>
+    <linearGradient id="core" x1="32" y1="21" x2="32" y2="43" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#f4f1ff"/>
+      <stop offset="45%" stop-color="#b0a0ff"/>
+      <stop offset="100%" stop-color="#6b54e8"/>
+    </linearGradient>
+    <linearGradient id="leftTop" x1="10" y1="8" x2="29" y2="27" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="100%" stop-color="#ddd6ff"/>
+    </linearGradient>
+    <linearGradient id="rightTop" x1="35" y1="8" x2="54" y2="27" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#f3efff"/>
+      <stop offset="100%" stop-color="#cfc6ff"/>
+    </linearGradient>
+    <radialGradient id="coreHalo" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#a898ff" stop-opacity="0.55"/>
+      <stop offset="100%" stop-color="#8b7cff" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <!-- macOS squircle canvas with standard safe-zone padding -->
+  <rect x="76" y="76" width="872" height="872" rx="196" fill="url(#plate)"/>
+  <rect x="76" y="76" width="872" height="872" rx="196" fill="url(#aura)"/>
+  <rect x="80" y="80" width="864" height="864" rx="192" stroke="url(#rim)" stroke-width="6"/>
+
+  <!-- Soft central synaptic bloom -->
+  <circle cx="512" cy="512" r="210" fill="url(#coreHalo)"/>
+
+  <!-- Symmetric geometric Synapse prism/cortex emblem -->
+  <g transform="translate(512 512) scale(10.6) translate(-32 -32)">
+    <!-- Left hemisphere -->
+    <path d="M29 8L10 20L20.5 26.2Z" fill="url(#leftTop)" fill-opacity="0.98"/>
+    <path d="M29 8L29 20.2L20.5 26.2Z" fill="#d8d0ff" fill-opacity="0.78"/>
+    <path d="M10 20L20.5 26.2L20.5 37.8L10 44Z" fill="#cdc4ff" fill-opacity="0.64"/>
+    <path d="M10 44L20.5 37.8L29 56Z" fill="#a294ee" fill-opacity="0.46"/>
+    <path d="M20.5 37.8L29 43.8L29 56Z" fill="#dad3ff" fill-opacity="0.82"/>
+
+    <!-- Right hemisphere -->
+    <path d="M35 8L54 20L43.5 26.2Z" fill="url(#rightTop)" fill-opacity="0.92"/>
+    <path d="M35 8L35 20.2L43.5 26.2Z" fill="#cec5ff" fill-opacity="0.7"/>
+    <path d="M54 20L43.5 26.2L43.5 37.8L54 44Z" fill="#bdb2fb" fill-opacity="0.56"/>
+    <path d="M54 44L43.5 37.8L35 56Z" fill="#9282e2" fill-opacity="0.42"/>
+    <path d="M43.5 37.8L35 43.8L35 56Z" fill="#cfc7ff" fill-opacity="0.74"/>
+
+    <!-- Central synaptic core -->
+    <path d="M32 22L39 32L32 42L25 32Z" fill="url(#core)"/>
+    <path d="M32 22L39 32L32 32Z" fill="#ffffff" fill-opacity="0.34"/>
+    <path d="M32 22L25 32L32 32Z" fill="#ffffff" fill-opacity="0.16"/>
+  </g>
+</svg>

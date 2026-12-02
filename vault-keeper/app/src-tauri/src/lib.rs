@@ -452,8 +452,9 @@ fn save_profile(app_handle: AppHandle, s: State<'_, ManagedState>, toml: String)
 }
 
 #[tauri::command]
-fn profile_json(s: State<'_, ManagedState>) -> R<Profile> {
-    Ok(ready_engine(&s)?.engine.profile())
+async fn profile_json(s: State<'_, ManagedState>) -> R<Profile> {
+    let eng = ready_engine(&s)?.engine;
+    tauri::async_runtime::spawn_blocking(move || eng.profile()).await.map_err(e)
 }
 
 #[tauri::command]
@@ -475,8 +476,9 @@ async fn detect_vaults(s: State<'_, ManagedState>, path: String) -> R<vk_config:
 }
 
 #[tauri::command]
-fn vaults_health(s: State<'_, ManagedState>) -> R<Vec<vk_config::VaultHealth>> {
-    Ok(ready_engine(&s)?.engine.profile().vaults_health())
+async fn vaults_health(s: State<'_, ManagedState>) -> R<Vec<vk_config::VaultHealth>> {
+    let eng = ready_engine(&s)?.engine;
+    tauri::async_runtime::spawn_blocking(move || eng.profile().vaults_health()).await.map_err(e)
 }
 
 #[derive(serde::Deserialize)]
@@ -678,9 +680,12 @@ fn finish_onboarding(s: State<'_, ManagedState>, answers: BTreeMap<String, Answe
 
 /// Presets d'usage (règles préfaites) et leur état par rapport au profil courant.
 #[tauri::command]
-fn list_presets(s: State<'_, ManagedState>) -> R<Vec<vk_types::PresetInfo>> {
+async fn list_presets(s: State<'_, ManagedState>) -> R<Vec<vk_types::PresetInfo>> {
     let eng = ready_engine(&s)?.engine;
-    vk_onboarding::list_usage_presets(&eng.presets_dir, &eng.profile()).map_err(e)
+    tauri::async_runtime::spawn_blocking(move || vk_onboarding::list_usage_presets(&eng.presets_dir, &eng.profile()))
+        .await
+        .map_err(e)?
+        .map_err(e)
 }
 
 /// Ce que l'ajout d'un preset changerait (aucune écriture).
@@ -768,7 +773,7 @@ fn bridge_events(app: AppHandle, engine: Arc<Engine>, tray: tray::TrayRefresh) {
                     if is_failure {
                         suppressed = 0;
                     }
-                    let _ = app.notification().builder().title("Vault Keeper").body(body).show();
+                    let _ = app.notification().builder().title("Synapse").body(body).show();
                 } else if is_failure {
                     suppressed += 1;
                 }
@@ -952,7 +957,7 @@ pub fn run() {
             apply_preset
         ])
         .build(tauri::generate_context!())
-        .expect("erreur au lancement de Vault Keeper");
+        .expect("erreur au lancement de Synapse");
 
     app.run(|app_handle, event| {
         #[cfg(target_os = "macos")]

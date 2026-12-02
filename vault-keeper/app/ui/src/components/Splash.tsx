@@ -1,26 +1,20 @@
 import { useEffect, useRef, useState } from "react";
-import { carveFrame } from "../brand/carve";
+import { Logo } from "../brand/Logo";
 import { useVk } from "../store";
-import { advanceCarve, bootSteps, SLOW_MS, SPLASH_GUARD_MS, stamp } from "./splashSequence";
+import { bootSteps, SLOW_MS, SPLASH_GUARD_MS, stamp } from "./splashSequence";
 import "./splash.css";
 
-const COLS = 46, ROWS = 17;
 const EXIT_MS = 260;
 
 const reducedMotion = () => typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /**
- * Écran de démarrage : le diamant est TAILLÉ en ASCII (gangue brute → plans de coupe →
- * facettes → trou de serrure) au rythme du démarrage RÉEL, dont les étapes s'inscrivent dans
- * un journal mono horodaté. Aucune barre factice, aucune attente artificielle : la taille ne
- * devance jamais le démarrage et se termine en ≤ 0,45 s une fois tout prêt. Sortie : le diamant
- * plonge vers l'avant pendant que le fond devient un verre dépoli qui s'éclaircit sur l'app.
- * Mouvement réduit : image statique, disparition immédiate.
+ * Écran de démarrage Synapse : emblème vectoriel lumineux dont l'aura suit l'avancement
+ * RÉEL du démarrage, accompagné du journal mono horodaté. Aucune attente artificielle :
+ * sortie immédiate dès que le moteur et les coffres sont prêts.
  */
 export function Splash() {
   const { b, status, ready } = useVk();
-  const rockRef = useRef<HTMLPreElement>(null);
-  const gemRef = useRef<HTMLPreElement>(null);
   const [reduced] = useState(reducedMotion);
   const [out, setOut] = useState(false);
   const [gone, setGone] = useState(false);
@@ -39,10 +33,7 @@ export function Splash() {
   const doneCount = steps.filter((s) => s.done).length;
   const allDone = doneCount === steps.length;
   const cur = steps.findIndex((s) => !s.done);
-
-  // l'état de démarrage lu par la boucle d'animation (hors React : aucun re-rendu par image)
-  const boot = useRef({ ratio: 0, all: false });
-  boot.current = { ratio: doneCount / steps.length, all: allDone };
+  const ratio = steps.length > 0 ? doneCount / steps.length : 1;
 
   useEffect(() => {
     const guard = setTimeout(() => setOut(true), SPLASH_GUARD_MS); // ne jamais bloquer l'app
@@ -53,32 +44,11 @@ export function Splash() {
     };
   }, []);
 
-  // mouvement réduit : image finale d'emblée, sortie dès que tout est prêt
   useEffect(() => {
-    if (!reduced) return;
-    const f = carveFrame(COLS, ROWS, 1, 0);
-    if (gemRef.current) gemRef.current.textContent = f.gem.join("\n");
-    if (allDone) setOut(true);
-  }, [reduced, allDone]);
-
-  useEffect(() => {
-    if (reduced || gone) return;
-    let raf = 0, p = 0, last = performance.now(), ended = false;
-    const tick = (now: number) => {
-      p = advanceCarve(p, (now - last) / 1000, boot.current.ratio, boot.current.all);
-      last = now;
-      const f = carveFrame(COLS, ROWS, p, (now - t0.current) / 1000);
-      if (rockRef.current) rockRef.current.textContent = f.rock.join("\n");
-      if (gemRef.current) gemRef.current.textContent = f.gem.join("\n");
-      if (p >= 1 && boot.current.all && !ended) {
-        ended = true;
-        setOut(true);
-      }
-      raf = requestAnimationFrame(tick);
-    };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, [reduced, gone]);
+    if (!allDone) return;
+    const id = setTimeout(() => setOut(true), reduced ? 0 : 120);
+    return () => clearTimeout(id);
+  }, [allDone, reduced]);
 
   useEffect(() => {
     if (!out) return;
@@ -92,18 +62,18 @@ export function Splash() {
     <div
       className={`splash${out ? " out" : ""}${reduced ? " still" : ""}`}
       role="progressbar"
-      aria-label="Démarrage de Vault Keeper"
+      aria-label="Démarrage de Synapse"
       aria-valuemin={0}
       aria-valuemax={steps.length}
       aria-valuenow={doneCount}
       aria-valuetext={allDone ? "Prêt" : steps[cur]?.label}
     >
       <div className="splash-stage">
-        <div className="splash-gem" aria-hidden="true">
-          <pre ref={rockRef} className="splash-rock" />
-          <pre ref={gemRef} className="splash-art" />
+        <div className="splash-mark" style={{ ["--boot" as string]: ratio }} aria-hidden="true">
+          <div className="splash-aura" />
+          <Logo size={76} />
         </div>
-        <div className="splash-name">Vault Keeper</div>
+        <div className="splash-name">Synapse</div>
         <ol className="splash-log" aria-hidden="true">
           {steps.map((s, i) =>
             s.done || i === cur ? (

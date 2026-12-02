@@ -13,6 +13,11 @@
 .chain .m { font-size: 11.5px; color: var(--fg-muted); }
 .chain li.warn b { color: var(--warn); } .chain li.muted b { color: var(--fg-muted); }
 .tab-actions { margin-bottom: var(--space-3); }
+.rules-toolbar { flex-wrap: wrap; gap: var(--space-2); }
+.rules-filter { width: 220px; max-width: 100%; height: 28px; padding: 0 10px; font-size: 12.5px; }
+.rules-table tbody tr { content-visibility: auto; contain-intrinsic-size: auto 42px; }
+.rules-more { margin-top: var(--space-3); padding-top: var(--space-3); border-top: 1px solid var(--border); gap: var(--space-2); }
+.rules-empty { padding: var(--space-4) 0; text-align: center; }
 .tab-body { animation: rise var(--motion) var(--ease-out) both; overflow-x: auto; }
 .table td.when { font: 12px var(--font-mono); color: var(--fg-muted); white-space: nowrap; }
 @media (max-width: 900px) { .sim-form { grid-template-columns: 1fr; } }

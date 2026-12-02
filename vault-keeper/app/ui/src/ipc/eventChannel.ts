@@ -18,7 +18,7 @@ export function shareEventListener<T>(listen: Listen<T>): Listen<T> {
               try {
                 notify(event);
               } catch (error) {
-                console.error("Vault Keeper : réception d’un événement impossible", error);
+                console.error("Synapse : réception d’un événement impossible", error);
               }
             }
           }))
