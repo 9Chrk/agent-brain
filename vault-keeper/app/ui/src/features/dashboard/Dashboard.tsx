@@ -5,6 +5,7 @@ import { useNotifications } from "../notifications/NotificationsProvider";
 import { headline, summarize } from "../notifications/group";
 import { Icon } from "../../components/Icon";
 import { Count } from "../../components/Count";
+import { Decode } from "../../components/Decode";
 import { NoteDrawer, type NoteTarget } from "../../components/NoteDrawer";
 import { STAGE_LABEL } from "../../components/ui";
 import type { ScreenProps } from "../../nav";
@@ -23,7 +24,7 @@ const hhmm = (at: number) => new Date(at).toLocaleTimeString("fr-FR", { hour: "2
  * Par-dessus, sans boîte autour du cerveau : titre et compteurs à gauche, activité à droite
  * (elle s'efface quand l'inspecteur d'une note s'ouvre), action principale en bas à gauche.
  */
-export function Dashboard({ go }: ScreenProps) {
+export function Dashboard({ go, active = true, visitKey }: ScreenProps) {
   const { b, jobs, feed, globalPaused, status, thermal, toast, refresh } = useVk();
   const { failures, failureGroups, openCenter } = useNotifications();
   const [inspecting, setInspecting] = useState(false);
@@ -198,6 +199,7 @@ export function Dashboard({ go }: ScreenProps) {
           data={cortex}
           realGraph={realGraph}
           jobs={jobs}
+          active={active}
           onInspector={onInspector}
           onSize={onSize}
           onOpenNote={onOpenNote}
@@ -211,8 +213,16 @@ export function Dashboard({ go }: ScreenProps) {
       </Suspense>
 
       <header className="hm-intro">
-        <span className="hm-eyebrow">Accueil</span>
-        <h1>Ton cortex</h1>
+        <span className="hm-eyebrow">{active ? <Decode text="Accueil" trigger={visitKey} /> : "Accueil"}</span>
+        {active ? (
+          <h1 className="hm-title">
+            <Decode text="Ton cortex" trigger={visitKey} />
+          </h1>
+        ) : (
+          <span className="hm-title" aria-hidden="true">
+            Ton cortex
+          </span>
+        )}
         <p>
           {noteCount ?? "…"} notes · {vaultCount} coffre{vaultCount > 1 ? "s" : ""}
           {!hasReal && cortex.demo ? " · exemple" : ""}

@@ -37,6 +37,7 @@ export interface Overlay {
 
 export interface CortexOptions {
   reducedMotion: boolean;
+  active?: boolean;
   view?: CortexView;
   focus?: number;
   settings?: { mode: CortexMode; crosshair: boolean; rotate: boolean };
@@ -61,6 +62,8 @@ export interface CortexEngine {
   getView(): CortexView;
   resetView(): void;
   setReducedMotion(on: boolean): void;
+  /** Met en pause / reprend le rendu sans perdre la position ni recharger la scène WebGL. */
+  setActive(active: boolean): void;
   /** Redemande une image (ex. : réserves de l'hôte modifiées). */
   kick(): void;
   dispose(): void;
@@ -516,7 +519,7 @@ export function createCortex(host: HTMLElement, graph: CortexGraph, dust: DustCl
   };
 
   const primarySize = { w: 210, h: 30 };
-  const cvSize = { w: 0, h: 0 };
+  const cvSize = { w: W0, h: H0 };
   let hoverVisible = false;
   const proj = nodes.map(() => ({ x: 0, y: 0, visible: false, camDist: 99 }));
   const tmp = new THREE.Vector3();
@@ -809,12 +812,13 @@ export function createCortex(host: HTMLElement, graph: CortexGraph, dust: DustCl
   let raf = 0;
   let last = 0;
   let acc = 0;
+  let active = opts.active ?? true;
   let visible = true;
   let disposed = false;
   let inFrame = false;
   const frame = (now: number) => {
     raf = 0;
-    if (disposed || !visible || document.hidden) return;
+    if (disposed || !active || !visible || document.hidden) return;
     const elapsed = last ? now - last : FRAME_MS;
     last = now;
     acc += elapsed;
@@ -843,7 +847,7 @@ export function createCortex(host: HTMLElement, graph: CortexGraph, dust: DustCl
   let pending = false;
   /** Demande au moins une image (et relance la boucle si l'animation n'est pas finie). */
   function kick() {
-    if (disposed) return;
+    if (disposed || !active) return;
     if (inFrame) {
       pending = true;
       return;
@@ -852,11 +856,12 @@ export function createCortex(host: HTMLElement, graph: CortexGraph, dust: DustCl
     raf = requestAnimationFrame(frame);
   }
 
-  const ro = new ResizeObserver(() => {
+  const syncLayout = (): boolean => {
     const r = host.getBoundingClientRect();
     const w = Math.round(r.width) || host.clientWidth;
     const h = Math.round(r.height) || host.clientHeight;
-    if (!w || !h) return;
+    if (!w || !h) return false;
+    const resized = cvSize.w !== w || cvSize.h !== h;
     cvSize.w = w;
     cvSize.h = h;
     const pr = ov.primaryTag.getBoundingClientRect();
@@ -864,19 +869,45 @@ export function createCortex(host: HTMLElement, graph: CortexGraph, dust: DustCl
     if (pr.height) primarySize.h = pr.height;
     camera.aspect = w / h;
     reframe(0);
-    renderer.setPixelRatio(dpr());
-    renderer.setSize(w, h);
-    for (const u of [dustU, nodeU, pearlMat.back.uniforms, pearlMat.front.uniforms]) u.uPixelRatio.value = dpr();
+    if (resized) {
+      renderer.setPixelRatio(dpr());
+      renderer.setSize(w, h);
+      for (const u of [dustU, nodeU, pearlMat.back.uniforms, pearlMat.front.uniforms]) u.uPixelRatio.value = dpr();
+    }
+    return true;
+  };
+
+  const renderNow = () => {
+    if (disposed) return;
+    inFrame = true;
+    try {
+      reframe(0);
+      const prevAuto = controls.autoRotate;
+      controls.autoRotate = false;
+      controls.update();
+      controls.autoRotate = prevAuto;
+      setUniforms();
+      renderer.render(scene, camera);
+      updateOverlay();
+    } finally {
+      inFrame = false;
+    }
+  };
+
+  const ro = new ResizeObserver(() => {
+    if (!active) return;
+    if (!syncLayout()) return;
+    renderNow();
     kick();
   });
   ro.observe(host);
   const io = new IntersectionObserver(([e]) => {
     visible = e.isIntersecting;
-    if (visible) kick();
+    if (visible && active) kick();
   });
   io.observe(host);
   const onVis = () => {
-    if (!document.hidden) {
+    if (!document.hidden && active) {
       last = 0;
       kick();
     }
@@ -956,6 +987,23 @@ export function createCortex(host: HTMLElement, graph: CortexGraph, dust: DustCl
       reduced = on;
       kick();
     },
+    setActive(next) {
+      if (active === next) return;
+      active = next;
+      last = 0;
+      acc = 0;
+      if (!active) {
+        cancelAnimationFrame(raf);
+        raf = 0;
+        cancelAnimationFrame(moveFrame);
+        moveFrame = 0;
+        return;
+      }
+      visible = true;
+      syncLayout();
+      renderNow();
+      kick();
+    },
     kick,
     dispose() {
       disposed = true;
@@ -983,5 +1031,11 @@ export function createCortex(host: HTMLElement, graph: CortexGraph, dust: DustCl
   };
 
   api.focus(st.focus, false);
+  reframe(0);
+  if (active) {
+    syncLayout();
+    renderNow();
+    kick();
+  }
   return api;
 }

@@ -7,7 +7,7 @@ import { glyphFor, inkOf, mix, parseHex, quantize } from "./glyphs";
 import { buildScene, parallax, twinkle, type Layer, type Scene } from "./scene";
 
 export type EngravingMsg =
-  | { type: "init"; canvas: OffscreenCanvas; width: number; height: number; dpr: number; paper: string; ink: string; glow: string; dark: boolean; font: string; reduced: boolean }
+  | { type: "init"; canvas: OffscreenCanvas; width: number; height: number; dpr: number; paper: string; ink: string; glow: string; dark: boolean; font: string; reduced: boolean; visible?: boolean }
   | { type: "resize"; width: number; height: number; dpr: number }
   | { type: "theme"; paper: string; ink: string; glow: string; dark: boolean }
   | { type: "pointer"; x: number; y: number; inside: boolean }
@@ -187,6 +187,7 @@ self.onmessage = (e: MessageEvent<EngravingMsg>) => {
       ctx = canvas.getContext("2d");
       font = m.font;
       reduced = m.reduced;
+      visible = m.visible ?? true;
       theme(m);
       size(m.width, m.height, m.dpr);
       tx = sx = W * 0.62;

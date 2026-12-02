@@ -138,3 +138,26 @@ export function Empty({ kind, go, children }: { kind?: string; go?: (page: strin
     </div>
   );
 }
+
+/** Indicateur de chargement léger et non bloquant quand le contenu d'une zone manque encore. */
+export function LoadingBlock({ label = "Chargement…", rows = 2 }: { label?: string; rows?: number }) {
+  return (
+    <div className="loading-block" role="status" aria-live="polite" aria-busy="true">
+      <div className="loading-head">
+        <span className="loading-dots" aria-hidden="true">
+          <i />
+          <i />
+          <i />
+        </span>
+        <span>{label}</span>
+      </div>
+      {rows > 0 && (
+        <div className="loading-lines" aria-hidden="true">
+          {Array.from({ length: rows }, (_, i) => (
+            <span key={i} className="skeleton loading-line" style={{ width: i === rows - 1 ? "64%" : "100%" }} />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

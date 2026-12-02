@@ -1,8 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { fmtCost, fmtTokens, type LlmRouteJson, type ProfileJson, type RouteDecision, type RouteExplanation } from "../../ipc/api";
 import type { ScreenProps } from "../../nav";
 import { useVk } from "../../store";
-import { Empty, Panel } from "../../components/ui";
+import { Empty, LoadingBlock, Panel } from "../../components/ui";
 import { fxRipple } from "../../ascii/bus";
 import { Destinations } from "./Destinations";
 import { Presets } from "./Presets";
@@ -18,10 +18,12 @@ const ACTION_LABEL: Record<string, string> = { create: "créer une note", enrich
  * puis deux onglets éditent les deux tables qui le décident. Un seul bouton Enregistrer.
  */
 export function Routing({ go }: ScreenProps) {
-  const { b, toast } = useVk();
-  const [p, setP] = useState<ProfileJson | null>(null);
+  const { b, toast, profile: cachedProfile, setCachedProfile } = useVk();
+  const [p, setP] = useState<ProfileJson | null>(() => cachedProfile ?? null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
+  const dirtyRef = useRef(false);
+  dirtyRef.current = dirty;
   const [profileRev, setProfileRev] = useState(0);
   const [tab, setTab] = useState<"dest" | "models">("dest");
   const [name, setName] = useState("");
@@ -36,7 +38,8 @@ export function Routing({ go }: ScreenProps) {
     b.profileJson()
       .then((prof) => {
         if (cancelled) return;
-        setP(prof);
+        setCachedProfile?.(prof);
+        if (!dirtyRef.current) setP(prof);
       })
       .catch((er) => {
         if (cancelled) return;
@@ -46,18 +49,8 @@ export function Routing({ go }: ScreenProps) {
     return () => {
       cancelled = true;
     };
-  }, [b, toast]);
+  }, [b, toast, setCachedProfile]);
 
-  if (loadError && !p) {
-    return (
-      <Panel title="Aiguillage" help="routage">
-        <div className="callout warn" role="alert">
-          Impossible de charger le profil : {loadError}
-        </div>
-      </Panel>
-    );
-  }
-  if (!p) return <div className="skeleton" style={{ height: 240 }} />;
   const edit = (np: ProfileJson) => {
     setP(np);
     setDirty(true);
@@ -65,8 +58,9 @@ export function Routing({ go }: ScreenProps) {
 
   const simulate = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!b) return;
     try {
-      const [dest, llm] = await Promise.all([b!.routeTest(name, content), b!.explainRoute(name, content)]);
+      const [dest, llm] = await Promise.all([b.routeTest(name, content), b.explainRoute(name, content)]);
       setSim({ dest, llm });
       setRun((r) => r + 1);
       const r = (e.target as HTMLElement).getBoundingClientRect();
@@ -76,15 +70,18 @@ export function Routing({ go }: ScreenProps) {
     }
   };
 
-  const save = () =>
-    b!
+  const save = () => {
+    if (!b || !p) return;
+    return b
       .saveProfileJson(p)
       .then(() => {
+        setCachedProfile?.(p);
         setDirty(false);
         setProfileRev((n) => n + 1);
         toast("Aiguillage enregistré", "ok");
       })
       .catch((er) => toast(String(er), "error"));
+  };
 
   const d = sim && describeDecision(sim.dest);
   return (
@@ -102,21 +99,34 @@ export function Routing({ go }: ScreenProps) {
                 Quel modèle
               </button>
             </div>
-            <button className="btn btn-sm btn-primary" onClick={save} disabled={!dirty}>
+            <button className="btn btn-sm btn-primary" onClick={save} disabled={!p || !dirty}>
               {dirty ? "Enregistrer" : "Enregistré"}
             </button>
           </>
         }
       >
         <div key={tab} className="tab-body">
-          {tab === "dest" ? <Destinations p={p} setP={edit} go={go} /> : <ModelRoutes p={p} setP={edit} go={go} />}
+          {loadError && !p ? (
+            <div className="callout warn" role="alert">
+              Impossible de charger le profil : {loadError}
+            </div>
+          ) : !p ? (
+            <LoadingBlock label="Chargement des règles d'aiguillage…" rows={3} />
+          ) : tab === "dest" ? (
+            <Destinations p={p} setP={edit} go={go} />
+          ) : (
+            <ModelRoutes p={p} setP={edit} go={go} />
+          )}
         </div>
       </Panel>
       <Presets
         dirty={dirty}
         profileRev={profileRev}
         onApplied={() => {
-          void b?.profileJson().then(setP).catch((er) => toast(String(er), "error"));
+          void b?.profileJson().then((prof) => {
+            setCachedProfile?.(prof);
+            setP(prof);
+          }).catch((er) => toast(String(er), "error"));
         }}
       />
       <Panel title="Tester un fichier" id="simulateur" actions={<span className="hint">sans appel au modèle, sans réseau</span>}>

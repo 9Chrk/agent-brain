@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import type { CortexGraphData, Job } from "../../../ipc/api";
 import { buildDust, type DustCloud } from "./anatomy";
 import { buildGraph, buildGraphFromReal, cortexActivity, nodeForJob, snapshot, sparkPaths, sparks, type CortexData } from "./graph";
@@ -8,6 +8,8 @@ import "./cortex.css";
 // Le nuage (~15 000 points) ne dépend de rien : calculé une fois par session.
 let dustCache: DustCloud | null = null;
 const dust = () => (dustCache ??= buildDust());
+// Dernier point de vue caméra : conservé même si le composant était démonté.
+let savedView: CortexView | undefined;
 
 const MODES: { id: CortexMode; label: string }[] = [
   { id: "cortex", label: "Cortex" },
@@ -30,6 +32,7 @@ export function Cortex({
   data,
   realGraph,
   jobs,
+  active = true,
   onInspector,
   onSize,
   onOpenNote,
@@ -43,6 +46,7 @@ export function Cortex({
   data: CortexData;
   realGraph?: CortexGraphData | null;
   jobs: Job[];
+  active?: boolean;
   handle?: MutableRefObject<CortexHandle | null>;
   onInspector?: (open: boolean) => void;
   onSize?: (notes: number) => void;
@@ -77,7 +81,9 @@ export function Cortex({
   };
   const rings = useRef<SVGCircleElement[]>([]);
   const engine = useRef<CortexEngine | null>(null);
-  const view = useRef<CortexView | undefined>(undefined);
+  const view = useRef<CortexView | undefined>(savedView);
+  const activeRef = useRef(active);
+  activeRef.current = active;
   const [focusId, setFocusId] = useState<string | undefined>(undefined);
   const selectedNode = graph.nodes.find((node) => node.id === focusId) ?? graph.nodes[graph.focus];
   const selectedIndex = useRef(graph.focus);
@@ -92,6 +98,10 @@ export function Cortex({
   leftRef.current = reserveLeft;
   // l'ouverture de l'inspecteur recadre le cerveau : relancer une image
   useEffect(() => engine.current?.kick(), [inspector]);
+  // pause/reprise synchrone avant peinture : aucun saut de position au retour sur Accueil
+  useLayoutEffect(() => {
+    engine.current?.setActive(active);
+  }, [active]);
   const [mode, setMode] = useState<CortexMode>("cortex");
   const [crosshair, setCrosshair] = useState(true);
   const [rotate, setRotate] = useState(() => !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
@@ -128,6 +138,7 @@ export function Cortex({
     try {
       e = createCortex(el, graph, dust(), ov, {
         reducedMotion: reduced.matches,
+        active: activeRef.current,
         view: view.current,
         focus: selectedIndex.current,
         settings: settings.current,
@@ -151,7 +162,9 @@ export function Cortex({
     reduced.addEventListener("change", onReduced);
     return () => {
       reduced.removeEventListener("change", onReduced);
-      view.current = e.getView();
+      const v = e.getView();
+      view.current = v;
+      savedView = v;
       e.dispose();
       engine.current = null;
     };
@@ -202,13 +215,13 @@ export function Cortex({
   }, [handle, graph, selectFocus]);
 
   useEffect(() => {
-    if (!inspector) return;
+    if (!inspector || !active) return;
     const onEsc = (ev: KeyboardEvent) => {
       if (ev.key === "Escape") setInspector(false);
     };
     window.addEventListener("keydown", onEsc);
     return () => window.removeEventListener("keydown", onEsc);
-  }, [inspector]);
+  }, [inspector, active]);
 
   const onKey = (ev: React.KeyboardEvent) => {
     if (ev.target !== ev.currentTarget) return;

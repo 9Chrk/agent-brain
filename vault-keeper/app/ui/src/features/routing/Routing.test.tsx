@@ -212,4 +212,46 @@ describe("Routing review.model preservation, preset refresh & error fallback (VK
       host.remove();
     }
   });
+
+  it("laisse accéder immédiatement à la page Aiguillage avec une animation de chargement tant que profileJson n'est pas arrivé", async () => {
+    let resolveProfile!: (p: ProfileJson) => void;
+    const pendingProfile = new Promise<ProfileJson>((r) => {
+      resolveProfile = r;
+    });
+
+    state.store = {
+      toast: vi.fn(),
+      b: {
+        profileJson: () => pendingProfile,
+        listPresets: vi.fn(async () => []),
+      },
+    };
+
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+
+    try {
+      await act(async () => {
+        root.render(<Routing go={vi.fn()} ascii={false} setAscii={vi.fn()} />);
+      });
+
+      // La page est déjà accessible (onglets, presets, simulateur) avec un indicateur léger dans le panneau manquant.
+      expect(host.textContent).toContain("Où ranger");
+      expect(host.textContent).toContain("Quel modèle");
+      expect(host.textContent).toContain("Tester un fichier");
+      expect(host.querySelector(".loading-block")).not.toBeNull();
+
+      await act(async () => {
+        resolveProfile(makeProfile());
+      });
+
+      expect(host.querySelector(".loading-block")).toBeNull();
+      expect(host.textContent).toContain("+ Règle");
+      expect(host.querySelector("table")).not.toBeNull();
+    } finally {
+      act(() => root.unmount());
+      host.remove();
+    }
+  });
 });

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { PresetDiff, PresetInfo } from "../../ipc/api";
 import { useVk } from "../../store";
-import { Empty, Panel } from "../../components/ui";
+import { Empty, LoadingBlock, Panel } from "../../components/ui";
 import { canAdd, countLabel, keptLabel, previewHeadline, resultHeadline, ruleLine } from "./presetsModel";
 
 /**
@@ -9,13 +9,23 @@ import { canAdd, countLabel, keptLabel, previewHeadline, resultHeadline, ruleLin
  * L'ajout ne remplace rien (dossiers et règles déjà là restent) et peut être refait sans doublon.
  */
 export function Presets({ dirty, profileRev = 0, onApplied }: { dirty: boolean; profileRev?: number; onApplied: () => void }) {
-  const { b, toast } = useVk();
-  const [list, setList] = useState<PresetInfo[] | null>(null);
+  const { b, toast, presets: cachedPresets, setCachedPresets } = useVk();
+  const [list, setList] = useState<PresetInfo[] | null>(() => cachedPresets ?? null);
   const [open, setOpen] = useState<{ id: string; diff: PresetDiff } | null>(null);
   const [done, setDone] = useState<Record<string, PresetDiff>>({});
   const [busy, setBusy] = useState(false);
 
-  const refresh = useCallback(() => b?.listPresets().then(setList).catch((er) => toast(String(er), "error")), [b, toast]);
+  const refresh = useCallback(
+    () =>
+      b
+        ?.listPresets()
+        .then((ps) => {
+          setList(ps);
+          setCachedPresets?.(ps);
+        })
+        .catch((er) => toast(String(er), "error")),
+    [b, toast, setCachedPresets],
+  );
   useEffect(() => {
     setOpen(null);
     void refresh();
@@ -46,7 +56,7 @@ export function Presets({ dirty, profileRev = 0, onApplied }: { dirty: boolean; 
   return (
     <Panel title="Règles préfaites" help="preset" tour="presets" actions={<span className="hint">{dirty ? "Enregistre tes changements avant d'en ajouter" : "ajout sans rien écraser"}</span>}>
       {list === null ? (
-        <div className="skeleton" style={{ height: 120 }} />
+        <LoadingBlock label="Chargement des règles préfaites…" rows={2} />
       ) : list.length === 0 ? (
         <Empty kind="presets" />
       ) : (

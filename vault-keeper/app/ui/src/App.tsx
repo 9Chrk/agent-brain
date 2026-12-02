@@ -10,8 +10,12 @@ import { Grain } from "./components/Grain";
 import { Ticker, Toasts } from "./components/Live";
 import { Logo } from "./brand/Logo";
 import { Icon } from "./components/Icon";
+import { Decode } from "./components/Decode";
+import { LoadingBlock } from "./components/ui";
 import { installSpotlight } from "./components/spotlight";
 import { applyLiquidGlass, readLiquidGlass, writeLiquidGlass } from "./design/material";
+import { Dashboard } from "./features/dashboard/Dashboard";
+import { Search } from "./features/search/Search";
 const Onboarding = lazy(() => import("./features/onboarding/Onboarding").then((m) => ({ default: m.Onboarding })));
 import { Tour } from "./features/tour/Tour";
 import { TOUR_STEPS } from "./features/tour/steps";
@@ -58,6 +62,10 @@ function Shell() {
     const s = readPref("vk.screen", "home");
     return PAGES.some((p) => p.id === s) ? s : "home";
   });
+  const [mountedHome, setMountedHome] = useState(() => screen === "home");
+  const [mountedSearch, setMountedSearch] = useState(() => screen === "search");
+  const [visitKeys, setVisitKeys] = useState({ home: 0, search: 0 });
+  const contentRef = useRef<HTMLElement>(null);
   const [focusJobId, setFocusJobId] = useState<string | null>(null);
   const [globalDrag, setGlobalDrag] = useState(false);
   const [palette, setPalette] = useState(false);
@@ -103,13 +111,20 @@ function Shell() {
 
   useEffect(() => installSpotlight(), []);
 
+  const screenRef = useRef(screen);
+  screenRef.current = screen;
   const clearFocusJob = useCallback(() => setFocusJobId(null), []);
   const go = useCallback(
     (s: ScreenId, opts?: { jobId?: string }) => {
-      setScreen((prev) => {
-        if (s !== prev) fxSweep();
-        return s;
-      });
+      if (s !== screenRef.current) {
+        fxSweep();
+        if (s === "home" || s === "search") {
+          setVisitKeys((k) => ({ ...k, [s]: k[s] + 1 }));
+        }
+      }
+      setScreen(s);
+      if (s === "home") setMountedHome(true);
+      if (s === "search") setMountedSearch(true);
       setFocusJobId(opts?.jobId ?? null);
     },
     [],
@@ -132,8 +147,6 @@ function Shell() {
   }, [go]);
 
   // Glisser-déposer global Tauri : actif sur tous les écrans (hors `Drop` qui gère son ciblage coffre).
-  const screenRef = useRef(screen);
-  screenRef.current = screen;
   useEffect(() => {
     if (!isTauri() || !b) return;
     let un: (() => void) | undefined;
@@ -234,6 +247,25 @@ function Shell() {
       if (tourEngine.loadTourStatus() === null) setTour(tourEngine.start());
     }
   }, [firstRun, screen]);
+  // Pré-chauffe discrète du fond gravure de Recherche après démarrage pour un accès instantané.
+  useEffect(() => {
+    if (!ready || firstRun || mountedSearch) return;
+    const w = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (typeof w.requestIdleCallback === "function") {
+      const id = w.requestIdleCallback(() => setMountedSearch(true), { timeout: 600 });
+      return () => w.cancelIdleCallback?.(id);
+    }
+    const id = window.setTimeout(() => setMountedSearch(true), 180);
+    return () => window.clearTimeout(id);
+  }, [ready, firstRun, mountedSearch]);
+  useEffect(() => {
+    if (page.id === "home") setMountedHome(true);
+    if (page.id === "search") setMountedSearch(true);
+    if (contentRef.current) contentRef.current.scrollTop = 0;
+  }, [page.id]);
   const counts: Record<string, number> = { review, queue: running };
 
   // le surlignage de l'élément actif glisse d'une entrée à l'autre (au lieu de sauter)
@@ -357,7 +389,7 @@ function Shell() {
           </div>
         </nav>
 
-        <main className="content">
+        <main className="content" ref={contentRef}>
           {startupError && (
             <div className="callout warn" role="alert">
               <p>{ready ? "Actualisation impossible" : "Démarrage impossible"} — {startupError}</p>
@@ -370,19 +402,69 @@ function Shell() {
             </ul>
           )}
           {(!startupError || ready) && (
-            <ScreenBoundary key={firstRun ? "onboarding" : page.id}>
-              <Suspense fallback={<p className="empty" role="status">Chargement de l’écran…</p>}>
-                {firstRun && screen !== "onboarding" ? (
+            firstRun && screen !== "onboarding" ? (
+              <ScreenBoundary key="onboarding">
+                <Suspense fallback={<LoadingBlock label="Chargement de la configuration guidée…" rows={3} />}>
                   <div className="page" data-screen-ready="onboarding">
                     <Onboarding go={go} ascii={ascii} setAscii={setAscii} liquidGlass={liquidGlass} setLiquidGlass={setLiquidGlass} />
                   </div>
-                ) : (
-                  <div className="page" key={page.id} data-screen-ready={page.id}>
-                    {page.id !== "home" && page.id !== "search" && page.id !== "onboarding" && (
+                </Suspense>
+              </ScreenBoundary>
+            ) : (
+              <>
+                {mountedHome && (
+                  <div
+                    className="page page-canvas"
+                    hidden={page.id !== "home"}
+                    aria-hidden={page.id !== "home" || undefined}
+                    data-screen-ready={page.id === "home" ? "home" : undefined}
+                  >
+                    <ScreenBoundary>
+                      <Dashboard
+                        go={go}
+                        ascii={ascii}
+                        setAscii={setAscii}
+                        liquidGlass={liquidGlass}
+                        setLiquidGlass={setLiquidGlass}
+                        active={page.id === "home"}
+                        visitKey={visitKeys.home}
+                      />
+                    </ScreenBoundary>
+                  </div>
+                )}
+                {mountedSearch && (
+                  <div
+                    className="page"
+                    hidden={page.id !== "search"}
+                    aria-hidden={page.id !== "search" || undefined}
+                    data-screen-ready={page.id === "search" ? "search" : undefined}
+                  >
+                    <ScreenBoundary>
+                      <Search
+                        go={go}
+                        ascii={ascii}
+                        setAscii={setAscii}
+                        liquidGlass={liquidGlass}
+                        setLiquidGlass={setLiquidGlass}
+                        active={page.id === "search"}
+                        visitKey={visitKeys.search}
+                      />
+                    </ScreenBoundary>
+                  </div>
+                )}
+                {page.id !== "home" && page.id !== "search" && (
+                  <div className="page" data-screen-ready={page.id}>
+                    {page.id !== "onboarding" && (
                       <header className={`page-head${tabs.length ? " has-tabs" : ""}`} data-tour="page-head">
                         <div>
-                          {(section.label || section.foot) && <span className="page-eyebrow">{section.label || "Système"}</span>}
-                          <h1>{head.label}</h1>
+                          {(section.label || section.foot) && (
+                            <span className="page-eyebrow">
+                              <Decode text={section.label || "Système"} />
+                            </span>
+                          )}
+                          <h1>
+                            <Decode text={head.label} />
+                          </h1>
                           <p>{page.blurb}</p>
                         </div>
                         {tabs.length > 0 && (
@@ -396,19 +478,25 @@ function Shell() {
                         )}
                       </header>
                     )}
-                    <Current
-                      go={go}
-                      ascii={ascii}
-                      setAscii={setAscii}
-                      liquidGlass={liquidGlass}
-                      setLiquidGlass={setLiquidGlass}
-                      focusJobId={focusJobId}
-                      clearFocusJob={clearFocusJob}
-                    />
+                    <ScreenBoundary key={page.id}>
+                      <Suspense fallback={<LoadingBlock label="Chargement de la section…" rows={3} />}>
+                        <div className="page-body" key={page.id}>
+                          <Current
+                            go={go}
+                            ascii={ascii}
+                            setAscii={setAscii}
+                            liquidGlass={liquidGlass}
+                            setLiquidGlass={setLiquidGlass}
+                            focusJobId={focusJobId}
+                            clearFocusJob={clearFocusJob}
+                          />
+                        </div>
+                      </Suspense>
+                    </ScreenBoundary>
                   </div>
                 )}
-              </Suspense>
-            </ScreenBoundary>
+              </>
+            )
           )}
         </main>
         <div className="frame-marks" aria-hidden="true" />

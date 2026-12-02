@@ -191,7 +191,7 @@ html[data-material="liquid-glass"] .vignette {
   contain: strict;
   will-change: transform;
 }
-html[data-material="liquid-glass"]:has(.hm) .lg-grain {
+html[data-material="liquid-glass"]:has(.page:not([hidden]) > .hm) .lg-grain {
   display: none;
 }
 
@@ -349,7 +349,7 @@ html[data-material="liquid-glass"] .content {
 }
 
 /* Sur l'Accueil (Cortex 3D plein cadre), le WebGL est interne à .content : cadre cristal arrondi */
-html[data-material="liquid-glass"] .content:has(.hm) {
+html[data-material="liquid-glass"] .content:has(.page:not([hidden]) > .hm) {
   border-radius: var(--radius-lg);
   border: 1px solid transparent;
   background:

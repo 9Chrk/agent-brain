@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ScreenProps } from "../../nav";
 import type { Job, OpPreview, ProfileJson, WritePlan } from "../../ipc/api";
 import { useVk } from "../../store";
-import { Empty, Panel, Pre } from "../../components/ui";
+import { Empty, LoadingBlock, Panel, Pre } from "../../components/ui";
 import { MarkdownView } from "../../components/MarkdownView";
 import { undoFeedback } from "../history/model";
 import { diffLines } from "./diff";
@@ -405,7 +405,7 @@ export function Review({ go, focusJobId, clearFocusJob }: ScreenProps) {
           )
         }
       >
-        {current && !selectedLoad && <p className="empty" role="status">Chargement du plan…</p>}
+        {current && !selectedLoad && <LoadingBlock label="Chargement du plan…" rows={2} />}
         {loadError && (
           <div className="callout warn" role="alert">
             <p>{loadError}</p>

@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { api, type Backend, type Event, type Job, type StartupRecovery, type Status, type ThermalStatus } from "./ipc/api";
+import { api, type Backend, type Event, type Job, type PresetInfo, type ProfileJson, type StartupRecovery, type Status, type ThermalStatus } from "./ipc/api";
 import { subscribeWithRetry } from "./ipc/eventChannel";
 import type { SceneState } from "./ascii/engine";
 import { fxRipple } from "./ascii/bus";
@@ -23,6 +23,11 @@ interface Ctx {
   jobs: Job[];
   feed: FeedItem[];
   scene: Partial<SceneState>;
+  /** Cache stale-while-revalidate du profil et des presets pour éviter les attentes au changement d'écran. */
+  profile?: ProfileJson | null;
+  setCachedProfile?: (p: ProfileJson) => void;
+  presets?: PresetInfo[] | null;
+  setCachedPresets?: (list: PresetInfo[]) => void;
   refresh: () => Promise<void>;
   toast: (text: string, level?: FeedItem["level"], action?: ToastAction) => void;
   setHover: (h: boolean) => void;
@@ -50,6 +55,8 @@ export function VkProvider({ children }: { children: ReactNode }) {
   const [thermal, setThermal] = useState<ThermalStatus | null>(null);
   const [jobs, setJobs] = useState<Job[]>([]);
   const [feed, setFeed] = useState<FeedItem[]>([]);
+  const [profile, setProfile] = useState<ProfileJson | null>(null);
+  const [presets, setPresets] = useState<PresetInfo[] | null>(null);
   const [hover, setHover] = useState(false);
   const [pulseAt, setPulseAt] = useState(-1e9);
   const [tps, setTps] = useState(0);
@@ -61,6 +68,8 @@ export function VkProvider({ children }: { children: ReactNode }) {
   const [recovery, setRecovery] = useState<StartupRecovery | null>(null);
   const [startupAttempt, setStartupAttempt] = useState(0);
   const retryStartup = useCallback(() => setStartupAttempt((n) => n + 1), []);
+  const setCachedProfile = useCallback((p: ProfileJson) => setProfile(p), []);
+  const setCachedPresets = useCallback((list: PresetInfo[]) => setPresets(list), []);
   const mountGeneration = useRef(0);
   const inFlight = useRef(false);
   const pendingRefresh = useRef(false);
@@ -275,6 +284,22 @@ export function VkProvider({ children }: { children: ReactNode }) {
     return { mode, activeJobs: active, tokensPerSec: tps, pulseAt, focusX: 0.42, focusY: 0.5 };
   }, [globalPaused, errorAt, hover, tps, active, pulseAt]);
 
+  useEffect(() => {
+    if (!b || !ready) return;
+    let cancelled = false;
+    if (typeof b.profileJson === "function") {
+      b.profileJson()
+        .then((p) => { if (!cancelled) setProfile(p); })
+        .catch(() => {});
+    }
+    if (typeof b.listPresets === "function") {
+      b.listPresets()
+        .then((ps) => { if (!cancelled) setPresets(ps); })
+        .catch(() => {});
+    }
+    return () => { cancelled = true; };
+  }, [b, ready]);
+
   const ctxValue = useMemo<Ctx>(
     () => ({
       b,
@@ -283,6 +308,10 @@ export function VkProvider({ children }: { children: ReactNode }) {
       jobs,
       feed,
       scene,
+      profile,
+      setCachedProfile,
+      presets,
+      setCachedPresets,
       refresh,
       toast,
       setHover,
@@ -296,7 +325,7 @@ export function VkProvider({ children }: { children: ReactNode }) {
       tourRequest,
       startTour,
     }),
-    [b, status, thermal, jobs, feed, scene, refresh, toast, globalPaused, ready, startupError, retryStartup, lastSyncedAt, syncError, recovery, tourRequest, startTour],
+    [b, status, thermal, jobs, feed, scene, profile, setCachedProfile, presets, setCachedPresets, refresh, toast, globalPaused, ready, startupError, retryStartup, lastSyncedAt, syncError, recovery, tourRequest, startTour],
   );
 
   return <C.Provider value={ctxValue}>{children}</C.Provider>;

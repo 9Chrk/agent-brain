@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { parseHex } from "./glyphs";
 import type { EngravingMsg } from "./engraving.worker";
@@ -9,19 +9,24 @@ export type Tint = "theme" | "nuit" | "sepia" | "amethyste" | "ocre";
  * Fond « gravure » propre à l'écran Recherche. Placé en position fixe sur la
  * zone de contenu (sous la coque, au-dessus du fond global), rendu dans un Worker.
  * Le thread UI ne relaie que le pointeur (au plus un message par image).
+ * Reste monté et en pause (`active = false`) hors Recherche pour un affichage instantané.
  */
-export function EngravingBackground({ anchor, tint, focus }: { anchor: HTMLElement | null; tint: Tint; focus: "center" | "column" }) {
+export function EngravingBackground({ anchor, tint, focus, active = true }: { anchor: HTMLElement | null; tint: Tint; focus: "center" | "column"; active?: boolean }) {
   const host = useRef<HTMLDivElement>(null);
   const worker = useRef<Worker | null>(null);
+  const syncVis = useRef<(() => void) | null>(null);
+  const activeRef = useRef(active);
+  activeRef.current = active;
   const [rect, setRect] = useState<{ left: number; top: number; width: number; height: number } | null>(null);
   const supported = typeof Worker !== "undefined" && typeof HTMLCanvasElement !== "undefined" && "transferControlToOffscreen" in HTMLCanvasElement.prototype;
 
-  // suit la zone de contenu (redimensionnement de la fenêtre ou de la barre latérale)
-  useEffect(() => {
-    const zone = anchor?.closest<HTMLElement>(".content") ?? null;
+  // suit la zone de contenu (mesure synchrone avant peinture pour éviter tout décalage)
+  useLayoutEffect(() => {
+    const zone = anchor?.closest<HTMLElement>(".content") ?? document.querySelector<HTMLElement>(".content");
     if (!zone) return;
     const upd = () => {
       const r = zone.getBoundingClientRect();
+      if (!r.width || !r.height) return;
       setRect((p) => (p && p.left === r.left && p.top === r.top && p.width === r.width && p.height === r.height ? p : { left: r.left, top: r.top, width: r.width, height: r.height }));
     };
     upd();
@@ -56,16 +61,19 @@ export function EngravingBackground({ anchor, tint, focus }: { anchor: HTMLEleme
         ...colors(el),
         font: getComputedStyle(document.documentElement).getPropertyValue("--font-mono").trim() || "monospace",
         reduced: reduced.matches,
+        visible: activeRef.current && !document.hidden,
       },
       [off],
     );
     let px = 0, py = 0, rawX = 0, rawY = 0, moveFrame = 0;
     const move = (e: PointerEvent) => {
+      if (!activeRef.current || document.hidden) return;
       rawX = e.clientX;
       rawY = e.clientY;
-      if (moveFrame || document.hidden) return;
+      if (moveFrame) return;
       moveFrame = requestAnimationFrame(() => {
         moveFrame = 0;
+        if (!activeRef.current || document.hidden) return;
         const r = el.getBoundingClientRect();
         px = rawX - r.left;
         py = rawY - r.top;
@@ -76,15 +84,23 @@ export function EngravingBackground({ anchor, tint, focus }: { anchor: HTMLEleme
     const leave = () => {
       cancelAnimationFrame(moveFrame);
       moveFrame = 0;
-      send({ type: "pointer", x: px, y: py, inside: false });
+      if (activeRef.current) send({ type: "pointer", x: px, y: py, inside: false });
     };
-    const vis = () => send({ type: "visibility", visible: !document.hidden, reduced: reduced.matches });
+    const vis = () => {
+      const visible = activeRef.current && !document.hidden;
+      if (!visible) {
+        cancelAnimationFrame(moveFrame);
+        moveFrame = 0;
+      }
+      send({ type: "visibility", visible, reduced: reduced.matches });
+    };
+    syncVis.current = vis;
     window.addEventListener("pointermove", move, { passive: true });
     document.documentElement.addEventListener("pointerleave", leave);
     document.addEventListener("visibilitychange", vis);
     reduced.addEventListener("change", vis);
-    vis();
     return () => {
+      syncVis.current = null;
       cancelAnimationFrame(moveFrame);
       window.removeEventListener("pointermove", move);
       document.documentElement.removeEventListener("pointerleave", leave);
@@ -96,17 +112,32 @@ export function EngravingBackground({ anchor, tint, focus }: { anchor: HTMLEleme
     };
   }, [supported, ready]);
 
+  // mise en pause / reprise instantanée au changement d'écran
+  useEffect(() => {
+    syncVis.current?.();
+  }, [active]);
+
   // taille
   useEffect(() => {
     if (rect) worker.current?.postMessage({ type: "resize", width: rect.width, height: rect.height, dpr: Math.min(window.devicePixelRatio || 1, 2) } satisfies EngravingMsg);
   }, [rect?.width, rect?.height]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // teinte : changement de thème de l'app, du système ou du sélecteur
+  const lastColors = useRef<string>("");
   useEffect(() => {
     const el = host.current;
-    if (!el) return;
-    const theme = () => worker.current?.postMessage({ type: "theme", ...colors(el) } satisfies EngravingMsg);
-    theme();
+    if (!el || !ready) return;
+    const theme = () => {
+      const c = colors(el);
+      const sig = `${c.paper}|${c.ink}|${c.glow}|${c.dark}`;
+      if (sig === lastColors.current) return;
+      lastColors.current = sig;
+      worker.current?.postMessage({ type: "theme", ...c } satisfies EngravingMsg);
+    };
+    const initColors = colors(el);
+    const initSig = `${initColors.paper}|${initColors.ink}|${initColors.glow}|${initColors.dark}`;
+    if (!lastColors.current) lastColors.current = initSig;
+    else theme();
     const dark = window.matchMedia("(prefers-color-scheme: dark)");
     dark.addEventListener("change", theme);
     const obs = new MutationObserver(theme);
@@ -120,7 +151,7 @@ export function EngravingBackground({ anchor, tint, focus }: { anchor: HTMLEleme
   if (!rect) return null;
   const style: CSSProperties = { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
   return createPortal(
-    <div className="engraving" data-tint={tint} data-focus={focus} style={style} aria-hidden="true">
+    <div className={active ? "engraving" : "engraving is-hidden"} data-tint={tint} data-focus={focus} style={style} aria-hidden="true">
       <div ref={host} className="engraving-canvas" />
       <div className="engraving-scrim" />
     </div>,

@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import type { ScreenProps } from "../../nav";
 import type { ProfileJson, WatcherCfg } from "../../ipc/api";
 import { useVk } from "../../store";
-import { Empty, Panel } from "../../components/ui";
+import { Empty, LoadingBlock, Panel } from "../../components/ui";
 import { Help } from "../../components/Help";
 
 type GlobField = "include" | "exclude";
@@ -24,8 +24,8 @@ function parseGlobs(raw: string): string[] {
 
 /** Dossiers suivis : chemin, coffre, pipeline, sensibilité, politique, filtres, pause. */
 export function Watchers({ go }: ScreenProps) {
-  const { b, status, toast, refresh } = useVk();
-  const [p, setP] = useState<ProfileJson | null>(null);
+  const { b, status, toast, refresh, profile: cachedProfile, setCachedProfile } = useVk();
+  const [p, setP] = useState<ProfileJson | null>(() => cachedProfile ?? null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<GlobDrafts>({});
 
@@ -36,6 +36,7 @@ export function Watchers({ go }: ScreenProps) {
     b.profileJson()
       .then((prof) => {
         if (cancelled) return;
+        setCachedProfile?.(prof);
         setP(prof);
       })
       .catch((e) => {
@@ -46,7 +47,7 @@ export function Watchers({ go }: ScreenProps) {
     return () => {
       cancelled = true;
     };
-  }, [b, toast]);
+  }, [b, toast, setCachedProfile]);
 
   if (loadError && !p) {
     return (
@@ -57,7 +58,13 @@ export function Watchers({ go }: ScreenProps) {
       </Panel>
     );
   }
-  if (!p) return null;
+  if (!p) {
+    return (
+      <Panel plain title="Surveillés" help="dossier-suivi">
+        <LoadingBlock label="Chargement des dossiers suivis…" rows={2} />
+      </Panel>
+    );
+  }
 
   const materialize = (prof: ProfileJson): ProfileJson => ({
     ...prof,
@@ -76,6 +83,7 @@ export function Watchers({ go }: ScreenProps) {
     const resolved = materialize(next);
     try {
       await b!.saveProfileJson(resolved);
+      setCachedProfile?.(resolved);
       setP(resolved);
       setDrafts({});
       toast(msg, "ok");

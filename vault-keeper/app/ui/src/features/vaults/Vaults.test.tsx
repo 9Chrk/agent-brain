@@ -251,5 +251,44 @@ describe("Vaults error handling (VK-108)", () => {
       host.remove();
     }
   });
+
+  it("affiche immédiatement les coffres dès profileJson sans attendre vaultsHealth, et une animation tant que le profil charge", async () => {
+    let resolveProfile!: (p: ProfileJson) => void;
+    const pendingProfile = new Promise<ProfileJson>((r) => {
+      resolveProfile = r;
+    });
+    const neverHealth = new Promise<never>(() => {});
+
+    state.store = {
+      toast: vi.fn(),
+      refresh: vi.fn(),
+      b: {
+        profileJson: () => pendingProfile,
+        vaultsHealth: () => neverHealth,
+      },
+    };
+
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+
+    try {
+      await act(async () => {
+        root.render(<Vaults go={vi.fn()} ascii={false} setAscii={vi.fn()} />);
+      });
+
+      expect(host.querySelector(".loading-block")).not.toBeNull();
+
+      await act(async () => {
+        resolveProfile(baseProfile);
+      });
+
+      expect(host.querySelector(".loading-block")).toBeNull();
+      expect(host.textContent).toContain("perso");
+    } finally {
+      act(() => root.unmount());
+      host.remove();
+    }
+  });
 });
 

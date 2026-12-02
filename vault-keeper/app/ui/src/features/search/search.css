@@ -24,8 +24,8 @@
   position: fixed; z-index: 0; pointer-events: none; overflow: hidden;
   --eng-paper: #0a0910; --eng-ink: #c9bcff; --eng-glow: #f3d9ff;
   background: var(--eng-paper);
-  animation: eng-in 900ms var(--ease-out) both;
 }
+.engraving.is-hidden { visibility: hidden; }
 .engraving[data-tint="nuit"] { --eng-paper: #04081a; --eng-ink: #9dbcff; --eng-glow: #eef4ff; }
 .engraving[data-tint="sepia"] { --eng-paper: #1c150e; --eng-ink: #e5c592; --eng-glow: #fff2d6; }
 .engraving[data-tint="amethyste"] { --eng-paper: #241429; --eng-ink: #ebc9f0; --eng-glow: #fff0ff; }
@@ -43,7 +43,6 @@
     linear-gradient(90deg, transparent 0%, color-mix(in srgb, var(--bg) 72%, transparent) calc(50% - 430px), color-mix(in srgb, var(--bg) 86%, transparent) 50%, color-mix(in srgb, var(--bg) 72%, transparent) calc(50% + 430px), transparent 100%),
     linear-gradient(transparent 75%, color-mix(in srgb, var(--bg) 70%, transparent));
 }
-@keyframes eng-in { from { opacity: 0; } to { opacity: 1; } }
 
 /* ---------- outils (teinte, réindexation) */
 .search-tools { position: sticky; top: 0; z-index: 2; display: flex; justify-content: flex-end; align-items: center; gap: var(--space-2); margin: -8px 0 var(--space-2); }
@@ -51,8 +50,8 @@
 .search-tools .btn:hover { color: var(--fg); }
 
 /* ---------- état vide : tout au centre */
-.search-hero { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: var(--space-3); padding-bottom: 8vh; animation: page-in var(--motion-slow) var(--ease-out) both; }
-.search-hero h1 { font-size: 28px; font-weight: 600; letter-spacing: -0.025em; margin: 0 0 var(--space-4); }
+.search-hero { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: var(--space-3); padding-bottom: 8vh; }
+.search-hero .search-title { font-size: 28px; font-weight: 600; letter-spacing: -0.025em; margin: 0 0 var(--space-4); }
 .search-hero .composer { width: 100%; }
 
 /* ---------- composeur */
@@ -134,7 +133,7 @@
 .dock { position: sticky; bottom: 0; z-index: 2; padding: var(--space-4) 0 var(--space-3); background: linear-gradient(transparent, color-mix(in srgb, var(--bg) 92%, transparent) 26%, var(--bg) 60%); }
 .hit { scroll-margin: 72px 0 190px; }
 /* le dock colle au vrai bord bas : sans le rembourrage du conteneur, plus de résultats visibles dessous */
-.content:has(.search-screen) { padding-bottom: 0; }
+.content:has(.page:not([hidden]) > .search-screen) { padding-bottom: 0; }
 .search-screen:not(.is-empty) .dock { padding-bottom: var(--space-6); }
 .search-screen.is-empty { padding-bottom: 48px; }
 

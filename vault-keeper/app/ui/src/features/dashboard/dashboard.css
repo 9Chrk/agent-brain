@@ -2,7 +2,7 @@
    Le cerveau n'a pas de boîte : il est posé sur le fond de l'app (et le fond ASCII vit derrière lui).
    Les panneaux reprennent les jetons de l'app (Synara : surfaces opaques, filets fins, rayon 13 px).
    La scène est un écran sombre, même en thème clair : les jetons sombres sont redéfinis ici. */
-.content:has(.hm) { padding: 0; overflow: hidden; }
+.content:has(.page:not([hidden]) > .hm) { padding: 0; overflow: hidden; }
 .page:has(> .hm) { max-width: none; height: 100%; margin: 0; }
 
 .hm {
@@ -39,7 +39,7 @@
 /* ---------- titre (en haut à gauche, sans boîte) */
 .hm-intro { position: absolute; top: var(--hm-pad); left: var(--hm-pad); z-index: 8; display: flex; flex-direction: column; gap: 4px; pointer-events: none; }
 .hm-eyebrow { font: 500 11px var(--font-mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--fg-faint); }
-.hm-intro h1 { margin: 0; font-size: 22px; font-weight: 600; letter-spacing: -0.02em; }
+.hm-intro h1, .hm-intro .hm-title { margin: 0; font-size: 22px; font-weight: 600; letter-spacing: -0.02em; }
 .hm-intro p { margin: 0; font: 11.5px var(--font-mono); color: var(--fg-muted); }
 
 /* ---------- compteurs (colonne à gauche) */

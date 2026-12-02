@@ -4,6 +4,7 @@ import type { ScreenProps } from "../../nav";
 import { useVk } from "../../store";
 import { Icon, type IconName } from "../../components/Icon";
 import { Help } from "../../components/Help";
+import { LoadingBlock } from "../../components/ui";
 import { readPref, writePref } from "../../components/collapse";
 import { Decode } from "../../components/Decode";
 import {
@@ -48,19 +49,26 @@ const SEL_KEY = "vk.vaults.sel";
  * revue), comment il se range ; le reste est replié dans « Avancé ».
  */
 export function Vaults({ go }: ScreenProps) {
-  const { b, toast, refresh } = useVk();
-  const [p, setP] = useState<ProfileJson | null>(null);
-  const [saved, setSaved] = useState("");
+  const { b, toast, refresh, profile: cachedProfile, setCachedProfile } = useVk();
+  const [p, setP] = useState<ProfileJson | null>(() => cachedProfile ?? null);
+  const [saved, setSaved] = useState(() => (cachedProfile ? JSON.stringify(cachedProfile) : ""));
   const [health, setHealth] = useState<Record<string, VaultHealth>>({});
   const [wanted, setWanted] = useState<string | null>(() => readPref<string | null>(SEL_KEY, null));
 
   const load = useCallback(async () => {
     if (!b) return;
-    const [prof, h] = await Promise.all([b.profileJson(), b.vaultsHealth()]);
-    setP(prof);
-    setSaved(JSON.stringify(prof));
-    setHealth(Object.fromEntries(h.map((x) => [x.id, x])));
-  }, [b]);
+    const profPromise = b.profileJson().then((prof) => {
+      setCachedProfile?.(prof);
+      setP(prof);
+      setSaved(JSON.stringify(prof));
+    });
+    const healthPromise = b
+      .vaultsHealth()
+      .then((h) => setHealth(Object.fromEntries(h.map((x) => [x.id, x]))))
+      .catch((e) => toast(String(e), "error"));
+    await profPromise;
+    void healthPromise;
+  }, [b, toast, setCachedProfile]);
   useEffect(() => {
     load().catch((e) => toast(String(e), "error"));
   }, [load, toast]);
@@ -77,13 +85,13 @@ export function Vaults({ go }: ScreenProps) {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [dirty]);
-  if (!p || !b) return null;
+  if (!p || !b) return <LoadingBlock label="Chargement des coffres…" rows={3} />;
 
   const edit: Edit = (f) => setP((cur) => (cur ? f(cur) : cur));
   const save = () =>
     b
       .saveProfileJson(p)
-      .then(() => (toast("Enregistré", "ok"), load(), refresh()))
+      .then(() => (setCachedProfile?.(p), toast("Enregistré", "ok"), load(), refresh()))
       .catch((e) => toast(String(e), "error"));
   saveRef.current = save;
   // Ajout / renommage / retrait : opérations côté moteur sur le profil enregistré.

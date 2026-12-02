@@ -4,6 +4,7 @@ import type { ScreenProps } from "../../nav";
 import { useVk } from "../../store";
 import { EngravingBackground, type Tint } from "./EngravingBackground";
 import { Icon } from "../../components/Icon";
+import { Decode } from "../../components/Decode";
 import { NoteDrawer, type NoteTarget } from "../../components/NoteDrawer";
 import { filterHits, highlight, parseSnippet, pushRecent, queryTerms, relevance, splitPath, stepIndex, vaultCounts, vaultOptions, type Segment } from "./logic";
 import "./search.css";
@@ -53,13 +54,13 @@ function Marked({ segs }: { segs: Segment[] }) {
   );
 }
 
-export function Search({ ascii }: ScreenProps) {
+export function Search({ ascii, active = true, visitKey }: ScreenProps) {
   const { b, status, toast } = useVk();
   const [q, setQ] = useState("");
   const [turns, setTurns] = useState<Turn[]>([]);
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [recent, setRecent] = useState<string[]>(() => load("vk.search.recent", []));
-  const [tint] = useState<Tint>(() => load<Tint>("vk.search.tint", "theme"));
+  const [tint, setTint] = useState<Tint>(() => load<Tint>("vk.search.tint", "theme"));
   const [busy, setBusy] = useState(false);
   const [previewNote, setPreviewNote] = useState<NoteTarget | null>(null);
   const [root, setRoot] = useState<HTMLElement | null>(null);
@@ -77,13 +78,17 @@ export function Search({ ascii }: ScreenProps) {
   useEffect(() => save("vk.search.recent", recent), [recent]);
   const empty = turns.length === 0;
   useEffect(() => {
+    if (!active) return;
+    setTint(load<Tint>("vk.search.tint", "theme"));
     input.current?.focus();
-  }, [empty]);
+  }, [active, empty]);
   useEffect(() => {
+    if (!active) return;
     end.current?.scrollIntoView?.({ block: "end", behavior: "smooth" });
-  }, [turns]);
+  }, [active, turns]);
 
   useEffect(() => {
+    if (!active) return;
     const k = (e: globalThis.KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
       if (e.key === "/" && !e.metaKey && !e.ctrlKey && t?.tagName !== "INPUT" && t?.tagName !== "TEXTAREA") {
@@ -93,7 +98,7 @@ export function Search({ ascii }: ScreenProps) {
     };
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);
-  }, []);
+  }, [active]);
 
   const run = useCallback(
     async (query: string, opts?: { live?: boolean }) => {
@@ -316,7 +321,7 @@ export function Search({ ascii }: ScreenProps) {
 
   return (
     <div className={`search-screen${empty ? " is-empty" : ""}`} ref={setRoot}>
-      {ascii && <EngravingBackground anchor={root} tint={tint} focus={empty ? "center" : "column"} />}
+      {ascii && <EngravingBackground anchor={root} tint={tint} focus={empty ? "center" : "column"} active={active} />}
 
       <div className="search-tools">
         <button type="button" className="btn btn-sm btn-ghost" onClick={reindex} title="Relire les coffres et mettre l'index à jour">
@@ -327,7 +332,15 @@ export function Search({ ascii }: ScreenProps) {
 
       {empty ? (
         <div className="search-hero">
-          <h1>Que cherches-tu dans tes coffres ?</h1>
+          {active ? (
+            <h1 className="search-title">
+              <Decode text="Que cherches-tu dans tes coffres ?" trigger={visitKey} />
+            </h1>
+          ) : (
+            <span className="search-title" aria-hidden="true">
+              Que cherches-tu dans tes coffres ?
+            </span>
+          )}
           {composer}
           {suggestions.length > 0 && (
             <div className="recent" aria-label="Recherches récentes">
@@ -342,7 +355,7 @@ export function Search({ ascii }: ScreenProps) {
         </div>
       ) : (
         <>
-          <h1 className="sr-only">Recherche</h1>
+          {active && <h1 className="sr-only">Recherche</h1>}
           <div className="thread" aria-live="polite" ref={thread} onKeyDown={onThreadKey}>
             {turns.map((t) => (
               <TurnView
