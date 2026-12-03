@@ -1,0 +1,22 @@
+name: agent-brain CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Syntaxe des scripts shell (POSIX sh)
+        run: for f in install.sh hooks/*.sh; do sh -n "$f"; done
+      - name: Gabarits de hooks (JSON valide)
+        run: for f in hooks/*.json .skill-lock.json; do jq empty "$f"; done
+      - name: Aucun chemin legacy dans la configuration
+        run: |
+          if grep -rnE 'agent-config/|legacy/|lifecycle\.sh|python3 -m kb' AGENTS.md hooks templates rules install.sh; then
+            echo "chemin obsolète trouvé" >&2; exit 1
+          fi

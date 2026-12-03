@@ -1,82 +1,189 @@
 # agent-brain
 
-Ce dépôt est cloné tel quel en **`~/.agents`**. Il contient trois choses distinctes, chacune dans sa zone.
+![Shell](https://img.shields.io/badge/Shell-POSIX%20sh-374151?style=flat-square) ![Agents](https://img.shields.io/badge/agents-Claude%20Code%20%C2%B7%20Codex-4F46E5?style=flat-square) ![Skills](https://img.shields.io/badge/skills-34-059669?style=flat-square)
 
-| Zone | C'est quoi | Porte d'entrée |
-|---|---|---|
-| [`vault-keeper/`](vault-keeper/) | **L'app** Vault Keeper : app desktop + CLI `vk` (Rust, Tauri, React). Ingestion vers les coffres Obsidian, capture des sessions d'agents, recherche, jardinage, sauvegarde git. | [`README`](vault-keeper/README.md) · [`AGENTS.md`](vault-keeper/AGENTS.md) |
-| [`agent-config/`](agent-config/) | **La config de tes agents de code** (Claude Code, Codex) : charte globale, règles, modèles, hooks, installeurs. Aucun code de l'app. | [`README`](agent-config/README.md) |
-| [`legacy/`](legacy/) | **L'ancien pipeline Python `kb`**, déprécié et gelé, encore branché jusqu'à la validation de la parité. | [`README`](legacy/README.md) |
-| [`docs/`](docs/) | Décisions de niveau dépôt. La doc de l'app est dans `vault-keeper/docs/`. | [`adr/`](docs/adr/) |
+agent-brain est le **cerveau partagé de mes agents de code**. Ce dépôt ne contient aucune application : seulement ce que Claude Code et Codex lisent ou déclenchent sur chaque machine — la charte globale, les règles, les modèles, les hooks et les skills.
 
-## Qui fait quoi
+Il est cloné tel quel dans `~/.agents`. La charte y est reliée comme `~/.claude/CLAUDE.md` et `~/.codex/AGENTS.md`, les skills comme `~/.claude/skills` et `~/.codex/skills` : modifier un fichier ici change le comportement de tous les agents au prochain `git pull`.
 
-```
-  Claude Code / Codex  (~/.claude, ~/.codex)
-        │  lisent la charte, les skills, déclenchent les hooks
-        ▼
-  ┌─ agent-config/ ──────────┐   hooks vk-*.sh    ┌─ vault-keeper/ ───────┐
-  │ charte, rules, templates │ ────────────────►  │ CLI `vk` + app        │──► coffres Obsidian
-  │ hooks, bootstrap         │                    │ (Rust / Tauri / React)│
-  └──────────────────────────┘                    └───────────────────────┘
-        │  encore branché aujourd'hui (liens kb/, hooks/, bin)
-        ▼
-  ┌─ legacy/ ────────────────┐
-  │ pipeline Python `kb`     │ ──► mêmes coffres (déprécié, sera supprimé)
-  └──────────────────────────┘
-  skills/ + .skill-lock.json : restent à la racine (outil `skills`, zone agent-config)
-```
+> Dépôt personnel · l’application qui alimente les coffres Obsidian vit à part, dans [**synapse**](https://github.com/9Chrk/synapse).
 
-## Ce qui reste à la racine, et pourquoi
+---
 
-| Entrée | Nature | Pourquoi | Jusqu'à |
-|---|---|---|---|
-| `skills/`, `.skill-lock.json` | vrais fichiers (zone agents) | emplacement standard `~/.agents/skills` (outil `skills`, `~/.claude/skills`) | toujours |
-| `rules` → `agent-config/rules` | lien | `codex-better-subagents` installe `~/.agents/rules/…` | toujours |
-| `AGENTS.md` → `agent-config/AGENTS.md` | lien | `~/.claude/CLAUDE.md` et `~/.codex/AGENTS.md` pointaient ici | phase 2 : devient la carte du dépôt |
-| `templates` → `agent-config/templates` | lien | ancien chemin de la charte | phase 2 |
-| `kb/`, `hooks/` | dossiers de liens vers `legacy/` | `settings.json`, `~/.codex/hooks.json`, launchd ; l'état d'exécution du Python reste ici | suppression du Python |
-| `bin` → `legacy/bin` | lien | job launchd d'ingestion | suppression du Python |
+## 📖 Sommaire
 
-N'édite jamais un lien : édite sa cible. Détails : [ADR dépôt 0001](docs/adr/0001-separation-app-agents-legacy.md).
+- [Contenu](#contenu)
+- [Prérequis](#prerequis)
+- [Installation](#installation)
+- [Hooks](#hooks)
+- [Skills](#skills)
+- [Fonctionnement](#fonctionnement)
+- [Structure du dépôt](#structure-du-depot)
+- [Vérifications](#verifications)
+- [Problèmes fréquents](#problemes-frequents)
+- [Dépôts liés](#depots-lies)
 
-## « agents » : trois sens
+<a id="contenu"></a>
 
-- `agent-config/` **configure** tes agents de code.
-- le crate `vault-keeper/crates/vk-agents` : l'app **lance** des agents CLI (claude, codex, gemini…) comme moteurs LLM, dans un bac à sable (seul crate à créer des sous-process : aussi OCR, whisper, git).
-- `~/.agents` : l'endroit où ce dépôt est cloné.
+## ✨ Contenu
 
-## Démarrer
+- **Charte globale** (`AGENTS.md`) : économie de tokens, mémoire sur disque, routage des sous-agents, sécurité, génération des `AGENTS.md` de projet, navigation headless, mémoire Obsidian.
+- **Règles** (`rules/`) : routage des sous-agents par niveau de modèle et d’effort, partagé par tous les agents.
+- **Modèles** (`templates/`) : gabarit d’`AGENTS.md` de projet que les agents remplissent quand un dépôt n’en a pas.
+- **Hooks** (`hooks/`) : petits scripts shell branchés sur Claude Code et Codex — garde-fou avant chaque outil, formatage après chaque écriture, capture des sessions vers Synapse.
+- **Skills** (`skills/`) : 34 compétences installées avec l’outil `skills` et verrouillées par `.skill-lock.json`.
+- **Installeur** (`install.sh`) : relie la charte et les skills, clone les coffres Obsidian absents. Idempotent, sans Python.
+
+<a id="prerequis"></a>
+
+## 🧰 Prérequis
+
+- `git` et un shell POSIX (macOS, Linux ou WSL).
+- [Claude Code](https://claude.com/claude-code) et / ou [Codex](https://github.com/openai/codex).
+- Pour la capture des sessions et le garde-fou : la CLI `vk` de [Synapse](https://github.com/9Chrk/synapse) dans le `PATH`.
+- Facultatif : `ruff` et `prettier` pour le formatage automatique après écriture.
+
+<a id="installation"></a>
+
+## 📦 Installation
 
 ```bash
-cd vault-keeper
-just setup && just cli                                          # binaire target/release/vk (copier dans ~/.local/bin)
-vk import-kb-config ~/.agents/legacy/kb/config.json --dry-run   # relire, puis sans --dry-run
-vk daemon                                                       # ou l'app : just dev / installeur
-sh ../agent-config/hooks/install-vk-hooks.sh                    # bloc de hooks Claude Code → vk
+git clone https://github.com/9Chrk/agent-brain.git ~/.agents
+sh ~/.agents/install.sh
 ```
 
-Nouvelle machine : `python3 ~/.agents/agent-config/bootstrap.py`. Machine existante après la réorganisation :
-`sh agent-config/migrate-layout.sh` (dry-run) puis `--apply`, lancé depuis un checkout qui contient déjà le script
-(il agit sur `~/.agents`, ou `AGENTS_HOME`, et y fait le `git pull` lui-même).
+Le script crée les liens suivants s’ils n’existent pas encore, sans jamais remplacer un fichier présent :
 
-Détails : [`vault-keeper/INSTALL.md`](vault-keeper/INSTALL.md) (section « Hooks Claude Code »).
-
-## Ce que fait Vault Keeper (à la place des scripts)
-
-| Besoin | Commande |
+| Lien | Cible |
 |---|---|
-| Capturer faits durables et récaps des sessions d'agents | hooks `Stop` / `PreCompact` / `SessionEnd` → `vk capture --hook` |
-| Bloquer `.env`, clés privées, commandes destructives | hook `PreToolUse` → `vk guard` |
-| Ingérer un dépôt de fichiers / un export ChatGPT | dossiers surveillés, `vk add <fichier>` |
-| Synchroniser les cours (fiches + MOC, `kb_lock` respecté) | dossier surveillé `mirror = true`, `vk sync <watcher>` |
-| Chercher dans les coffres | `vk search "<mots-clés>"` |
-| Liens, couleurs du graphe, rapport qualité | `vk garden`, `vk lint` |
-| Sauvegarde git des coffres | `vk backup` (push si `git_push = true`) |
+| `~/.claude/CLAUDE.md` | `~/.agents/AGENTS.md` |
+| `~/.codex/AGENTS.md` | `~/.agents/AGENTS.md` |
+| `~/.claude/skills` | `~/.agents/skills` |
+| `~/.codex/skills` | `~/.agents/skills` |
 
-Une seule configuration : `profile.toml` de Vault Keeper (`vk profile show`).
+Il clone ensuite `AgentMemory` et `PersonalVault` dans `~/Obsidian` s’ils sont absents, et crée `~/Obsidian/ULBVault`. Les variables `AGENTS_HOME`, `OBSIDIAN_HOME` et `GITHUB_USER` permettent de changer ces emplacements.
 
-## Ancien pipeline Python (déprécié)
+Mettre à jour une machine :
 
-Voir [`legacy/README.md`](legacy/README.md) et
-[`vault-keeper/docs/architecture/MIGRATION-KB.md`](vault-keeper/docs/architecture/MIGRATION-KB.md).
+```bash
+git -C ~/.agents pull
+```
+
+<a id="hooks"></a>
+
+## 🪝 Hooks
+
+Les hooks sont utilisés **en place** depuis `~/.agents/hooks/`. Aucun n’exige Python.
+
+| Événement | Script | Rôle |
+|---|---|---|
+| `SessionStart` | `vk-session-start.sh` | injecte la mémoire du projet (`vk context --hook`) |
+| `PreToolUse` | `vk-guard.sh` | bloque `.env`, clés privées et commandes destructives (`vk guard`, code 2) |
+| `PostToolUse` (`Write` / `Edit`) | `post-tool-format.sh` | formate le fichier touché avec ruff ou prettier |
+| `Stop`, `PreCompact`, `SessionEnd` | `vk-capture.sh` | met la session en file pour Synapse, en quelques millisecondes |
+
+Pour les brancher, affichez les blocs à fusionner :
+
+```bash
+sh ~/.agents/hooks/install-vk-hooks.sh                  # Claude Code et Codex
+sh ~/.agents/hooks/install-vk-hooks.sh --client claude  # ~/.claude/settings.json seul
+sh ~/.agents/hooks/install-vk-hooks.sh --client codex   # ~/.codex/hooks.json seul
+```
+
+Le script vérifie la présence des hooks et de `vk`, puis imprime `claude-settings.vk.json` ou `codex-hooks.vk.json` ; il ne modifie aucun fichier. `vk-capture.sh` sort toujours avec le code 0 pour ne jamais bloquer l’agent ; les anomalies sont journalisées sans contenu de conversation.
+
+<a id="skills"></a>
+
+## 🧠 Skills
+
+Les skills sont gérées par l’outil `skills` (`npx skills …`), qui les installe dans `~/.agents/skills` et inscrit leur source dans `.skill-lock.json`. Elles couvrent notamment :
+
+| Domaine | Skills |
+|---|---|
+| Méthode | `brainstorming`, `writing-plans`, `executing-plans`, `planning-with-files`, `grill-me`, `handoff` |
+| Qualité | `systematic-debugging`, `test-driven-development`, `verification-before-completion`, `requesting-code-review`, `receiving-code-review` |
+| Agents | `using-superpowers`, `dispatching-parallel-agents`, `subagent-driven-development`, `codex-better-subagents`, `token-saver-codex` |
+| Git | `using-git-worktrees`, `finishing-a-development-branch` |
+| Web et navigateur | `agent-browser`, `playwright-cli`, `webapp-testing` |
+| Design | `design`, `design-system`, `ui-ux-pro-max`, `ui-styling`, `brand`, `banner-design`, `slides` |
+| Outillage | `find-skills`, `writing-skills`, `mcp-builder`, `dev`, `ascii-terminal-animation-pack` |
+
+<a id="fonctionnement"></a>
+
+## 🧬 Fonctionnement
+
+```text
+           ~/.agents  (ce dépôt)
+   AGENTS.md · rules/ · templates/ · skills/
+              │ liens symboliques
+              ▼
+   Claude Code / Codex ── hooks/ ──► vk (Synapse) ──► coffres Obsidian
+   (~/.claude, ~/.codex)                                (AgentMemory, PersonalVault, ULBVault)
+                                                         └─ sauvegardés dans leurs propres dépôts git
+```
+
+Trois dépôts, trois rôles : **agent-brain** dit aux agents comment travailler, **synapse** transforme leurs sessions et vos fichiers en notes, et chaque **coffre** est un dépôt git de notes pures, sauvegardé par Synapse uniquement quand son contenu change.
+
+<a id="structure-du-depot"></a>
+
+## 📂 Structure du dépôt
+
+```text
+agent-brain/                       # cloné dans ~/.agents
+├── AGENTS.md                      # Charte globale, source unique (→ CLAUDE.md, Codex AGENTS.md)
+├── rules/
+│   └── subagent-model-routing.md  # Routage des sous-agents par niveau
+├── templates/
+│   └── AGENTS.md.template         # Gabarit d’AGENTS.md de projet
+├── hooks/
+│   ├── vk-session-start.sh        # Mémoire du projet au démarrage
+│   ├── vk-guard.sh                # Garde-fou PreToolUse
+│   ├── vk-capture.sh              # Capture des sessions vers Synapse
+│   ├── post-tool-format.sh        # Formatage ruff / prettier
+│   ├── install-vk-hooks.sh        # Vérifie et affiche les blocs à fusionner
+│   ├── claude-settings.vk.json    # Bloc pour ~/.claude/settings.json
+│   └── codex-hooks.vk.json        # Bloc pour ~/.codex/hooks.json
+├── skills/                        # Skills installées (outil `skills`)
+├── .skill-lock.json               # Sources et versions des skills
+├── install.sh                     # Liens + clonage des coffres
+└── README.md
+```
+
+<a id="verifications"></a>
+
+## 🧪 Vérifications
+
+La CI GitHub vérifie la syntaxe POSIX de tous les scripts, la validité des gabarits JSON et l’absence de chemin obsolète. La même chose en local :
+
+```bash
+for f in install.sh hooks/*.sh; do sh -n "$f"; done
+for f in hooks/*.json .skill-lock.json; do jq empty "$f"; done
+```
+
+Modifier `AGENTS.md` change le comportement de tous les agents sur toutes les machines : faites-en un commit séparé, au message explicite.
+
+<a id="problemes-frequents"></a>
+
+## ❗ Problèmes fréquents
+
+### Le garde-fou ou la capture ne fait rien
+
+Les hooks appellent `vk`. Vérifiez `which vk` ; sinon, compilez-le dans Synapse (`just cli`) et copiez `target/release/vk` dans `~/.local/bin`, ou indiquez son chemin avec `VK_BIN`.
+
+### `install.sh` dit qu’un lien « existe déjà »
+
+Le script ne remplace jamais un fichier présent. Si `~/.claude/CLAUDE.md` est un vrai fichier, déplacez-le puis relancez l’installation.
+
+### Une skill a disparu après un `git pull`
+
+Les skills installées hors du dépôt ne sont pas suivies tant qu’elles ne sont pas commitées avec leur entrée dans `.skill-lock.json`.
+
+<a id="depots-lies"></a>
+
+## 🔗 Dépôts liés
+
+| Dépôt | Rôle |
+|---|---|
+| [synapse](https://github.com/9Chrk/synapse) | Application desktop et CLI `vk` : ingestion, capture des sessions, recherche, sauvegarde des coffres |
+| [agent-memory-vault](https://github.com/9Chrk/agent-memory-vault) | Coffre Obsidian `AgentMemory` : mémoire technique des projets |
+| [personal-vault](https://github.com/9Chrk/personal-vault) | Coffre Obsidian `PersonalVault` : notes personnelles et de cours |

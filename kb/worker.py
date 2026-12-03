@@ -1,1 +1,0 @@
-../legacy/kb/worker.py

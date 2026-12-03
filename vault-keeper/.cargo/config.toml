@@ -1,3 +1,0 @@
-[env]
-# Destination des types TypeScript générés par ts-rs (`just gen-bindings`).
-TS_RS_EXPORT_DIR = { value = "app/ui/src/ipc/generated", relative = true }

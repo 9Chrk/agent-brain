@@ -1,1 +1,0 @@
-../legacy/kb/README.md

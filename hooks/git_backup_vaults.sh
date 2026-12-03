@@ -1,1 +1,0 @@
-../legacy/hooks/git_backup_vaults.sh

@@ -1,1 +1,0 @@
-../legacy/hooks/import_chatgpt.py
