@@ -810,6 +810,28 @@ export function createCortex(host: HTMLElement, graph: CortexGraph, dust: DustCl
   };
 
   let raf = 0;
+  /** Filet de sécurité : WebKit (fenêtre transparente + vibrancy) peut cesser de servir
+   *  requestAnimationFrame tant qu'il n'y a pas d'entrée utilisateur ; ce minuteur relance
+   *  alors l'image suivante pour que l'animation continue sans bouger la souris. */
+  let fallback = 0;
+  const schedule = () => {
+    raf = requestAnimationFrame(frame);
+    if (!fallback) {
+      fallback = window.setTimeout(() => {
+        fallback = 0;
+        if (!raf) return;
+        cancelAnimationFrame(raf);
+        raf = 0;
+        frame(performance.now());
+      }, FRAME_MS * 3);
+    }
+  };
+  const unschedule = () => {
+    cancelAnimationFrame(raf);
+    raf = 0;
+    clearTimeout(fallback);
+    fallback = 0;
+  };
   let last = 0;
   let acc = 0;
   let active = opts.active ?? true;
@@ -818,12 +840,14 @@ export function createCortex(host: HTMLElement, graph: CortexGraph, dust: DustCl
   let inFrame = false;
   const frame = (now: number) => {
     raf = 0;
+    clearTimeout(fallback);
+    fallback = 0;
     if (disposed || !active || !visible || document.hidden) return;
     const elapsed = last ? now - last : FRAME_MS;
     last = now;
     acc += elapsed;
     if (acc < FRAME_MS - 1) {
-      raf = requestAnimationFrame(frame);
+      schedule();
       return;
     }
     const dt = Math.min(acc / 1000, 0.05);
@@ -840,7 +864,7 @@ export function createCortex(host: HTMLElement, graph: CortexGraph, dust: DustCl
     }
     if (more || pending) {
       pending = false;
-      raf = requestAnimationFrame(frame);
+      schedule();
     } else last = 0;
   };
   /** Une demande d'image venue de l'extérieur pendant une image est reportée à la suivante. */
@@ -853,7 +877,7 @@ export function createCortex(host: HTMLElement, graph: CortexGraph, dust: DustCl
       return;
     }
     if (raf) return;
-    raf = requestAnimationFrame(frame);
+    schedule();
   }
 
   const syncLayout = (): boolean => {
@@ -993,8 +1017,7 @@ export function createCortex(host: HTMLElement, graph: CortexGraph, dust: DustCl
       last = 0;
       acc = 0;
       if (!active) {
-        cancelAnimationFrame(raf);
-        raf = 0;
+        unschedule();
         cancelAnimationFrame(moveFrame);
         moveFrame = 0;
         return;
@@ -1007,7 +1030,7 @@ export function createCortex(host: HTMLElement, graph: CortexGraph, dust: DustCl
     kick,
     dispose() {
       disposed = true;
-      cancelAnimationFrame(raf);
+      unschedule();
       cancelAnimationFrame(moveFrame);
       ro.disconnect();
       io.disconnect();

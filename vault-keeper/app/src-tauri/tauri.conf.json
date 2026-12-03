@@ -24,6 +24,7 @@
         "transparent": true,
         "titleBarStyle": "Overlay",
         "hiddenTitle": true,
+        "backgroundThrottling": "disabled",
         "windowEffects": { "effects": ["sidebar"], "state": "followsWindowActiveState" }
       }
     ],
