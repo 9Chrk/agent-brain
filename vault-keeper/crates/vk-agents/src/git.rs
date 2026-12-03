@@ -133,8 +133,77 @@ pub fn backup(root: &Path, message: &str) -> VkResult<BackupReport> {
     if files == 0 {
         return Ok(BackupReport { committed: false, files: 0, skipped_no_repo: false });
     }
+    // Un rapport régénéré dont seul l'horodatage bouge n'est pas un vrai changement :
+    // on le laisse dans l'arbre de travail, il partira avec le prochain vrai commit.
+    let diff = git_checked(root, "diff --cached", &["diff", "--cached", "-U0", "--no-color", "--no-ext-diff"])?;
+    if only_timestamps_changed(&diff.stdout) {
+        git_checked(root, "reset", &["reset", "-q"])?;
+        return Ok(BackupReport { committed: false, files: 0, skipped_no_repo: false });
+    }
     commit(root, &format!("{message} ({files} fichiers)"))?;
     Ok(BackupReport { committed: true, files, skipped_no_repo: false })
+}
+
+/// Vrai si des commits locaux ne sont pas encore sur la branche suivie (ou s'il n'y en a pas :
+/// premier push). Local, sans réseau : se fie au dernier état connu de `origin`.
+pub fn has_unpushed(root: &Path) -> bool {
+    match git(root, &["rev-list", "--count", "@{u}..HEAD"]) {
+        Ok(out) if out.status == Some(0) => out.stdout.trim().parse::<u64>().map(|n| n > 0).unwrap_or(true),
+        _ => true,
+    }
+}
+
+/// Remplace dates et heures (`2026-12-03`, `2026-12-03 17:48`, `2026-12-03T17:48:05Z`…) par `#`.
+fn mask_timestamps(line: &str) -> String {
+    let b = line.as_bytes();
+    let digits = |i: usize, n: usize| i + n <= b.len() && b[i..i + n].iter().all(u8::is_ascii_digit);
+    let mut out = String::with_capacity(line.len());
+    let mut i = 0;
+    while i < b.len() {
+        if digits(i, 4) && b.get(i + 4) == Some(&b'-') && digits(i + 5, 2) && b.get(i + 7) == Some(&b'-') && digits(i + 8, 2) {
+            let mut j = i + 10;
+            if matches!(b.get(j), Some(b' ' | b'T')) && digits(j + 1, 2) && b.get(j + 3) == Some(&b':') && digits(j + 4, 2) {
+                j += 6;
+                if b.get(j) == Some(&b':') && digits(j + 1, 2) {
+                    j += 3;
+                }
+                while j < b.len() && (b[j].is_ascii_digit() || matches!(b[j], b'.' | b'Z' | b'+' | b':')) {
+                    j += 1;
+                }
+            }
+            out.push('#');
+            i = j;
+        } else {
+            let ch = line[i..].chars().next().unwrap_or(' ');
+            out.push(ch);
+            i += ch.len_utf8();
+        }
+    }
+    out
+}
+
+/// Diff `-U0` dont toutes les lignes retirées/ajoutées ne diffèrent que par des horodatages.
+fn only_timestamps_changed(diff: &str) -> bool {
+    let (mut removed, mut added) = (Vec::new(), Vec::new());
+    for l in diff.lines() {
+        if l.starts_with("+++") || l.starts_with("---") {
+            continue;
+        }
+        if l.starts_with("Binary files") || l.starts_with("new file") || l.starts_with("deleted file") || l.starts_with("rename ") {
+            return false;
+        }
+        if let Some(r) = l.strip_prefix('-') {
+            removed.push(mask_timestamps(r));
+        } else if let Some(a) = l.strip_prefix('+') {
+            added.push(mask_timestamps(a));
+        }
+    }
+    if removed.is_empty() && added.is_empty() {
+        return false;
+    }
+    removed.sort();
+    added.sort();
+    removed == added
 }
 
 /// Résultat d'une synchronisation avec `origin`.
@@ -240,4 +309,30 @@ pub(crate) fn with_git_bin_for_tests<T>(bin: &Path, f: impl FnOnce() -> T) -> T 
     let prev = TEST_GIT_BIN.with(|b| b.borrow_mut().replace(bin.to_path_buf()));
     let _guard = Reset(prev);
     f()
+}
+
+#[cfg(test)]
+mod timestamp_noise_tests {
+    use super::*;
+
+    #[test]
+    fn timestamp_only_report_is_not_a_change() {
+        let diff = "diff --git a/00-Index/QUALITE.md b/00-Index/QUALITE.md\n--- a/00-Index/QUALITE.md\n+++ b/00-Index/QUALITE.md\n@@ -5 +5 @@\n-Retour · Généré le 2026-12-03 16:48 par `kb lint`.\n+Retour · Généré le 2026-12-03 17:48 par `kb lint`.\n";
+        assert!(only_timestamps_changed(diff));
+    }
+
+    #[test]
+    fn real_edit_is_a_change() {
+        let diff = "--- a/x.md\n+++ b/x.md\n@@ -5,2 +5,2 @@\n-Généré le 2026-12-03 16:48\n-**17 point(s)**\n+Généré le 2026-12-03 17:48\n+**18 point(s)**\n";
+        assert!(!only_timestamps_changed(diff));
+        let new_file = "diff --git a/n.md b/n.md\nnew file mode 100644\n--- /dev/null\n+++ b/n.md\n@@ -0,0 +1 @@\n+2026-12-03\n";
+        assert!(!only_timestamps_changed(new_file));
+    }
+
+    #[test]
+    fn masks_iso_and_plain_dates() {
+        assert_eq!(mask_timestamps("updated: 2026-12-03"), "updated: #");
+        assert_eq!(mask_timestamps("at 2026-12-03T17:48:05.123+01:00 ok"), "at # ok");
+        assert_eq!(mask_timestamps("17 points"), "17 points");
+    }
 }

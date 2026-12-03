@@ -95,7 +95,8 @@ impl Engine {
                 }
                 Err(e) => r.error = Some(e.to_string()),
             }
-            if push && cfg.git_push && r.error.is_none() && !r.skipped_no_repo {
+            // Rien de neuf (ni commit, ni commit en attente) : pas de pull/push à vide toutes les heures.
+            if push && cfg.git_push && r.error.is_none() && !r.skipped_no_repo && (r.committed || vk_agents::git::has_unpushed(&root)) {
                 let secret_scope = cfg.sensitivity == Sensitivity::Secret
                     || cfg.folders.values().any(|folder| folder.sensitivity == Some(Sensitivity::Secret))
                     || profile.watchers.iter().any(|watcher| watcher.vault == cfg.id && watcher.sensitivity == Some(Sensitivity::Secret));
