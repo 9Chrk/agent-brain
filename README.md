@@ -77,7 +77,7 @@ Pour voir ce qui serait fait sans rien toucher : `~/.agents/brain setup --dry-ru
 | `obsidian` | Coffre de mémoire technique + règles de maillage des notes | Obsidian (facultatif pour l’agent) |
 | `personal` | Coffre personnel : préférences, cours, idées | idem |
 | MCP | Serveurs `obsidian` et `personal-vault` (`mcp-obsidian`) dans Claude Code et Codex | Node.js (`npx`) |
-| `synapse` | Hooks de capture, contexte au démarrage, garde-fou `vk guard` + règles du pipeline | la CLI `vk` de Synapse |
+| `synapse` | Hooks de capture, contexte au démarrage, garde-fou `sy guard` + règles du pipeline | la CLI `sy` de Synapse |
 | `format` | Hook qui formate le fichier écrit (Python : ruff ; JS/TS/JSON/CSS : prettier) | ruff, prettier |
 | Packs de skills | `method`, `quality`, `agents`, `git`, `web`, `design`, `content`, `tooling` (ou tout, ou rien) | selon la skill |
 
@@ -126,7 +126,7 @@ MCP='yes'
 
 Deux exemples prêts à l’emploi : [`profiles/minimal.conf`](profiles/minimal.conf) et [`profiles/complet.conf`](profiles/complet.conf) (`brain apply --profile profiles/minimal.conf`).
 
-Variables d’environnement : `AGENTS_HOME` (dossier du dépôt, par défaut celui de `brain`), `BRAIN_PROFILE`, `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `VK_BIN`.
+Variables d’environnement : `AGENTS_HOME` (dossier du dépôt, par défaut celui de `brain`), `BRAIN_PROFILE`, `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `SY_BIN`.
 
 <a id="modifications"></a>
 
@@ -152,11 +152,11 @@ Les hooks sont utilisés **en place** depuis `hooks/`. Aucun n’exige Python.
 | Événement | Script | Module | Rôle |
 |---|---|---|---|
 | `PostToolUse` (`Write` / `Edit`) | `post-tool-format.sh` | `format` | formate le fichier touché avec ruff ou prettier |
-| `SessionStart` | `vk-session-start.sh` | `synapse` | injecte la mémoire du projet (`vk context --hook`) |
-| `PreToolUse` | `vk-guard.sh` | `synapse` | bloque `.env`, clés privées et commandes destructives (`vk guard`, code 2) ; branché seulement si `vk` est installé |
-| `Stop`, `PreCompact`, `SessionEnd` | `vk-capture.sh` | `synapse` | met la session en file pour Synapse, en quelques millisecondes |
+| `SessionStart` | `sy-session-start.sh` | `synapse` | injecte la mémoire du projet (`sy context --hook`) |
+| `PreToolUse` | `sy-guard.sh` | `synapse` | bloque `.env`, clés privées et commandes destructives (`sy guard`, code 2) ; branché seulement si `sy` est installé |
+| `Stop`, `PreCompact`, `SessionEnd` | `sy-capture.sh` | `synapse` | met la session en file pour Synapse, en quelques millisecondes |
 
-Codex reçoit `SessionStart` et `Stop`. `vk-capture.sh` sort toujours avec le code 0 pour ne jamais bloquer l’agent ; les anomalies sont journalisées sans contenu de conversation.
+Codex reçoit `SessionStart` et `Stop`. `sy-capture.sh` sort toujours avec le code 0 pour ne jamais bloquer l’agent ; les anomalies sont journalisées sans contenu de conversation.
 
 <a id="skills"></a>
 
@@ -224,7 +224,7 @@ Un vrai fichier (par exemple un `~/.claude/CLAUDE.md` écrit à la main) n’est
 
 ### Le garde-fou ou la capture ne fait rien
 
-Les hooks Synapse appellent `vk`. Vérifiez `which vk` ; sinon, compilez-le dans Synapse (`just cli`) et copiez `target/release/vk` dans `~/.local/bin`, ou indiquez son chemin avec `VK_BIN`, puis `brain apply` (le garde-fou n’est branché qu’une fois `vk` présent).
+Les hooks Synapse appellent `sy`. Vérifiez `which sy` ; sinon, compilez-le dans Synapse (`just cli`) et copiez `target/release/sy` dans `~/.local/bin`, ou indiquez son chemin avec `SY_BIN`, puis `brain apply` (le garde-fou n’est branché qu’une fois `sy` présent).
 
 ### Mes agents ne voient plus la charte après un `git pull`
 
@@ -240,4 +240,4 @@ Les skills installées hors du dépôt ne sont pas suivies tant qu’elles ne so
 
 | Dépôt | Rôle |
 |---|---|
-| [synapse](https://github.com/9Chrk/synapse) | Application desktop et CLI `vk` : ingestion, capture des sessions, recherche, sauvegarde des coffres |
+| [synapse](https://github.com/9Chrk/synapse) | Application desktop et CLI `sy` : ingestion, capture des sessions, recherche, sauvegarde des coffres |

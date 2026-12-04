@@ -11,7 +11,7 @@ pass() { printf '✓ %s\n' "$1"; }
 fail() { printf '✗ %s\n' "$1" >&2; fails=$((fails + 1)); }
 check() { if eval "$2"; then pass "$1"; else fail "$1"; fi; }
 
-# PATH réduit : ni claude, ni codex, ni vk, pour ne rien toucher de réel.
+# PATH réduit : ni claude, ni codex, ni sy, pour ne rien toucher de réel.
 BIN="$T/bin"
 mkdir -p "$BIN"
 for t in jq git sed awk grep find sort tr wc cut date mktemp readlink dirname basename cat cp mv rm ln mkdir ls head tail touch printf sh env; do
@@ -49,10 +49,10 @@ check "Codex : AGENTS.md et skills (toutes)" '[ -L "$H/.codex/AGENTS.md" ] && [ 
 check "coffre technique créé depuis le gabarit" '[ -f "$H/Obsidian/AgentVault/00-Index/MEMORY.md" ] && [ -d "$H/Obsidian/AgentVault/03-Debug-Runbooks" ] && [ ! -e "$H/Obsidian/AgentVault/01-Projets/.gitkeep" ]'
 check "coffre personnel créé" '[ -f "$H/Obsidian/PersonalVault/01-Cours/index-cours.md" ]'
 check "hooks Claude : format + capture" 'jq -e ".hooks.PostToolUse and .hooks.Stop and .hooks.SessionEnd and .hooks.SessionStart" "$H/.claude/settings.json" >/dev/null'
-check "sans vk, pas de garde-fou bloquant" '! jq -e ".hooks.PreToolUse" "$H/.claude/settings.json" >/dev/null'
+check "sans sy, pas de garde-fou bloquant" '! jq -e ".hooks.PreToolUse" "$H/.claude/settings.json" >/dev/null'
 check "hooks Codex" 'jq -e ".hooks.Stop[0].hooks[0].command | contains(\"--client codex\")" "$H/.codex/hooks.json" >/dev/null'
 check "MCP Codex ajouté" 'grep -q "^\[mcp_servers.obsidian\]" "$H/.codex/config.toml" && grep -q "^\[mcp_servers.personal-vault\]" "$H/.codex/config.toml"'
-check "avertissement vk affiché" 'grep -q "vk introuvable" "$T/out2"'
+check "avertissement sy affiché" 'grep -q "sy introuvable" "$T/out2"'
 
 echo "── idempotence"
 cp "$H/.claude/settings.json" "$T/s.before"

@@ -588,18 +588,18 @@ hooks_json() { # hooks_json claude|codex : objet JSON des hooks retenus
   if [ "$1" = claude ]; then
     has_word "$HOOKS" format && _e="$_e,$(hook_entry PostToolUse 'Write|Edit|MultiEdit' post-tool-format.sh)"
     if has_word "$HOOKS" synapse; then
-      _e="$_e,$(hook_entry SessionStart '' vk-session-start.sh)"
-      if have "${VK_BIN:-vk}" || [ -x "$HOME/.local/bin/vk" ] || [ -x "$HOME/.cargo/bin/vk" ]; then
-        _e="$_e,$(hook_entry PreToolUse '*' vk-guard.sh)"
+      _e="$_e,$(hook_entry SessionStart '' sy-session-start.sh)"
+      if have "${SY_BIN:-sy}" || [ -x "$HOME/.local/bin/sy" ] || [ -x "$HOME/.cargo/bin/sy" ]; then
+        _e="$_e,$(hook_entry PreToolUse '*' sy-guard.sh)"
       else
-        warn "vk introuvable : garde-fou PreToolUse non branché (il bloquerait tout sans vk). Installe Synapse puis relance brain apply."
+        warn "sy introuvable : garde-fou PreToolUse non branché (il bloquerait tout sans sy). Installe Synapse puis relance brain apply."
       fi
-      for _ev in Stop PreCompact SessionEnd; do _e="$_e,$(hook_entry "$_ev" '' vk-capture.sh "$_ev")"; done
+      for _ev in Stop PreCompact SessionEnd; do _e="$_e,$(hook_entry "$_ev" '' sy-capture.sh "$_ev")"; done
     fi
   else
     if has_word "$HOOKS" synapse; then
-      _e="$_e,$(hook_entry SessionStart '' vk-session-start.sh)"
-      _e="$_e,$(hook_entry Stop '' vk-capture.sh '--client codex Stop')"
+      _e="$_e,$(hook_entry SessionStart '' sy-session-start.sh)"
+      _e="$_e,$(hook_entry Stop '' sy-capture.sh '--client codex Stop')"
     fi
   fi
   printf '{%s}' "${_e#,}"
@@ -644,7 +644,7 @@ next_steps() {
   title "Dépendances et suite"
   has_word "$CLIENTS" claude && ! have claude && say "  - Claude Code : https://claude.com/claude-code"
   has_word "$CLIENTS" codex && ! have codex && say "  - Codex : npm install -g @openai/codex"
-  has_word "$HOOKS" synapse && ! have "${VK_BIN:-vk}" && say "  - Synapse (vk) : https://github.com/9Chrk/synapse (just cli, puis copier target/release/vk dans ~/.local/bin)"
+  has_word "$HOOKS" synapse && ! have "${SY_BIN:-sy}" && say "  - Synapse (sy) : https://github.com/9Chrk/synapse (just cli, puis copier target/release/sy dans ~/.local/bin)"
   { has_word "$SKILLS" web || [ "$SKILLS" = all ]; } && ! have agent-browser && say "  - agent-browser : npm install -g agent-browser && agent-browser install"
   [ "$MCP" = yes ] && ! have npx && say "  - Node.js (npx) pour mcp-obsidian"
   say "  - Modifier un choix : $(tilde "$BRAIN_DIR")/brain setup   ·   après un git pull : $(tilde "$BRAIN_DIR")/brain apply"
@@ -719,8 +719,8 @@ cmd_setup() {
   _syn=no
   has_word "$HOOKS" synapse && _syn=yes
   if [ "$MEMORY" != none ]; then
-    choose_one _syn "4/7 · Capturer automatiquement les sessions vers les coffres avec Synapse (vk) ?" "$_syn" \
-      "no|Non" "yes|Oui : hooks de capture, contexte au démarrage et garde-fou vk"
+    choose_one _syn "4/7 · Capturer automatiquement les sessions vers les coffres avec Synapse (sy) ?" "$_syn" \
+      "no|Non" "yes|Oui : hooks de capture, contexte au démarrage et garde-fou sy"
   else
     _syn=no
   fi
@@ -776,7 +776,7 @@ cmd_status() {
     say "  hooks brain dans $(tilde "$_f") : ${_n:-0}"
   done
   title "Outils"
-  for _t in git jq claude codex vk npx ruff prettier agent-browser; do
+  for _t in git jq claude codex sy npx ruff prettier agent-browser; do
     if have "$_t"; then ok "$_t"; else skip "$_t absent"; fi
   done
 }
@@ -788,7 +788,7 @@ cmd_list() {
   say "  browser   navigation web headless uniquement"
   say "  obsidian  mémoire technique dans un coffre      (MEMORY=agent)"
   say "  personal  coffre personnel                        (MEMORY=agent+personal)"
-  say "  synapse   capture automatique via vk               (HOOKS=synapse)"
+  say "  synapse   capture automatique via sy               (HOOKS=synapse)"
   title "Packs de skills"
   grep -v '^#' "$PACKS_FILE" | grep -v '^$' | while IFS='|' read -r _id _lb _sk; do printf '  %s%-8s%s %s\n  %s         %s%s\n' "$B" "$_id" "$N" "$_lb" "$D" "$_sk" "$N"; done
   title "Hooks"
