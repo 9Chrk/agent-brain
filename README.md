@@ -41,7 +41,19 @@ Ou, sans rien d’installé, en une ligne (le script clone le dépôt dans `~/.a
 curl -fsSL https://raw.githubusercontent.com/9Chrk/agent-brain/main/install.sh | sh
 ```
 
-Le questionnaire pose 7 questions, chacune avec une valeur par défaut (Entrée) :
+Le questionnaire pose 7 questions, chacune avec une valeur par défaut (Entrée).
+
+Dans un terminal, il s’affiche en plein écran, un écran par étape avec une barre de progression :
+
+- **↑ ↓** (ou **j k**) pour se déplacer ;
+- **Espace** pour cocher ou décocher ;
+- **a** pour tout cocher ou tout décocher ;
+- **Entrée** pour valider ;
+- **q** pour quitter sans rien changer.
+
+Sans terminal interactif (`TERM=dumb`, tests), ou avec `BRAIN_PLAIN=1`, il bascule sur des questions numérotées.
+
+Les étapes :
 
 1. **Agents** à configurer : Claude Code, Codex (détectés automatiquement).
 2. **Règles** à ajouter à la charte de base : navigation web headless, routage des modèles de sous-agents.
