@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh ~/.agents/hooks/vk-session-start.sh"
+            "command": "sh ~/.agents/hooks/sy-session-start.sh"
           }
         ]
       }
@@ -15,7 +15,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh ~/.agents/hooks/vk-capture.sh --client codex Stop"
+            "command": "sh ~/.agents/hooks/sy-capture.sh --client codex Stop"
           }
         ]
       }
