@@ -1,6 +1,6 @@
 # agent-brain
 
-![Shell](https://img.shields.io/badge/Shell-POSIX%20sh-374151?style=flat-square) ![Agents](https://img.shields.io/badge/agents-Claude%20Code%20%C2%B7%20Codex-4F46E5?style=flat-square) ![Skills](https://img.shields.io/badge/skills-34-059669?style=flat-square)
+![Shell](https://img.shields.io/badge/Shell-POSIX%20sh-374151?style=flat-square) ![Agents](https://img.shields.io/badge/agents-Claude%20Code%20%C2%B7%20Codex-4F46E5?style=flat-square) ![Skills](https://img.shields.io/badge/skills-37-059669?style=flat-square)
 
 agent-brain est le **cerveau partagé de mes agents de code**. Ce dépôt ne contient aucune application : seulement ce que Claude Code et Codex lisent ou déclenchent sur chaque machine — la charte globale, les règles, les modèles, les hooks et les skills.
 
@@ -31,7 +31,7 @@ Il est cloné tel quel dans `~/.agents`. La charte y est reliée comme `~/.claud
 - **Règles** (`rules/`) : routage des sous-agents par niveau de modèle et d’effort, partagé par tous les agents.
 - **Modèles** (`templates/`) : gabarit d’`AGENTS.md` de projet que les agents remplissent quand un dépôt n’en a pas.
 - **Hooks** (`hooks/`) : petits scripts shell branchés sur Claude Code et Codex — garde-fou avant chaque outil, formatage après chaque écriture, capture des sessions vers Synapse.
-- **Skills** (`skills/`) : 34 compétences installées avec l’outil `skills` et verrouillées par `.skill-lock.json`.
+- **Skills** (`skills/`) : 37 compétences installées avec l’outil `skills` et verrouillées par `.skill-lock.json`.
 - **Installeur** (`install.sh`) : relie la charte et les skills, clone les coffres Obsidian absents. Idempotent, sans Python.
 
 <a id="prerequis"></a>
@@ -61,7 +61,7 @@ Le script crée les liens suivants s’ils n’existent pas encore, sans jamais 
 | `~/.claude/skills` | `~/.agents/skills` |
 | `~/.codex/skills` | `~/.agents/skills` |
 
-Il clone ensuite `AgentMemory` et `PersonalVault` dans `~/Obsidian` s’ils sont absents, et crée `~/Obsidian/ULBVault`. Les variables `AGENTS_HOME`, `OBSIDIAN_HOME` et `GITHUB_USER` permettent de changer ces emplacements.
+Il clone ensuite `AgentVault` et `PersonalVault` dans `~/Obsidian` s’ils sont absents, et crée `~/Obsidian/ULBVault`. Les variables `AGENTS_HOME`, `OBSIDIAN_HOME` et `GITHUB_USER` permettent de changer ces emplacements.
 
 Mettre à jour une machine :
 
@@ -105,7 +105,8 @@ Les skills sont gérées par l’outil `skills` (`npx skills …`), qui les inst
 | Agents | `using-superpowers`, `dispatching-parallel-agents`, `subagent-driven-development`, `codex-better-subagents`, `token-saver-codex` |
 | Git | `using-git-worktrees`, `finishing-a-development-branch` |
 | Web et navigateur | `agent-browser`, `playwright-cli`, `webapp-testing` |
-| Design | `design`, `design-system`, `ui-ux-pro-max`, `ui-styling`, `brand`, `banner-design`, `slides` |
+| Design | `design`, `design-system`, `ui-ux-pro-max`, `ui-styling`, `brand`, `banner-design`, `slides`, `stageshow` |
+| Contenus | `9chrk-motion-design` (vidéos de présentation), `cv-builder` |
 | Outillage | `find-skills`, `writing-skills`, `mcp-builder`, `dev`, `ascii-terminal-animation-pack` |
 
 <a id="fonctionnement"></a>
@@ -118,7 +119,7 @@ Les skills sont gérées par l’outil `skills` (`npx skills …`), qui les inst
               │ liens symboliques
               ▼
    Claude Code / Codex ── hooks/ ──► vk (Synapse) ──► coffres Obsidian
-   (~/.claude, ~/.codex)                                (AgentMemory, PersonalVault, ULBVault)
+   (~/.claude, ~/.codex)                                (AgentVault, PersonalVault, ULBVault)
                                                          └─ sauvegardés dans leurs propres dépôts git
 ```
 
@@ -143,7 +144,7 @@ agent-brain/                       # cloné dans ~/.agents
 │   ├── install-vk-hooks.sh        # Vérifie et affiche les blocs à fusionner
 │   ├── claude-settings.vk.json    # Bloc pour ~/.claude/settings.json
 │   └── codex-hooks.vk.json        # Bloc pour ~/.codex/hooks.json
-├── skills/                        # Skills installées (outil `skills`)
+├── skills/                        # Skills installées (outil `skills`) ; skills/synced/ (app Claude) ignoré
 ├── .skill-lock.json               # Sources et versions des skills
 ├── install.sh                     # Liens + clonage des coffres
 └── README.md
@@ -185,5 +186,5 @@ Les skills installées hors du dépôt ne sont pas suivies tant qu’elles ne so
 | Dépôt | Rôle |
 |---|---|
 | [synapse](https://github.com/9Chrk/synapse) | Application desktop et CLI `vk` : ingestion, capture des sessions, recherche, sauvegarde des coffres |
-| [agent-memory-vault](https://github.com/9Chrk/agent-memory-vault) | Coffre Obsidian `AgentMemory` : mémoire technique des projets |
+| [agent-memory-vault](https://github.com/9Chrk/agent-memory-vault) | Coffre Obsidian `AgentVault` : mémoire technique des projets |
 | [personal-vault](https://github.com/9Chrk/personal-vault) | Coffre Obsidian `PersonalVault` : notes personnelles et de cours |

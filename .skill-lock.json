@@ -311,6 +311,16 @@
       "skillFolderHash": "70e6c5dd1bee2bf0fc3f26bd1ca0953be491b551",
       "installedAt": "2026-11-17T20:44:52.130Z",
       "updatedAt": "2026-11-17T20:44:52.130Z"
+    },
+    "stageshow": {
+      "source": "benjitaylor/skills",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/benjitaylor/skills.git",
+      "commit": "299140fafd08df55a9c234e610c3f64af3f45531",
+      "skillPath": "stageshow/SKILL.md",
+      "skillFolderHash": "92857a8f6dbc0c3f5157c11a7afc4e55d488b8d6",
+      "installedAt": "2026-11-26T12:36:17.946Z",
+      "updatedAt": "2026-11-26T12:36:17.946Z"
     }
   },
   "dismissed": {

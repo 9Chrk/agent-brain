@@ -21,7 +21,7 @@ link "$AGENTS/AGENTS.md" "$HOME/.codex/AGENTS.md"
 link "$AGENTS/skills" "$HOME/.claude/skills"
 link "$AGENTS/skills" "$HOME/.codex/skills"
 
-for pair in AgentMemory:agent-memory-vault PersonalVault:personal-vault; do
+for pair in AgentVault:agent-memory-vault PersonalVault:personal-vault; do
   name=${pair%%:*}
   repo=${pair#*:}
   if [ -d "$OBSIDIAN/$name" ]; then
