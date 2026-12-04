@@ -40,7 +40,7 @@ Il est cloné tel quel dans `~/.agents`. La charte y est reliée comme `~/.claud
 
 - `git` et un shell POSIX (macOS, Linux ou WSL).
 - [Claude Code](https://claude.com/claude-code) et / ou [Codex](https://github.com/openai/codex).
-- Pour la capture des sessions et le garde-fou : la CLI `vk` de [Synapse](https://github.com/9Chrk/synapse) dans le `PATH`.
+- Pour la capture des sessions et le garde-fou : la CLI `sy` de [Synapse](https://github.com/9Chrk/synapse) dans le `PATH`.
 - Facultatif : `ruff` et `prettier` pour le formatage automatique après écriture.
 
 <a id="installation"></a>
@@ -77,20 +77,20 @@ Les hooks sont utilisés **en place** depuis `~/.agents/hooks/`. Aucun n’exige
 
 | Événement | Script | Rôle |
 |---|---|---|
-| `SessionStart` | `vk-session-start.sh` | injecte la mémoire du projet (`vk context --hook`) |
-| `PreToolUse` | `vk-guard.sh` | bloque `.env`, clés privées et commandes destructives (`vk guard`, code 2) |
+| `SessionStart` | `sy-session-start.sh` | injecte la mémoire du projet (`sy context --hook`) |
+| `PreToolUse` | `sy-guard.sh` | bloque `.env`, clés privées et commandes destructives (`sy guard`, code 2) |
 | `PostToolUse` (`Write` / `Edit`) | `post-tool-format.sh` | formate le fichier touché avec ruff ou prettier |
-| `Stop`, `PreCompact`, `SessionEnd` | `vk-capture.sh` | met la session en file pour Synapse, en quelques millisecondes |
+| `Stop`, `PreCompact`, `SessionEnd` | `sy-capture.sh` | met la session en file pour Synapse, en quelques millisecondes |
 
 Pour les brancher, affichez les blocs à fusionner :
 
 ```bash
-sh ~/.agents/hooks/install-vk-hooks.sh                  # Claude Code et Codex
-sh ~/.agents/hooks/install-vk-hooks.sh --client claude  # ~/.claude/settings.json seul
-sh ~/.agents/hooks/install-vk-hooks.sh --client codex   # ~/.codex/hooks.json seul
+sh ~/.agents/hooks/install-sy-hooks.sh                  # Claude Code et Codex
+sh ~/.agents/hooks/install-sy-hooks.sh --client claude  # ~/.claude/settings.json seul
+sh ~/.agents/hooks/install-sy-hooks.sh --client codex   # ~/.codex/hooks.json seul
 ```
 
-Le script vérifie la présence des hooks et de `vk`, puis imprime `claude-settings.vk.json` ou `codex-hooks.vk.json` ; il ne modifie aucun fichier. `vk-capture.sh` sort toujours avec le code 0 pour ne jamais bloquer l’agent ; les anomalies sont journalisées sans contenu de conversation.
+Le script vérifie la présence des hooks et de `sy`, puis imprime `claude-settings.sy.json` ou `codex-hooks.sy.json` ; il ne modifie aucun fichier. `sy-capture.sh` sort toujours avec le code 0 pour ne jamais bloquer l’agent ; les anomalies sont journalisées sans contenu de conversation.
 
 <a id="skills"></a>
 
@@ -118,7 +118,7 @@ Les skills sont gérées par l’outil `skills` (`npx skills …`), qui les inst
    AGENTS.md · rules/ · templates/ · skills/
               │ liens symboliques
               ▼
-   Claude Code / Codex ── hooks/ ──► vk (Synapse) ──► coffres Obsidian
+   Claude Code / Codex ── hooks/ ──► sy (Synapse) ──► coffres Obsidian
    (~/.claude, ~/.codex)                                (AgentVault, PersonalVault, ULBVault)
                                                          └─ sauvegardés dans leurs propres dépôts git
 ```
@@ -137,13 +137,13 @@ agent-brain/                       # cloné dans ~/.agents
 ├── templates/
 │   └── AGENTS.md.template         # Gabarit d’AGENTS.md de projet
 ├── hooks/
-│   ├── vk-session-start.sh        # Mémoire du projet au démarrage
-│   ├── vk-guard.sh                # Garde-fou PreToolUse
-│   ├── vk-capture.sh              # Capture des sessions vers Synapse
+│   ├── sy-session-start.sh        # Mémoire du projet au démarrage
+│   ├── sy-guard.sh                # Garde-fou PreToolUse
+│   ├── sy-capture.sh              # Capture des sessions vers Synapse
 │   ├── post-tool-format.sh        # Formatage ruff / prettier
-│   ├── install-vk-hooks.sh        # Vérifie et affiche les blocs à fusionner
-│   ├── claude-settings.vk.json    # Bloc pour ~/.claude/settings.json
-│   └── codex-hooks.vk.json        # Bloc pour ~/.codex/hooks.json
+│   ├── install-sy-hooks.sh        # Vérifie et affiche les blocs à fusionner
+│   ├── claude-settings.sy.json    # Bloc pour ~/.claude/settings.json
+│   └── codex-hooks.sy.json        # Bloc pour ~/.codex/hooks.json
 ├── skills/                        # Skills installées (outil `skills`) ; skills/synced/ (app Claude) ignoré
 ├── .skill-lock.json               # Sources et versions des skills
 ├── install.sh                     # Liens + clonage des coffres
@@ -169,7 +169,7 @@ Modifier `AGENTS.md` change le comportement de tous les agents sur toutes les ma
 
 ### Le garde-fou ou la capture ne fait rien
 
-Les hooks appellent `vk`. Vérifiez `which vk` ; sinon, compilez-le dans Synapse (`just cli`) et copiez `target/release/vk` dans `~/.local/bin`, ou indiquez son chemin avec `VK_BIN`.
+Les hooks appellent `sy`. Vérifiez `which sy` ; sinon, compilez-le dans Synapse (`just cli`) et copiez `target/release/sy` dans `~/.local/bin`, ou indiquez son chemin avec `SY_BIN`.
 
 ### `install.sh` dit qu’un lien « existe déjà »
 
@@ -185,6 +185,6 @@ Les skills installées hors du dépôt ne sont pas suivies tant qu’elles ne so
 
 | Dépôt | Rôle |
 |---|---|
-| [synapse](https://github.com/9Chrk/synapse) | Application desktop et CLI `vk` : ingestion, capture des sessions, recherche, sauvegarde des coffres |
+| [synapse](https://github.com/9Chrk/synapse) | Application desktop et CLI `sy` : ingestion, capture des sessions, recherche, sauvegarde des coffres |
 | [agent-memory-vault](https://github.com/9Chrk/agent-memory-vault) | Coffre Obsidian `AgentVault` : mémoire technique des projets |
 | [personal-vault](https://github.com/9Chrk/personal-vault) | Coffre Obsidian `PersonalVault` : notes personnelles et de cours |

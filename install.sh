@@ -34,4 +34,4 @@ mkdir -p "$OBSIDIAN/ULBVault"
 
 echo ""
 echo "Étape suivante : installer Synapse (github.com/$GITHUB_USER/synapse), puis brancher les hooks :"
-echo "  sh $AGENTS/hooks/install-vk-hooks.sh"
+echo "  sh $AGENTS/hooks/install-sy-hooks.sh"
