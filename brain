@@ -146,9 +146,10 @@ tui_start() {
   [ -t 1 ] && [ "${TERM:-dumb}" != dumb ] && (: </dev/tty) 2>/dev/null && have stty && have dd || return 0
   TTY_STATE=$(stty -g </dev/tty) || return 0
   TUI=1
-  if [ -n "${NO_COLOR:-}" ]; then HL=$(printf '\033[7m'); else HL="$B$C"; fi
-  trap 'tui_end' EXIT
+  if [ -n "${NO_COLOR:-}" ]; then HL=$(printf '\033[7m'); else HL="${B}${C}"; fi
+  trap '_rc=$?; tui_end; exit $_rc' EXIT
   trap 'tui_end; say "Interrompu : rien n'"'"'a été modifié."; exit 130' INT TERM
+  TUI_ERR=$(mktemp "${TMPDIR:-/tmp}/brain-err.XXXXXX") && exec 4>&2 2>"$TUI_ERR"
   printf '\033[?1049h\033[?25l\033[2J'
   stty -icanon -echo min 1 time 0 </dev/tty
 }
@@ -157,6 +158,7 @@ tui_end() {
   TUI=0
   stty "$TTY_STATE" </dev/tty 2>/dev/null || true
   printf '\033[?25h\033[?1049l'
+  if [ -n "${TUI_ERR:-}" ]; then exec 2>&4 4>&-; cat "$TUI_ERR" >&2; rm -f "$TUI_ERR"; TUI_ERR=""; fi
   trap - INT TERM
 }
 tui_quit() { tui_end; say "Rien n'a été modifié."; exit 0; }
@@ -201,16 +203,16 @@ tui_top() {
   _w=32 _f=$((STEP * 32 / STEPS))
   printf '\033[H'
   row ""
-  row "  $B$C◆ agent-brain$N  ${D}configuration$N"
-  row "  $G$(repeat '━' "$_f")$N$D$(repeat '─' $((_w - _f)))$N  ${D}étape $STEP/$STEPS · $(step_name)$N"
+  row "  ${B}${C}◆ agent-brain${N}  ${D}configuration${N}"
+  row "  ${G}$(repeat '━' "$_f")${N}${D}$(repeat '─' $((_w - _f)))${N}  ${D}étape $STEP/$STEPS · $(step_name)${N}"
   row ""
-  row "  $B$TQ$N"
+  row "  ${B}$TQ${N}"
   if [ -n "$TUI_NOTE" ]; then
-    printf '%s\n' "$TUI_NOTE" | while IFS= read -r _l; do row "  $D$_l$N"; done
+    printf '%s\n' "$TUI_NOTE" | while IFS= read -r _l; do row "  ${D}$_l${N}"; done
   fi
   row ""
 }
-tui_bottom() { row ""; row "  $D$1$N"; printf '\033[J'; }
+tui_bottom() { row ""; row "  ${D}$1${N}"; printf '\033[J'; }
 
 opt_label() { _r=${1#*|}; printf '%s' "${_r%%|*}"; }
 opt_hint() { _r=${1#*|}; case "$_r" in *"|"*) printf '%s' "${_r#*|}" ;; esac; }
@@ -230,13 +232,13 @@ tui_choose() {
     for _to in "$@"; do
       _ti=$((_ti + 1)) _tid=${_to%%|*}
       if [ "$_tm" = multi ]; then
-        if has_word "$_tsel" "$_tid"; then _tb="$G◉$N"; else _tb="$D○$N"; fi
-      elif [ "$_ti" = "$_tc" ]; then _tb="$C●$N"; else _tb="$D○$N"; fi
-      if [ "$_ti" = "$_tc" ]; then row "  $C❯$N $_tb $HL$(opt_label "$_to")$N"; else row "    $_tb $(opt_label "$_to")"; fi
+        if has_word "$_tsel" "$_tid"; then _tb="${G}◉${N}"; else _tb="${D}○${N}"; fi
+      elif [ "$_ti" = "$_tc" ]; then _tb="${C}●${N}"; else _tb="${D}○${N}"; fi
+      if [ "$_ti" = "$_tc" ]; then row "  ${C}❯${N} $_tb ${HL}$(opt_label "$_to")${N}"; else row "    $_tb $(opt_label "$_to")"; fi
     done
     _th=$(opt_hint "$(nth "$_tc" "$@")")
     row ""
-    row "  ${D}${_th:+→ $_th}$N"
+    row "  ${D}${_th:+→ $_th}${N}"
     if [ "$_tm" = multi ]; then
       tui_bottom "↑↓ naviguer · espace cocher · a tout/rien · entrée valider · q quitter"
     else
@@ -282,9 +284,9 @@ tui_choose() {
 tui_text() {
   tui_question "$2"
   tui_top
-  row "  ${D}Valeur actuelle :$N ${3:-${D}(vide)$N}"
+  row "  ${D}Valeur actuelle :${N} ${3:-${D}(vide)${N}}"
   tui_bottom "entrée garde la valeur actuelle · « - » la vide · ctrl-c quitte"
-  printf '\033[2A\r  %s›%s ' "$C" "$N"
+  printf '\033[2A\r  %s›%s ' "${C}" "${N}"
   stty icanon echo </dev/tty
   printf '\033[?25h'
   IFS= read -r _ans </dev/tty || _ans=""
