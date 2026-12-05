@@ -8,6 +8,7 @@
     {{EFFET_SUR_MACHINE}}   Ce que le dépôt change (liens, hooks, configuration lue par un outil)
     {{CMD_MAJ}}             Mise à jour d’une machine (ex. git -C ~/.agents pull)
     {{LIEN}} / {{CIBLE}}    Table des liens créés par l’installeur
+    {{OUTIL_N}} {{SERVICE_EXTERNE}}  Nœuds du diagramme Mermaid de fonctionnement (pas de schéma ASCII)
 -->
 
 # {{NOM_PROJET}}
@@ -74,8 +75,15 @@ Mettre à jour une machine :
 
 ## 🧬 Fonctionnement
 
-```text
-{{SCHEMA_FLUX}}
+```mermaid
+flowchart LR
+    repo["{{SLUG_DEPOT}} ({{EMPLACEMENT_CLONE}})"]
+    tool1["{{OUTIL_1}}"]
+    tool2["{{OUTIL_2}}"]
+    ext["{{SERVICE_EXTERNE}}"]
+    repo -- "liens symboliques" --> tool1
+    repo -- "liens symboliques" --> tool2
+    tool1 -- "hooks" --> ext
 ```
 
 {{EXPLICATION_FLUX}}
