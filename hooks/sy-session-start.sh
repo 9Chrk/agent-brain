@@ -19,7 +19,8 @@ pull_and_apply() {
   [ "$(git -C "$AGENTS_HOME" rev-parse HEAD 2>/dev/null)" != "$_sb_before" ] || return 0
   [ -f "$AGENTS_HOME/brain" ] || return 0
   [ -f "${BRAIN_PROFILE:-${XDG_CONFIG_HOME:-$HOME/.config}/agent-brain/profile.conf}" ] || return 0
-  AGENTS_HOME="$AGENTS_HOME" ab_timeout 60 sh "$AGENTS_HOME/brain" apply --no-hooks
+  export AGENTS_HOME # sous-shell d'arrière-plan : n'affecte pas le hook
+  ab_timeout 60 sh "$AGENTS_HOME/brain" apply --no-hooks
 }
 
 # sync_brain : lance pull_and_apply en arrière-plan, silencieusement, sans retarder la session.
