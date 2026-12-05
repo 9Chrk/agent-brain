@@ -62,11 +62,18 @@ ab_json() {
   esac
 }
 
-# ab_json_sed : repli sans jq ni node ; récupère la première valeur texte de la clé
-# donnée et décode les échappements usuels. Approximatif mais suffisant pour les gardes.
+# ab_json_sed : repli sans jq ni node ; récupère la première valeur (texte, booléen ou
+# nombre) de la clé donnée et décode les échappements usuels. Approximatif mais suffisant.
 ab_json_sed() {
   _ajs_key=$(printf '%s' "$1" | tr -d '[]')
-  printf '%s' "$2" | tr '\n' ' ' |
+  _ajs_flat=$(printf '%s' "$2" | tr '\n' ' ')
+  _ajs_lit=$(printf '%s' "$_ajs_flat" |
+    sed -n -E "s/.*\"$_ajs_key\"[[:space:]]*:[[:space:]]*(true|false|-?[0-9][0-9.]*).*/\\1/p" | head -n 1)
+  if [ -n "$_ajs_lit" ]; then
+    printf '%s\n' "$_ajs_lit"
+    return
+  fi
+  printf '%s' "$_ajs_flat" |
     sed -n -E "s/.*\"$_ajs_key\"[[:space:]]*:[[:space:]]*\"(([^\"\\\\]|\\\\.)*)\".*/\\1/p" | head -n 1 |
     sed -e 's/\\n/\
 /g' -e 's/\\t/	/g' -e 's/\\"/"/g' -e 's/\\\//\//g' -e 's/\\\\/\\/g'
