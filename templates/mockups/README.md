@@ -4,6 +4,7 @@
     {{NOM_PROJET}}     Nom du projet
     {{OUTIL}}          Outil de maquette retenu (Figma, Penpot, HTML statique…)
     {{LIEN_FICHIER}}   Lien vers le fichier source de l’outil, s’il y en a un
+    {{ECRAN_*}} {{ACTION}}  Écrans et actions du diagramme de parcours (Mermaid, jamais d’ASCII)
 -->
 
 # Maquettes — {{NOM_PROJET}}
@@ -15,7 +16,7 @@ Outil : **{{OUTIL}}** · source : {{LIEN_FICHIER}}
 ## Ordre de production
 
 1. **Inventaire des écrans** : lister chaque page et chaque état majeur dans le tableau de suivi ci-dessous, à partir de `docs/spec.md`.
-2. **Parcours** : schéma des enchaînements entre écrans (`parcours.png` ou bloc `text` ci-dessous) ; chaque bouton mène quelque part, chaque action a un « après ».
+2. **Parcours** : diagramme Mermaid des enchaînements entre écrans (section « Parcours » ci-dessous, repris dans le § 12 de la DA) ; chaque bouton mène quelque part, chaque action a un « après ».
 3. **Fil de fer** (basse fidélité) : hiérarchie et placement seulement, en niveaux de gris. Validation rapide avant d’investir dans le détail.
 4. **Haute fidélité** : tokens de la DA uniquement (couleurs, typo, espacements, rayons). Aucune valeur inventée hors `tokens.json`.
 5. **États** : pour chaque écran, les variantes chargement, vide, erreur et succès quand elles existent.
@@ -27,7 +28,6 @@ Outil : **{{OUTIL}}** · source : {{LIEN_FICHIER}}
 ```text
 docs/design/maquettes/
 ├── README.md                          # Ce fichier : méthode + suivi
-├── parcours.png                       # Enchaînement des écrans
 └── <ecran>/                           # Un dossier par écran, nom en kebab-case anglais
     ├── <ecran>--desktop--light.png    # <ecran>--<breakpoint>--<theme>[--<etat>].png
     ├── <ecran>--mobile--light.png
@@ -35,6 +35,21 @@ docs/design/maquettes/
 ```
 
 Les exports sont en PNG (ou HTML statique servi en local) pour être lisibles par les agents et versionnés avec le code.
+
+## Parcours
+
+```mermaid
+stateDiagram-v2
+    [*] --> {{ECRAN_ENTREE}}
+    {{ECRAN_ENTREE}} --> {{ECRAN_2}} : {{ACTION}}
+    state {{ECRAN_2}} {
+        [*] --> loading
+        loading --> ready
+        loading --> error
+        loading --> empty
+    }
+    {{ECRAN_2}} --> {{ECRAN_ENTREE}} : retour
+```
 
 ## Grille de validation d’un écran
 
