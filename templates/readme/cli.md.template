@@ -103,14 +103,35 @@ Codes de sortie : `0` succès · `1` erreur d’usage · `2` {{CODE_2}}.
 
 La CLI n’est qu’une **vue** : elle analyse les arguments et appelle le moteur (`{{DOSSIER_MOTEUR}}`), testable sans elle. {{DESCRIPTION_ARCHITECTURE}}
 
+```mermaid
+flowchart LR
+    cli["cli — parseur + rendu (view)"] --> engine
+    subgraph engine["Moteur"]
+        ctrl["controller"] --> model["model"]
+    end
+    model --> core["core — sans I/O"]
+    infra["infra"] -. implémente les ports .-> model
+```
+
 <a id="flux-general"></a>
 
 ## 🧬 Flux général
 
-```text
-argv ──► parseur (view) ──► controller ──► model ──► infra
-                                              │
-stdout / stderr ◄── rendu (view) ◄────────────┘
+```mermaid
+sequenceDiagram
+    actor U as Terminal
+    participant P as Parseur (view)
+    participant C as Controller
+    participant M as Model
+    participant I as Infra
+    participant R as Rendu (view)
+    U->>P: argv
+    P->>C: commande validée
+    C->>M: règles métier
+    C->>I: lecture / écriture
+    I-->>C: résultat
+    C->>R: résultat typé
+    R-->>U: stdout / stderr + code de sortie
 ```
 
 <a id="structure-du-projet"></a>
