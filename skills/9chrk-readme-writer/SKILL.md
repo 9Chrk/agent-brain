@@ -27,14 +27,16 @@ python3 "$README_PY" palette      # bloc de palette figé, depuis docs/design/to
 3. **Écrire le fond** à partir du code réel : commandes copiées depuis `AGENTS.md` / `scripts/check.sh`
    (testées, jamais inventées), arborescence générée depuis le disque, fonctionnalités réellement livrées
    (pas la feuille de route).
-4. **Visuels** : bannière en tête ; captures tirées de `docs/screenshots/` (régénérées avec
+4. **Diagrammes** : section 🧬 Architecture en `flowchart` Mermaid tiré des vrais modules (skill
+   `9chrk-diagrams`) ; tout schéma ASCII existant est converti. L'arbre `📂 Structure du dépôt` reste texte.
+5. **Visuels** : bannière en tête ; captures tirées de `docs/screenshots/` (régénérées avec
    `9chrk-mockups` si elles sont périmées) ; texte alternatif descriptif.
-5. **Palette** (projets avec DA) : générer le bloc une seule fois avec `palette`, le coller dans la section
+6. **Palette** (projets avec DA) : générer le bloc une seule fois avec `palette`, le coller dans la section
    🎨 ; ensuite ne **jamais** le retoucher sans demande explicite.
-6. **Documents liés** : créer ou mettre à jour `LICENSE` (MIT par défaut), `CHANGELOG.md` (ligne sous
+7. **Documents liés** : créer ou mettre à jour `LICENSE` (MIT par défaut), `CHANGELOG.md` (ligne sous
    « Non publié » pour chaque changement notable), `CONTRIBUTING.md`, et les lier depuis la section Licence.
-7. **Vérifier** : `check` sans erreur ; relire le rendu (aperçu Markdown) ; liens et ancres cliquables.
-8. Commit séparé (« Met à jour le README : section Installation et captures »).
+8. **Vérifier** : `check` sans erreur ; relire le rendu (aperçu Markdown) ; liens et ancres cliquables.
+9. Commit séparé (« Met à jour le README : section Installation et captures »).
 
 ## Règles
 - Français, typographie soignée (’ « » — ·). Code, commandes et noms de fichiers en `code`.
@@ -46,6 +48,7 @@ python3 "$README_PY" palette      # bloc de palette figé, depuis docs/design/to
 ## Critères de sortie
 - [ ] `readme.py check` : 0 erreur ; avertissements traités ou justifiés à l'utilisateur.
 - [ ] Bannière + au moins une capture pour tout projet visuel.
+- [ ] Architecture en diagramme Mermaid valide, aucun schéma ASCII.
 - [ ] Commandes du README exécutées au moins une fois dans cette session.
 
 ## Exemples

@@ -132,13 +132,41 @@ def check_hygiene(a: Audit) -> None:
         a.errors.append("bloc palette modifié : il est figé, seul l'utilisateur le change (annuler la modification)")
 
 
+def section_body(a: Audit, name: str) -> str:
+    """Texte d'une section H2 (du titre jusqu'au H2 suivant), vide si absente."""
+    parts = re.split(r"(?m)^## ", a.text)
+    return next((p for p in parts[1:] if slug(p.splitlines()[0]).startswith(name)), "")
+
+
+def check_diagrams(a: Audit) -> None:
+    """Décision K : architecture en diagramme Mermaid, aucun schéma ASCII, syntaxe valide."""
+    has_code = any((a.root / d).is_dir() for d in ("src", "src-tauri", "lib", "app"))
+    if has_code and not a.has_section("architecture"):
+        a.errors.append("section 🧬 Architecture absente (diagramme Mermaid de l'architecture, décision K)")
+    elif a.has_section("architecture") and "```mermaid" not in section_body(a, "architecture"):
+        a.errors.append("section Architecture sans diagramme Mermaid (jamais de schéma ASCII)")
+    checker = Path(__file__).resolve().parents[2] / "9chrk-diagrams/scripts/mermaid-check.mjs"
+    if not checker.exists():
+        return
+    try:
+        proc = subprocess.run(["node", str(checker), str(a.readme)], capture_output=True, text=True)
+    except OSError:
+        a.warnings.append("node absent : syntaxe Mermaid et schémas ASCII non vérifiés")
+        return
+    # Lignes « ✗ chemin:ligne : problème » → « problème (ligne N) ».
+    for line in proc.stdout.splitlines():
+        if line.startswith("✗ "):
+            where, _, problem = line[2:].partition(" : ")
+            a.errors.append(f"{problem} (ligne {where.rsplit(':', 1)[-1]})")
+
+
 def cmd_check(root: Path) -> int:
     """Lance tous les contrôles et affiche le bilan."""
     a = Audit(root)
     if not a.text:
         print("✗ README.md absent")
         return 1
-    for check in (check_header, check_sections, check_anchors, check_links, check_hygiene):
+    for check in (check_header, check_sections, check_anchors, check_links, check_hygiene, check_diagrams):
         check(a)
     for err in a.errors:
         print(f"✗ {err}")

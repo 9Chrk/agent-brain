@@ -21,7 +21,7 @@ Titres H2 préfixés d'un emoji, chacun précédé d'une ancre ASCII `<a id="…
 
 | Obligatoire | Optionnelle (seulement si pertinent) |
 |---|---|
-| 📖 Sommaire | 🧬 Architecture (schéma ASCII, modules) |
+| 📖 Sommaire | 🧬 Architecture — **obligatoire dès qu'il y a du code** : `flowchart` Mermaid des modules (jamais d'ASCII) |
 | ✨ Fonctionnalités (ou ✨ Contenu) | 🎨 Direction artistique (**si `docs/design/DA.md`**) |
 | 🧰 Prérequis | 🔌 API (**si contrat d'API**) |
 | 📦 Installation | 🗺️ Feuille de route (si `docs/plan/phases.md`) |
@@ -55,3 +55,9 @@ Tableaux pour toute liste à deux colonnes. Arborescence commentée, commentaire
 - `LICENSE` : MIT par défaut (autre licence justifiée dans une ADR).
 - `CHANGELOG.md` : Keep a Changelog en français ; chaque PR notable ajoute une ligne sous « Non publié ».
 - `CONTRIBUTING.md` : branches, commits, vérification locale, conventions de code.
+
+## Diagrammes (décision K)
+Architecture, flux, parcours, états, données : diagrammes Mermaid (skill `9chrk-diagrams`), jamais de
+schéma ASCII. Seule l'arborescence de `📂 Structure du dépôt` reste un arbre texte. `readme.py check`
+exige la section 🧬 avec un bloc ```` ```mermaid ```` dès que le dépôt contient du code, et refuse les
+schémas ASCII.
