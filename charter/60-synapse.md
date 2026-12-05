@@ -1,3 +1,4 @@
+<!-- brain:auto Capture automatique des sessions via Synapse (sy) -->
 
 ## Pipeline automatique Obsidian (Synapse `sy`)
 - La capture est **automatique** : les hooks Stop / PreCompact / SessionEnd (`{{AGENTS_HOME}}/hooks/sy-capture.sh`) envoient la session à Synapse, qui extrait les faits durables et les récaps vers les coffres. Pas besoin de demander à l'utilisateur s'il faut « ajouter au coffre ».

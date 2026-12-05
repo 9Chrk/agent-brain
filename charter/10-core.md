@@ -1,3 +1,4 @@
+<!-- brain:core Base : tokens, sessions, sous-agents, skills, sécurité, AGENTS.md de projet -->
 
 ## Économie de tokens & Lecture chirurgicale
 - **Ne lis jamais un fichier entier** s'il dépasse 150 lignes : utilise d'abord `rg` / `grep` pour localiser les symboles, puis lis uniquement la plage de lignes utile.

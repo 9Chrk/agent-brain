@@ -15,7 +15,8 @@
 ## Conventions
 - Scripts en POSIX sh, sans Python ni bash ; `jq` reste facultatif (sans lui, `brain` affiche le bloc de hooks à fusionner).
 - Rien d'écrasé : un fichier qui n'est pas un lien posé par `brain` est laissé en place, sauf `--force` (sauvegarde `.bak-<date>`).
-- Ajouter une règle de charte : un fragment `charter/NN-<module>.md` dont les titres commencent par `## ` (numérotés à la composition), puis l'ajouter à la boucle de `build_charter`, à la question 2 de `cmd_setup` et à `cmd_list`.
-- Ajouter une skill : l'inscrire dans un pack de `modules/skill-packs.txt` (le test vérifie que chaque skill est dans exactement un pack).
+- Ajouter une règle de charte : déposer `charter/NN-<id>.md` avec des titres `## ` (numérotés à la composition). Rien à changer dans `brain` : sans marqueur, le fragment est proposé à l'étape 2 sous son premier titre ; une première ligne `<!-- brain:option|core|auto Libellé -->` change son libellé ou le rend obligatoire / automatique.
+- Ajouter une skill : la déposer dans `skills/` ; elle est proposée dans le pack automatique `other` tant qu'elle n'est rangée dans aucun pack de `modules/skill-packs.txt` (une skill = un pack au plus, vérifié par le test).
+- Le questionnaire est une suite d'écrans (`setup_screen`) : pour en ajouter un, un nouveau cas qui pose `SHOWN=0` quand il ne s'applique pas ; ← / → y naviguent sans autre code.
 - Variables de charte disponibles : `{{AGENTS_HOME}}`, `{{AGENT_VAULT}}`, `{{AGENT_VAULT_PATH}}`, `{{PERSONAL_VAULT}}`, `{{PERSONAL_VAULT_PATH}}`, `{{CLIENTS_LABEL}}`.
 - Modifier une règle change le comportement de tous les agents sur toutes les machines au prochain `brain apply` : commit séparé, message explicite.

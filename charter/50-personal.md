@@ -1,3 +1,4 @@
+<!-- brain:auto Coffre personnel : préférences, cours, idées -->
 
 ## Auto-alimentation du Coffre Personnel (coffre `{{PERSONAL_VAULT}}`)
 - Le coffre personnel est `{{PERSONAL_VAULT_PATH}}`. Passe par le serveur MCP `personal-vault` s'il est configuré, sinon écris directement dans ce dossier.

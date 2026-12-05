@@ -48,7 +48,8 @@ Dans un terminal, il s’affiche en plein écran, un écran par étape avec une 
 - **↑ ↓** (ou **j k**) pour se déplacer ;
 - **Espace** pour cocher ou décocher ;
 - **a** pour tout cocher ou tout décocher ;
-- **Entrée** pour valider ;
+- **Entrée** ou **→** pour valider et passer à l’écran suivant ;
+- **←** pour revenir à l’écran précédent (dans un champ texte vide) ;
 - **q** pour quitter sans rien changer.
 
 Sans terminal interactif (`TERM=dumb`, tests), ou avec `BRAIN_PLAIN=1`, il bascule sur des questions numérotées.
@@ -162,7 +163,7 @@ Codex reçoit `SessionStart` et `Stop`. `sy-capture.sh` sort toujours avec le co
 
 ## 🧠 Skills
 
-Les skills sont gérées par l’outil `skills` (`npx skills …`), qui les installe dans `skills/` et inscrit leur source dans `.skill-lock.json`. Chacune appartient à un pack ([`modules/skill-packs.txt`](modules/skill-packs.txt)) :
+Les skills sont gérées par l’outil `skills` (`npx skills …`), qui les installe dans `skills/` et inscrit leur source dans `.skill-lock.json`. Elles sont rangées en packs ([`modules/skill-packs.txt`](modules/skill-packs.txt)) :
 
 | Pack | Skills |
 |---|---|
@@ -175,7 +176,20 @@ Les skills sont gérées par l’outil `skills` (`npx skills …`), qui les inst
 | `content` | `9chrk-motion-design` (vidéos de présentation), `cv-builder` |
 | `tooling` | `find-skills`, `writing-skills`, `mcp-builder`, `dev`, `ascii-terminal-animation-pack` |
 
-Une nouvelle skill doit être ajoutée à un pack : le test le vérifie.
+Une skill ajoutée dans `skills/` apparaît toute seule dans `brain setup` et `brain list`, sans toucher au script : tant qu’elle n’est rangée dans aucun pack, elle est proposée dans le pack automatique « Autres skills » (`other`). Pour la ranger, ajoutez son nom à un pack ; une skill ne doit être que dans un seul pack (le test le vérifie). Après un `git pull` qui apporte de nouvelles skills, `brain apply` les signale si le profil ne les couvre pas.
+
+### Ajouter une règle de charte
+
+Déposez un fichier `charter/NN-<id>.md` qui commence par un titre `## …` : il est proposé à l’étape 2 du questionnaire sous ce titre, et numéroté à sa place (selon `NN`) dans la charte composée. Une première ligne facultative change son comportement :
+
+| Première ligne | Effet |
+|---|---|
+| *(aucune)* | proposée à l’étape 2 sous son premier titre |
+| `<!-- brain:option Libellé -->` | proposée à l’étape 2 sous ce libellé |
+| `<!-- brain:core Libellé -->` | toujours incluse |
+| `<!-- brain:auto Libellé -->` | gérée par brain (mémoire, Synapse) |
+
+Les variables `{{AGENTS_HOME}}`, `{{AGENT_VAULT}}`, `{{AGENT_VAULT_PATH}}`, `{{PERSONAL_VAULT}}`, `{{PERSONAL_VAULT_PATH}}` et `{{CLIENTS_LABEL}}` sont remplacées à la composition.
 
 <a id="structure-du-depot"></a>
 

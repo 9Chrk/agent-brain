@@ -26,9 +26,9 @@ missing=""
 for d in "$ROOT"/skills/*/; do
   s=$(basename "$d")
   n=$(grep -v '^#' "$ROOT/modules/skill-packs.txt" | cut -d'|' -f3 | tr ' ' '\n' | grep -cx "$s" || true)
-  [ "$n" = 1 ] || missing="$missing $s($n)"
+  [ "$n" -le 1 ] || missing="$missing $s($n)"
 done
-check "chaque skill est dans exactement un pack" '[ -z "$missing" ] || { echo "  →$missing" >&2; false; }'
+check "aucune skill dans deux packs" '[ -z "$missing" ] || { echo "  →$missing" >&2; false; }'
 
 echo "── profil minimal, machine vierge"
 newhome 1
@@ -89,14 +89,34 @@ check "liens repointés vers la nouvelle charte" '[ "$(readlink "$H/.claude/CLAU
 
 echo "── questionnaire interactif (réponses au clavier simulées)"
 newhome 5
-# clients=Claude, règles=1 (browser), mémoire=2 (agent), dossier, nom, git, extras, MCP=2 (non), Synapse=1 (non),
+# clients=Claude, règles=2 (browser), mémoire=2 (agent), dossier, nom, git, extras, MCP=2 (non), Synapse=1 (non),
 # packs=1 4, format=2 (non), confirmer=Entrée
-printf '1\n1\n2\n\n\n\n\n2\n1\n1 4\n2\n\n' >"$T/answers"
+printf '1\n2\n2\n\n\n\n\n2\n1\n1 4\n2\n\n' >"$T/answers"
 env -i HOME="$H" PATH="$BIN" TMPDIR="$T" NO_COLOR=1 AGENTS_HOME="$ROOT" BRAIN_TTY="$T/answers" sh "$ROOT/brain" setup >"$T/out6" 2>&1 </dev/null || { tail -n 30 "$T/out6"; fail "setup interactif"; }
 P="$H/.config/agent-brain/profile.conf"
 check "profil écrit" '[ -f "$P" ]'
 check "réponses retenues" 'grep -q "^MEMORY=.agent." "$P" && grep -q "^SKILLS=.method git web." "$P" && grep -q "^CHARTER=.core browser." "$P" && grep -q "^HOOKS=.." "$P"'
 check "coffre créé par le questionnaire" '[ -f "$H/Obsidian/AgentVault/00-Index/MEMORY.md" ]'
+
+echo "── découverte : une skill et une règle ajoutées au dépôt apparaissent sans toucher au script"
+R2="$T/repo"
+mkdir -p "$R2"
+for d in brain charter modules skills templates rules hooks vault-templates profiles; do cp -R "$ROOT/$d" "$R2/"; done
+mkdir -p "$R2/skills/ma-nouvelle-skill" && printf -- '---\nname: ma-nouvelle-skill\n---\n' >"$R2/skills/ma-nouvelle-skill/SKILL.md"
+printf '\n## Règle maison\n- **Toujours** écrire les commits en français.\n' >"$R2/charter/70-maison.md"
+newhome 7
+env -i HOME="$H" PATH="$BIN" TMPDIR="$T" NO_COLOR=1 sh "$R2/brain" list >"$T/out8" 2>&1
+check "skill non classée listée dans le pack other" 'grep -q "^  other" "$T/out8" && grep -q "ma-nouvelle-skill" "$T/out8"'
+check "fragment de charte sans marqueur proposé" 'grep -q "maison.*Règle maison.*au choix" "$T/out8"'
+printf 'CLIENTS="claude"\nCHARTER="core maison"\nSKILLS="other"\nHOOKS=""\nMEMORY="none"\n' >"$T/p8"
+env -i HOME="$H" PATH="$BIN" TMPDIR="$T" NO_COLOR=1 sh "$R2/brain" apply --profile "$T/p8" >"$T/out9" 2>&1 || cat "$T/out9"
+check "pack other installé" '[ -f "$H/.claude/skills/ma-nouvelle-skill/SKILL.md" ]'
+check "règle maison dans la charte, marqueurs retirés" 'grep -q "^## [0-9]*\. Règle maison" "$R2/build/AGENTS.md" && ! grep -q "brain:" "$R2/build/AGENTS.md"'
+# clients=Claude, règles=3 (maison), mémoire=aucune, packs=9 (other), format=non, confirmer
+printf '1\n3\n1\n9\n2\n\n' >"$T/answers2"
+newhome 8
+env -i HOME="$H" PATH="$BIN" TMPDIR="$T" NO_COLOR=1 BRAIN_TTY="$T/answers2" sh "$R2/brain" setup --dry-run >"$T/out10" 2>&1 || { tail -n 20 "$T/out10"; fail "setup avec nouveautés"; }
+check "questionnaire : règle maison et pack other proposés" 'grep -q "Règle maison" "$T/out10" && grep -q "Autres skills" "$T/out10"'
 
 echo "── setup --yes et --dry-run"
 newhome 6

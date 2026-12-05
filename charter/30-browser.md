@@ -1,3 +1,4 @@
+<!-- brain:option Navigation web headless uniquement (agent-browser / Playwright, pas de clics à l'écran) -->
 
 ## Interaction Web & Navigateur (Mode Headless Natif Uniquement)
 - **Interdiction du Computer Use visuel** : n'utilise jamais de clics par coordonnées écran (X/Y) ni de captures d'écran en boucle pour naviguer.

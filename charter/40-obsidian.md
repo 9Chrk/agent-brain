@@ -1,3 +1,4 @@
+<!-- brain:auto Mémoire technique dans un coffre Obsidian -->
 
 ## Mémoire Inter-Projets & Maillage du Graphe Obsidian (coffre `{{AGENT_VAULT}}`)
 - Le coffre de mémoire technique est `{{AGENT_VAULT_PATH}}`. Passe par le serveur MCP `obsidian` s'il est configuré, sinon lis et écris directement dans ce dossier.

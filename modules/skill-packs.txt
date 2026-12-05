@@ -1,5 +1,5 @@
 # Packs de skills proposés par `brain setup`. Format : id|libellé|skills séparées par des espaces.
-# Chaque dossier de skills/ doit apparaître dans exactement un pack (vérifié par tests/smoke.sh).
+# Une skill absente de tous les packs reste proposée dans le pack automatique « other » (Autres skills) ; ne la mettre que dans un seul pack.
 method|Méthode : brainstorming, plans, exécution, passation|brainstorming writing-plans executing-plans planning-with-files grill-me handoff
 quality|Qualité : debug systématique, TDD, vérification, revue de code|systematic-debugging test-driven-development verification-before-completion requesting-code-review receiving-code-review
 agents|Orchestration d'agents et économie de tokens|using-superpowers dispatching-parallel-agents subagent-driven-development codex-better-subagents token-saver-codex diagnosing-superpowers
