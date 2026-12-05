@@ -39,11 +39,11 @@ json_escape() {
 }
 
 # render : remplace les marqueurs @…@ d'une fixture par les valeurs du bac à sable ;
-# @CMD@ et @TEXT@ reçoivent les variables CMD et TEXT échappées pour JSON.
+# @FILE@ reçoit FILE (relatif au dépôt) ; @CMD@ et @TEXT@ reçoivent les variables CMD et TEXT échappées pour JSON.
 render() {
   _cmd=$(json_escape "${CMD:-}" | sed -e 's/[#&\\]/\\&/g')
   _txt=$(json_escape "${TEXT:-}" | sed -e 's/[#&\\]/\\&/g')
-  sed -e "s#@CMD@#$_cmd#g" -e "s#@TEXT@#$_txt#g" -e "s#@REPO@#$REPO#g" -e "s#@HOME@#$HOME#g" -e "s#@AGENTS@#$AGENTS_HOME#g" \
+  sed -e "s#@FILE@#${FILE:-src/main.rs}#g" -e "s#@CMD@#$_cmd#g" -e "s#@TEXT@#$_txt#g" -e "s#@REPO@#$REPO#g" -e "s#@HOME@#$HOME#g" -e "s#@AGENTS@#$AGENTS_HOME#g" \
     -e "s#@AWS@#$AWS#g" -e "s#@GHT@#$GHT#g" -e "s#@PK@#$PK#g" "$TESTS_DIR/fixtures/$1"
 }
 
@@ -76,6 +76,20 @@ t_not() {
   ✗ [$ENGINE] $_h : $_d (motif interdit « $_pat » présent)"
   else
     PASS=$((PASS + 1))
+  fi
+}
+
+# assert : vérifie une condition quelconque (commande) et compte le résultat.
+#   assert <description> <commande> [args…]
+assert() {
+  _ad="$1"
+  shift
+  if "$@"; then
+    PASS=$((PASS + 1))
+  else
+    FAIL=$((FAIL + 1))
+    FAILED="$FAILED
+  ✗ [$ENGINE] $_ad"
   fi
 }
 
