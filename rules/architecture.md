@@ -29,9 +29,26 @@ docs/
 ├── plan/  adr/  design/  screenshots/
 ```
 
+Cet arbre montre **où** ranger les fichiers ; les relations se montrent en Mermaid (§3, `diagrammes.md`).
+
 **MVC élargi, pas strict** : j'ajoute services, dépôts (repositories), adaptateurs quand le besoin est réel, toujours rangés dans la bonne couche.
 
 ## 3. Sens des dépendances
+
+```mermaid
+flowchart LR
+    app[app : composition] --> view
+    view --> controller
+    controller --> model
+    model --> core
+    infra -. implémente les ports .-> model
+    infra --> core
+    subgraph feature["modules/&lt;feature&gt; (accès via index)"]
+        view
+        controller
+        model
+    end
+```
 
 - `view → controller → model → core`. Jamais l'inverse.
 - `model` n'importe que `core` : aucune I/O, aucun framework.
