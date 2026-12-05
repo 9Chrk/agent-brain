@@ -1,6 +1,6 @@
 # agent-brain
 
-![Shell](https://img.shields.io/badge/Shell-POSIX%20sh-374151?style=flat-square) ![Agents](https://img.shields.io/badge/agents-Claude%20Code%20%C2%B7%20Codex-4F46E5?style=flat-square) ![Skills](https://img.shields.io/badge/skills-36-059669?style=flat-square)
+![Shell](https://img.shields.io/badge/Shell-POSIX%20sh-374151?style=flat-square) ![Agents](https://img.shields.io/badge/agents-Claude%20Code%20%C2%B7%20Codex-4F46E5?style=flat-square) ![Skills](https://img.shields.io/badge/skills-37-059669?style=flat-square)
 
 agent-brain est le **cerveau partagé de mes agents de code**. Ce dépôt ne contient aucune application : seulement ce que Claude Code et Codex lisent ou déclenchent sur chaque machine — la charte, les règles, les gabarits de projet, les hooks et les skills.
 
@@ -35,7 +35,7 @@ Il est cloné tel quel dans `~/.agents`. La charte y est reliée comme `~/.claud
 - **Règles** (`rules/`) : le détail — phases de travail, architecture modules + MVC, DA de projet et DA personnelle, qualité du code, Git, tests, impact, diagrammes, stacks, dépendances, README, Obsidian, skills, synchronisation, routage des sous-agents.
 - **Gabarits** (`templates/`) : tout ce qu’un nouveau projet reçoit — `AGENTS.md`, README (5 variantes), DA, tokens de design, maquettes, plan multi-agents, ADR, spec, licence, CHANGELOG, CONTRIBUTING, commande de vérification locale, CI, arborescences types.
 - **Hooks** (`hooks/`) : bloquent ce qui est dangereux, avertissent quand l’agent dévie, injectent le contexte du projet, notifient quand l’agent a besoin de moi, et capturent les sessions pour Synapse.
-- **Skills** (`skills/`) : 36 compétences, dont 11 maison préfixées `9chrk-`, les tierces étant épinglées dans `.skill-lock.json`.
+- **Skills** (`skills/`) : 37 compétences, dont 12 maison préfixées `9chrk-`, les tierces étant épinglées dans `.skill-lock.json`.
 - **Scripts** (`scripts/`) : audit des skills (frontmatter, doublons, épinglage, motifs dangereux, mises à jour disponibles).
 - **Installeur** (`install.sh`) : relie charte et skills, clone les coffres absents et fusionne les hooks. Idempotent, sans Python.
 
@@ -83,7 +83,7 @@ flowchart LR
         charte["AGENTS.md<br/>charte"]
         rules["rules/<br/>règles détaillées"]
         templates["templates/<br/>gabarits de projet"]
-        skills["skills/<br/>36 skills"]
+        skills["skills/<br/>37 skills"]
         hooks["hooks/<br/>gardes et contexte"]
     end
 
@@ -190,7 +190,7 @@ Les skills tierces sont installées avec l’outil `skills` et **épinglées** d
 
 | Domaine | Skills |
 |---|---|
-| Maison | `9chrk-project-bootstrap`, `9chrk-plan`, `9chrk-phase-gate`, `9chrk-art-direction`, `9chrk-mockups`, `9chrk-module-scaffold`, `9chrk-readme-writer`, `9chrk-adr`, `9chrk-impact-review`, `9chrk-skill-forge`, `9chrk-motion-design` |
+| Maison | `9chrk-project-bootstrap`, `9chrk-plan`, `9chrk-phase-gate`, `9chrk-art-direction`, `9chrk-mockups`, `9chrk-module-scaffold`, `9chrk-readme-writer`, `9chrk-adr`, `9chrk-impact-review`, `9chrk-skill-forge`, `9chrk-diagrams`, `9chrk-motion-design` |
 | Méthode | `brainstorming`, `grill-me`, `grilling`, `writing-plans`, `executing-plans` |
 | Qualité | `systematic-debugging`, `test-driven-development`, `verification-before-completion`, `requesting-code-review`, `receiving-code-review` |
 | Agents | `dispatching-parallel-agents`, `subagent-driven-development` |
