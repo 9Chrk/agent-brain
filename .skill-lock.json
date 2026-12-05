@@ -8,7 +8,9 @@
       "skillPath": "skills/brainstorming/SKILL.md",
       "skillFolderHash": "ebd5b1afb600976b12a4c07fedd9c408c1e82f97",
       "installedAt": "2026-11-15T04:32:03.708Z",
-      "updatedAt": "2026-11-15T04:32:03.708Z"
+      "updatedAt": "2026-11-15T04:32:03.708Z",
+      "ref": "22f0b463e7a5e579904dd6211a520321035526f7",
+      "contentHash": "sha256:ecce8327a66fbaf261862a5a4e0956ee8a0e2676ee75852dc75f5b99396651ae"
     },
     "dispatching-parallel-agents": {
       "source": "obra/superpowers",
@@ -17,7 +19,9 @@
       "skillPath": "skills/dispatching-parallel-agents/SKILL.md",
       "skillFolderHash": "15697cb0726c26a66bff737494e8b5266667ba0c",
       "installedAt": "2026-11-15T04:32:03.713Z",
-      "updatedAt": "2026-11-15T04:32:03.713Z"
+      "updatedAt": "2026-11-15T04:32:03.713Z",
+      "ref": "6dbbbda3baeff8407f3dddb0cc9e8a9495a273bc",
+      "contentHash": "sha256:d15525e424dd0434ab21d7b8ba4fbf4edad905cbf0d14ff228712469c2c4fa53"
     },
     "executing-plans": {
       "source": "obra/superpowers",
@@ -26,7 +30,9 @@
       "skillPath": "skills/executing-plans/SKILL.md",
       "skillFolderHash": "3a8438d91d9340747ffd985fdbcfe7238d6e1e57",
       "installedAt": "2026-11-15T04:32:03.714Z",
-      "updatedAt": "2026-11-15T04:32:03.714Z"
+      "updatedAt": "2026-11-15T04:32:03.714Z",
+      "ref": "22f0b463e7a5e579904dd6211a520321035526f7",
+      "contentHash": "sha256:5f450ac145466e5a026aa25058cafacb50cba691b6b6f65bf00d7d3d207ed39f"
     },
     "finishing-a-development-branch": {
       "source": "obra/superpowers",
@@ -35,7 +41,9 @@
       "skillPath": "skills/finishing-a-development-branch/SKILL.md",
       "skillFolderHash": "3b1205aa5038c71946077dd63b9e71b447729e70",
       "installedAt": "2026-11-15T04:32:03.714Z",
-      "updatedAt": "2026-11-15T04:32:03.714Z"
+      "updatedAt": "2026-11-15T04:32:03.714Z",
+      "ref": "b36e0829c6d0140e93cfef2ca599b1b07d4a7797",
+      "contentHash": "sha256:e5bf9d5a41db57f07f945316c1c38ad1aba7ac4fdf063a267ac342c6e30c90d9"
     },
     "receiving-code-review": {
       "source": "obra/superpowers",
@@ -44,7 +52,9 @@
       "skillPath": "skills/receiving-code-review/SKILL.md",
       "skillFolderHash": "b5e154fc3ec7a6a0b1e710eebacc2168620cc428",
       "installedAt": "2026-11-15T04:32:03.715Z",
-      "updatedAt": "2026-11-15T04:32:03.715Z"
+      "updatedAt": "2026-11-15T04:32:03.715Z",
+      "ref": "3fb75974186ea7fada621d8ab77b3b02169baf57",
+      "contentHash": "sha256:dba1097247ff1f4ac9a8a6f04eea7bc9310c69a7166e34029965d78e0e1d9892"
     },
     "requesting-code-review": {
       "source": "obra/superpowers",
@@ -53,7 +63,9 @@
       "skillPath": "skills/requesting-code-review/SKILL.md",
       "skillFolderHash": "f4a6749898702895ea4fd57c7f186cf43205b99a",
       "installedAt": "2026-11-15T04:32:03.715Z",
-      "updatedAt": "2026-11-15T04:32:03.715Z"
+      "updatedAt": "2026-11-15T04:32:03.715Z",
+      "ref": "bb92a77741419a4ab5f06e711a283343f1ada0c3",
+      "contentHash": "sha256:1138c9a590df45d0547d7498a85da5321eff0b7290bce4ff251a35cda9acc094"
     },
     "subagent-driven-development": {
       "source": "obra/superpowers",
@@ -62,7 +74,9 @@
       "skillPath": "skills/subagent-driven-development/SKILL.md",
       "skillFolderHash": "c04a61186680d4cfc6784136d0421cd4abcfb40c",
       "installedAt": "2026-11-15T04:32:03.715Z",
-      "updatedAt": "2026-11-15T04:32:03.715Z"
+      "updatedAt": "2026-11-15T04:32:03.715Z",
+      "ref": "22f0b463e7a5e579904dd6211a520321035526f7",
+      "contentHash": "sha256:127cc44caa71a297ee7b630c3a58051ac0a321047531509c91825974e158362c"
     },
     "systematic-debugging": {
       "source": "obra/superpowers",
@@ -71,7 +85,9 @@
       "skillPath": "skills/systematic-debugging/SKILL.md",
       "skillFolderHash": "774f23e27e35cb0a89ede39156e7b079fbb84190",
       "installedAt": "2026-11-15T04:32:03.715Z",
-      "updatedAt": "2026-11-15T04:51:50.871Z"
+      "updatedAt": "2026-11-15T04:51:50.871Z",
+      "ref": "22f0b463e7a5e579904dd6211a520321035526f7",
+      "contentHash": "sha256:f376836c637d9bc2aab31f4536a3fb0c628c3ab96494cb9d28c89a45057ca489"
     },
     "test-driven-development": {
       "source": "obra/superpowers",
@@ -80,7 +96,9 @@
       "skillPath": "skills/test-driven-development/SKILL.md",
       "skillFolderHash": "847144cf0824095922c0d4875648b9fa74877e1a",
       "installedAt": "2026-11-15T04:32:03.716Z",
-      "updatedAt": "2026-11-15T04:32:03.716Z"
+      "updatedAt": "2026-11-15T04:32:03.716Z",
+      "ref": "5bf4e78011075bcfc0dc295f0724994cd123ee71",
+      "contentHash": "sha256:5f2300c235f200c5c728c64744725deacd66c2fc617638f50db147607e74632c"
     },
     "using-git-worktrees": {
       "source": "obra/superpowers",
@@ -89,7 +107,9 @@
       "skillPath": "skills/using-git-worktrees/SKILL.md",
       "skillFolderHash": "d2b8357b922667a091bfe967840abf5ae84ce99c",
       "installedAt": "2026-11-15T04:32:03.716Z",
-      "updatedAt": "2026-11-15T04:32:03.716Z"
+      "updatedAt": "2026-11-15T04:32:03.716Z",
+      "ref": "bc868020bbcec32bbaf9d6b51fa0538dba0b487f",
+      "contentHash": "sha256:06b7e1db623168bc41b68ff6f6f767d692c29524c5bcd65c62be8819f397013d"
     },
     "verification-before-completion": {
       "source": "obra/superpowers",
@@ -98,7 +118,9 @@
       "skillPath": "skills/verification-before-completion/SKILL.md",
       "skillFolderHash": "a4cb0b69aaefeab540947a7f1642bdaad810e37a",
       "installedAt": "2026-11-15T04:32:03.717Z",
-      "updatedAt": "2026-11-15T04:32:03.717Z"
+      "updatedAt": "2026-11-15T04:32:03.717Z",
+      "ref": "3be5aad3dd2400ef23b15680969f4bcd3b6d7b8b",
+      "contentHash": "sha256:02ef27c76ab0415d28f04bd587ee3d6f3ec29e82f359e4dd974d6820d635f028"
     },
     "writing-plans": {
       "source": "obra/superpowers",
@@ -107,7 +129,9 @@
       "skillPath": "skills/writing-plans/SKILL.md",
       "skillFolderHash": "cc97fa00eb2ccd4f283e34eb2ba06a48e1e679f7",
       "installedAt": "2026-11-15T04:32:03.717Z",
-      "updatedAt": "2026-11-15T04:32:03.717Z"
+      "updatedAt": "2026-11-15T04:32:03.717Z",
+      "ref": "8ca22dba9a94f28898bbce59f2537ff4d87c747d",
+      "contentHash": "sha256:2140607ef6e907320646d563fd92bb6a0574d6c073024c9e3c7d5d412b0d40ce"
     },
     "writing-skills": {
       "source": "obra/superpowers",
@@ -116,7 +140,9 @@
       "skillPath": "skills/writing-skills/SKILL.md",
       "skillFolderHash": "660ede63b84ce5d07ef28cccc2973165e2ca06e2",
       "installedAt": "2026-11-15T04:32:03.717Z",
-      "updatedAt": "2026-11-15T04:32:03.717Z"
+      "updatedAt": "2026-11-15T04:32:03.717Z",
+      "ref": "2ce8aa15d05bd57213e6f746f953aafb7ded7a8b",
+      "contentHash": "sha256:dcbef629155bde7ffb34a08258dc5c2f9aa269b24297e0420753edcb835221d4"
     },
     "find-skills": {
       "source": "vercel-labs/skills",
@@ -125,7 +151,9 @@
       "skillPath": "skills/find-skills/SKILL.md",
       "skillFolderHash": "76a98a285cb0434f3d39e1a873823556330e398b",
       "installedAt": "2026-11-15T04:32:09.201Z",
-      "updatedAt": "2026-11-15T04:49:21.027Z"
+      "updatedAt": "2026-11-15T04:49:21.027Z",
+      "ref": "773fb2c7bbf16781670a3520affc4abd0c6151ae",
+      "contentHash": "sha256:4f4ed5e34b9a9bb47098110ea2c7f0cb66334b2017bad9cbfdcb073a807b30c9"
     },
     "grill-me": {
       "source": "mattpocock/skills",
@@ -135,7 +163,9 @@
       "skillFolderHash": "3df14e2d3a89459bf300614be9247e3ce74798f8",
       "pluginName": "mattpocock-skills",
       "installedAt": "2026-11-15T04:35:04.389Z",
-      "updatedAt": "2026-11-15T04:35:04.389Z"
+      "updatedAt": "2026-11-15T04:35:04.389Z",
+      "ref": "fcf0071560d32913c9d4f820e0d7ca467c881619",
+      "contentHash": "sha256:388a9fd67b3b68841fd0a0f896833c35794f9a09db1b77101d7ae0406c36b817"
     },
     "brand": {
       "source": "nextlevelbuilder/ui-ux-pro-max-skill",
@@ -144,7 +174,9 @@
       "skillPath": ".claude/skills/brand/SKILL.md",
       "skillFolderHash": "587f291030a68a213b4aa1936dc4be8cb25adbc8",
       "installedAt": "2026-11-15T04:36:04.650Z",
-      "updatedAt": "2026-11-15T04:36:04.650Z"
+      "updatedAt": "2026-11-15T04:36:04.650Z",
+      "ref": "67803eac81607188194aea9842a723b89326d90d",
+      "contentHash": "sha256:d9d6dee47b90d52265383c5f77a13e63c8fe7e63b24b2ddef798a9c240eeee88"
     },
     "design": {
       "source": "nextlevelbuilder/ui-ux-pro-max-skill",
@@ -153,7 +185,9 @@
       "skillPath": ".claude/skills/design/SKILL.md",
       "skillFolderHash": "2129754d4424bc8fb26f5a6b5ecf9969208e907f",
       "installedAt": "2026-11-15T04:36:04.651Z",
-      "updatedAt": "2026-11-15T04:36:04.651Z"
+      "updatedAt": "2026-11-15T04:36:04.651Z",
+      "ref": "616663179c5f9b5e2b3e07cab23ac9cad76378f3",
+      "contentHash": "sha256:10acf0b9ebebc2e2ec40fcbe6d55339cd435faa19db0dbd53acbd04c4669e5a3"
     },
     "design-system": {
       "source": "nextlevelbuilder/ui-ux-pro-max-skill",
@@ -162,7 +196,9 @@
       "skillPath": ".claude/skills/design-system/SKILL.md",
       "skillFolderHash": "7e87cf933457bb27fdfc818e2de69dede4eddd2c",
       "installedAt": "2026-11-15T04:36:04.651Z",
-      "updatedAt": "2026-11-15T04:36:04.651Z"
+      "updatedAt": "2026-11-15T04:36:04.651Z",
+      "ref": "0da327f37b436c173ce51177678b65ca92e6f3f7",
+      "contentHash": "sha256:78766d9fb3964209debe4959c89e96d3eaaef2887bdcb9c5c03357aa2663ba8f"
     },
     "ui-styling": {
       "source": "nextlevelbuilder/ui-ux-pro-max-skill",
@@ -171,7 +207,9 @@
       "skillPath": ".claude/skills/ui-styling/SKILL.md",
       "skillFolderHash": "2279643473f0c0a0f8d791a5b2b02bf9804d3167",
       "installedAt": "2026-11-15T04:36:04.652Z",
-      "updatedAt": "2026-11-15T04:36:04.652Z"
+      "updatedAt": "2026-11-15T04:36:04.652Z",
+      "ref": "0da327f37b436c173ce51177678b65ca92e6f3f7",
+      "contentHash": "sha256:04afb7605dc422e640455fa611c55a1de01f09b1ddcde54af578792a0470668a"
     },
     "ui-ux-pro-max": {
       "source": "nextlevelbuilder/ui-ux-pro-max-skill",
@@ -180,7 +218,9 @@
       "skillPath": ".claude/skills/ui-ux-pro-max/SKILL.md",
       "skillFolderHash": "d69b734e576aa6b430bc11a435aa11d29bc92c8e",
       "installedAt": "2026-11-15T04:36:04.652Z",
-      "updatedAt": "2026-11-15T04:36:04.652Z"
+      "updatedAt": "2026-11-15T04:36:04.652Z",
+      "ref": "4f2dbb67e64969a9a30ab00742f2d55d66ddec2b",
+      "contentHash": "sha256:f5899815f495c579c8b98fc85da39b137c15ccf4dad332c3c9055a068769389a"
     },
     "mcp-builder": {
       "source": "anthropics/skills",
@@ -190,7 +230,9 @@
       "skillFolderHash": "ea6e4d7bc108b44b3009129688049e23d801f0f3",
       "pluginName": "example-skills",
       "installedAt": "2026-11-15T04:50:32.873Z",
-      "updatedAt": "2026-11-15T04:50:32.873Z"
+      "updatedAt": "2026-11-15T04:50:32.873Z",
+      "ref": "ca45fc496a3436251f191354091d557da31c15b5",
+      "contentHash": "sha256:501a1d3c41113affcf2fa17c9fcb765640fee847c9a2723c72cb770939fa8a6f"
     },
     "agent-browser": {
       "source": "vercel-labs/agent-browser",
@@ -199,7 +241,9 @@
       "skillPath": "skills/agent-browser/SKILL.md",
       "skillFolderHash": "d75a393c9a371295c6d6be46c34938e76ef21184",
       "installedAt": "2026-11-15T05:34:56.919Z",
-      "updatedAt": "2026-11-15T05:34:56.919Z"
+      "updatedAt": "2026-11-15T05:34:56.919Z",
+      "ref": "4720bc3dd73f2c8f7c84f415adfa560330b924c4",
+      "contentHash": "sha256:1a0c0817d175fa6e9d0975857e3f15ca510519a1f38de07408a11309f15bde78"
     },
     "playwright-cli": {
       "source": "microsoft/playwright-cli",
@@ -208,7 +252,9 @@
       "skillPath": "skills/playwright-cli/SKILL.md",
       "skillFolderHash": "cc70f6e5f0cf42b82d3f72f6f1c3a4134694d518",
       "installedAt": "2026-11-15T05:35:40.837Z",
-      "updatedAt": "2026-11-15T05:35:40.837Z"
+      "updatedAt": "2026-11-15T05:35:40.837Z",
+      "ref": "745fbc7820c326e140a805a662ecbba754910806",
+      "contentHash": "sha256:2b5afd969c13f9bd6fa31e4099717d9f1213687c2a7364718de3b7f50e618bca"
     },
     "ascii-terminal-animation-pack": {
       "source": "delorenj/skills",
@@ -217,7 +263,10 @@
       "skillPath": "ascii-terminal-animation-pack/SKILL.md",
       "skillFolderHash": "0ed990920fe0b70eb368c96ebe4c594b2264a62a",
       "installedAt": "2026-11-15T12:30:49.332Z",
-      "updatedAt": "2026-11-15T12:30:49.332Z"
+      "updatedAt": "2026-11-15T12:30:49.332Z",
+      "ref": null,
+      "refNote": "dépôt amont inaccessible lors de l'épinglage (HTTP 403) ; commit à compléter avec --check-updates depuis une machine qui y a accès",
+      "contentHash": "sha256:c49f83e32138e1fd988efae99b475b61e0c7bfe93b043a2ed69a99cdb3d49222"
     },
     "grilling": {
       "source": "mattpocock/skills",
@@ -226,7 +275,9 @@
       "skillPath": "skills/productivity/grilling/SKILL.md",
       "skillFolderHash": "cc8ff87b358cf0330007c7538574bc274154869a",
       "installedAt": "2026-12-05T16:56:24.000Z",
-      "updatedAt": "2026-12-05T16:56:24.000Z"
+      "updatedAt": "2026-12-05T16:56:24.000Z",
+      "ref": "72188b29f453b07d5759c56e303e1542cb1cea92",
+      "contentHash": "sha256:66aee7103013b91cb9e67e88f0bcce9c317d8102d74390d07fa23440216cff85"
     }
   },
   "dismissed": {

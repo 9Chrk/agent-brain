@@ -1,0 +1,4 @@
+# Contenu des skills tierces versionné tel quel (aucune conversion de fins de ligne),
+# pour que contentHash de .skill-lock.json reste identique sur macOS, Linux et Windows.
+skills/** -text
+.skill-lock.json text eol=lf
