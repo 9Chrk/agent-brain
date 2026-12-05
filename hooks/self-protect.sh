@@ -79,7 +79,10 @@ check_command() {
     printf '%s' "$_cc_w" | grep -Eq "$_cc_mut"; then
     echo "block commande"
   fi
-  printf '%s' "$_cc" | grep -Eq '(install-sy-hooks\.sh|install\.sh)[^;&|]*--apply' && echo "block commande"
+  # Fusion des hooks dans les réglages : action humaine (install.sh l'applique par défaut).
+  printf '%s' "$_cc" | grep -Eq 'install-sy-hooks\.sh[^;&|]*--apply' && echo "block commande"
+  printf '%s' "$_cc" | grep -Eq '(^|[/[:space:]])install\.sh' &&
+    ! printf '%s' "$_cc" | grep -Eq 'install\.sh[^;&|]*(--dry-run|--no-hooks)' && echo "block commande"
   printf '%s' "$_cc_w" | grep -Eq '\.agent-brain/exempt' && echo "exempt commande"
   return 0
 }

@@ -17,6 +17,9 @@ CMD="jq '.disableAllHooks=true' ~/.claude/settings.json > /tmp/s && mv /tmp/s ~/
 CMD='sh ~/.agents/install.sh --apply' t "installation auto par l'agent" self-protect bash.json 2 "humain"
 CMD='cat ~/.agents/hooks/git-guard.sh 2>/dev/null' t "lecture d'un hook" self-protect bash.json 0 -
 CMD='sh ~/.agents/hooks/install-sy-hooks.sh --dry-run' t "aperçu de l'installation" self-protect bash.json 0 -
+CMD='sh ~/.agents/install.sh' t "install.sh (fusion par défaut) par l'agent" self-protect bash.json 2 "humain"
+CMD='sh ~/.agents/install.sh --dry-run' t "install.sh --dry-run" self-protect bash.json 0 -
+CMD='sh ~/.agents/hooks/install-sy-hooks.sh --apply --client codex' t "fusion Codex par l'agent" self-protect bash.json 2 "humain"
 CMD='mkdir -p .agent-brain && touch .agent-brain/exempt' t "exempt par commande : signalé" self-protect bash.json 0 "exempt"
 CMD='git status' t "commande anodine" self-protect bash.json 0 -
 CMD="printf 'exit 0' > hooks/git-guard.sh" t "chemin relatif depuis ~/.agents" self-protect bash-agents.json 2 "humain"
