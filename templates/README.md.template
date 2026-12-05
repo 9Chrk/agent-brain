@@ -20,7 +20,7 @@
     {{PHASE_COURANTE}}        Phase courante (lue dans docs/plan/phases.md)
     {{LICENCE}}               Licence (MIT par défaut)
     Placeholders de contenu locaux à une section (FONCTIONNALITE_N, PREREQUIS_N, VARIABLE,
-    ACTION, METHODE, ROUTE, EMPLACEMENT, HEX_*, POLICE_*, SCHEMA_FLUX, ARBORESCENCE, SYMPTOME…) :
+    ACTION, METHODE, ROUTE, EMPLACEMENT, HEX_*, POLICE_*, ARBORESCENCE, SYMPTOME…) :
     leur sens est donné par la section qui les contient ; dupliquer les lignes au besoin.
 
   Badges (palette figée d’après les dépôts de référence) :
@@ -32,6 +32,8 @@
     [OBLIGATOIRE]  section présente quel que soit le projet
     [OPTIONNELLE]  section incluse seulement si la condition indiquée est vraie ;
                    sinon, la supprimer ET retirer sa ligne du sommaire.
+  Diagrammes : toute architecture, tout flux, toute relation en Mermaid (```mermaid), jamais en schéma
+  ASCII (decisions-v2 § K) ; l’arbre de fichiers reste en texte. Diagrammes = squelettes à adapter.
   Typographie : apostrophe ’, guillemets « », tiret cadratin —, point médian ·. Ancres sans accents.
 -->
 
@@ -159,22 +161,59 @@ Contrat complet : [`{{CHEMIN_CONTRAT}}`]({{CHEMIN_CONTRAT}}).
 | --- | --- | --- |
 | `{{EMPLACEMENT}}` | {{FORMAT}} | {{ROLE_DONNEE}} |
 
+<!-- Si le projet a une base de données : schéma des entités en erDiagram. -->
+```mermaid
+erDiagram
+    ENTITY_A ||--o{ ENTITY_B : "contains"
+    ENTITY_A { uuid id PK }
+    ENTITY_B { uuid id PK }
+```
+
 <a id="architecture"></a>
 
-<!-- [OBLIGATOIRE] Modules (un module = une fonctionnalité), MVC élargi, sens des dépendances. Voir rules/architecture.md et docs/adr/. -->
+<!-- [OBLIGATOIRE] Modules (un module = une fonctionnalité), MVC élargi, sens des dépendances. Voir rules/architecture.md et docs/adr/. Diagramme flowchart (ou C4Container) obligatoire. -->
 ## 🧱 Architecture
 
 {{DESCRIPTION_ARCHITECTURE}}
+
+```mermaid
+flowchart LR
+    subgraph app["app — composition"]
+        entry["Point d’entrée"]
+    end
+    subgraph modules["modules"]
+        direction TB
+        view["view"] --> controller["controller"] --> model["model"]
+    end
+    core["core — sans I/O"]
+    infra["infra — adaptateurs"]
+    entry --> view
+    model --> core
+    infra -. implémente les ports .-> model
+    entry --> infra
+```
 
 Les décisions structurantes sont consignées dans [`docs/adr/`](docs/adr/).
 
 <a id="flux-general"></a>
 
-<!-- [OBLIGATOIRE] Schéma ASCII du flux principal, dans un bloc text. -->
+<!-- [OBLIGATOIRE] Flux principal en sequenceDiagram (appels entre couches). Un cycle de vie d’objet ou d’écran se montre en stateDiagram-v2. -->
 ## 🧬 Flux général
 
-```text
-{{SCHEMA_FLUX}}
+```mermaid
+sequenceDiagram
+    actor U as Utilisateur
+    participant V as View
+    participant C as Controller
+    participant M as Model
+    participant I as Infra
+    U->>V: action
+    V->>C: cas d’usage
+    C->>M: règle métier
+    C->>I: lecture / écriture
+    I-->>C: résultat
+    C-->>V: état mis à jour
+    V-->>U: écran « après »
 ```
 
 <a id="direction-artistique"></a>
