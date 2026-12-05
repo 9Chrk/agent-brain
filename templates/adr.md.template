@@ -18,7 +18,7 @@ decideurs: {{DECIDEURS}}
     {{TITRE}}       Décision formulée en une phrase nominale (« Stockage local en SQLite »)
     {{DATE}}        AAAA-MM-JJ
     {{DECIDEURS}}   Qui a tranché (moi, ou moi + collaborateur)
-  Les autres placeholders sont locaux à leur section.
+  Les autres placeholders sont locaux à leur section (dont {{COMPOSANT_*}} / {{RELATION}} du diagramme).
 -->
 
 # ADR-{{NUMERO}} · {{TITRE}}
@@ -27,6 +27,17 @@ decideurs: {{DECIDEURS}}
 
 {{CONTEXTE}}
 <!-- Le problème, les contraintes (perf, plateformes, délais), ce qui force à décider maintenant. -->
+
+## Schéma
+
+<!-- Obligatoire dès que la décision touche une structure ou un flux : diagramme Mermaid de la situation retenue
+     (flowchart / C4Container pour l’architecture, sequenceDiagram pour des appels, erDiagram pour des données).
+     Jamais de schéma ASCII. -->
+
+```mermaid
+flowchart LR
+    a["{{COMPOSANT_A}}"] -- "{{RELATION}}" --> b["{{COMPOSANT_B}}"]
+```
 
 ## Options envisagées
 
