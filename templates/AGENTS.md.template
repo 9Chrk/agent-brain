@@ -1,22 +1,99 @@
-# Contexte Projet : {{NOM_DU_PROJET}}
+<!--
+  Gabarit d’AGENTS.md de projet → ./AGENTS.md à la racine, puis `ln -sf AGENTS.md CLAUDE.md`.
+  Généré par l’agent (rules/perimetre.md § 5) après inspection de la racine et des fichiers de configuration :
+  les commandes doivent être les VRAIES commandes du projet, testées, jamais devinées.
+  Supprimer ce commentaire une fois le fichier rempli. Rester court (≤ 80 lignes) : le détail vit dans docs/.
 
-## Stack & Commandes exactes
-- **Langage / Runtime** : {{LANGAGE_ET_VERSION}}
-- **Installation** : `{{CMD_INSTALL}}`
-- **Tests** : `{{CMD_TEST}}` (toujours lancer le fichier ciblé en priorité)
-- **Lint / Build / Typecheck** : `{{CMD_CHECK}}`
+  Placeholders :
+    {{NOM_DU_PROJET}}          Nom du projet
+    {{STATUT_CADRE}}           « cadre complet » ou « exempté (raison) » — exempté si .agent-brain/exempt existe
+    {{TYPE_PROJET}}            app desktop | app web | CLI | bibliothèque | dépôt de config
+    {{LANGAGE_ET_VERSION}}     Langages et versions (ex. Rust 1.85 · TypeScript 5.6 / Node 22)
+    {{FRAMEWORKS}}             Frameworks principaux (ex. Tauri 2, React 19, Tailwind 4, shadcn/ui)
+    {{GESTIONNAIRES}}          Gestionnaires de paquets / tâches (ex. cargo, pnpm, just) — jamais uv
+    {{CMD_INSTALL}}            Installation des dépendances
+    {{CMD_DEV}}                Lancement en développement
+    {{CMD_CHECK}}              Vérification locale unique : format, lint, typecheck, tests, build
+    {{CMD_TEST}}               Tests complets
+    {{CMD_TEST_CIBLE}}         Test d’un seul fichier / module (ex. cargo test -p planning)
+    {{CMD_BUILD}}              Build de production
+    {{CMD_COUVERTURE}}         Mesure de couverture du moteur (seuil 90 %)
+    {{PHASE_COURANTE}}         Numéro et nom (recopié de docs/plan/phases.md à la création)
+    {{ARBORESCENCE}}           Arbre commenté des modules (partir de templates/arborescence/)
+    {{REGLES_TYPAGE_OU_LINT}}  Règles de typage / lint propres au projet
+    {{MODULE_N}} / {{ROLE_N}}  Modules métier et leur responsabilité unique
+-->
 
-## Architecture & Dossiers clés
-- {{DOSSIER_1}} : {{ROLE_1}}
-- {{DOSSIER_2}} : {{ROLE_2}}
+# Contexte projet : {{NOM_DU_PROJET}}
 
-## Conventions strictes du projet
-- **Qualité & Typage** : {{REGLES_TYPAGE_OU_LINT}}
-- **Base de données / Données** : toute modification de schéma inclut ses contraintes d'intégrité (`NOT NULL`, clés étrangères, index) et un rollback.
-- **Sécurité & Auth** : ne jamais logger de tokens, cookies, clés API ou headers `Authorization`.
+**Type** : {{TYPE_PROJET}} · **Cadre** : {{STATUT_CADRE}}
 
-## Définition de "Terminé"
-Une tâche n'est validée que lorsque :
-1. `{{CMD_CHECK}}` passe sans erreur.
-2. Les tests associés à la modification passent.
-3. Les fichiers de suivi (`task_plan.md`, `progress.md`, `findings.md`) sont à jour ou supprimés s'ils sont obsolètes.
+<!-- Projet exempté (.agent-brain/exempt) : garder seulement Stack, Commandes et Sécurité ; supprimer Phase, Architecture et Documents. -->
+
+## Stack
+
+- **Langages** : {{LANGAGE_ET_VERSION}}
+- **Frameworks** : {{FRAMEWORKS}}
+- **Outils** : {{GESTIONNAIRES}}
+
+## Commandes exactes
+
+| But | Commande |
+| --- | --- |
+| Installer | `{{CMD_INSTALL}}` |
+| Lancer (dev) | `{{CMD_DEV}}` |
+| **Vérifier (avant chaque commit)** | `{{CMD_CHECK}}` |
+| Tests complets | `{{CMD_TEST}}` |
+| Test ciblé (à lancer en premier) | `{{CMD_TEST_CIBLE}}` |
+| Couverture moteur (≥ 90 %) | `{{CMD_COUVERTURE}}` |
+| Build | `{{CMD_BUILD}}` |
+
+La vérification se fait **en local** avec `{{CMD_CHECK}}` ; la CI appelle la même commande mais n’est pas l’outil de vérification de l’agent.
+
+## Phase courante
+
+**{{PHASE_COURANTE}}** — la source de vérité est `docs/plan/phases.md` (critères de sortie cochables). Ne pas coder une couche d’une phase non atteinte (pas d’écran avant moteur, back, DA et maquettes validées).
+
+## Architecture
+
+Modules verticaux (un module = une fonctionnalité) et MVC élargi. Sens des dépendances : `view → controller → model` ; `model` ne dépend que de `core` ; `infra` implémente les ports de `model`. Un module n’en importe un autre que par son point d’entrée public. Détail : `rules/architecture.md`.
+
+```text
+{{ARBORESCENCE}}
+```
+
+| Module | Responsabilité unique |
+| --- | --- |
+| `{{MODULE_1}}` | {{ROLE_1}} |
+| `{{MODULE_2}}` | {{ROLE_2}} |
+
+## Documents du projet
+
+| Sujet | Fichier |
+| --- | --- |
+| Plan (à faire, fait, progression, constats) | `docs/plan/` — à lire avant toute action |
+| Spécification | `docs/spec.md` |
+| Décisions d’architecture | `docs/adr/` |
+| Direction artistique et tokens | `docs/design/DA.md`, `docs/design/tokens.json` |
+| Maquettes | `docs/design/maquettes/` |
+| Captures | `docs/screenshots/` |
+
+## Conventions du projet
+
+- **Langue** : code en anglais ; commentaires, docstrings, docs et commits en français. Une docstring par fonction.
+- **Tailles** : fichier ≤ 300 lignes, fonction ≤ 50 lignes.
+- **Qualité et typage** : {{REGLES_TYPAGE_OU_LINT}}
+- **Données** : toute modification de schéma inclut ses contraintes d’intégrité (`NOT NULL`, clés étrangères, index) et un rollback.
+- **Front** : tokens de `docs/design/tokens.json` uniquement, aucune valeur en dur.
+- **Git** : une branche + une PR, jamais sur `main` ; commits courts (1 à 2 phrases en français) ; aucune attribution IA.
+- **Sécurité** : ne jamais lire ni logger `.env`, tokens, cookies, clés API ou headers `Authorization`.
+
+## Définition de « terminé »
+
+Une tâche n’est terminée que lorsque :
+
+1. `{{CMD_CHECK}}` passe sans erreur ;
+2. les tests de la modification existent et passent (couverture moteur ≥ 90 %) ;
+3. tout ce qui s’y rattache a été vérifié (état « après », cohérence avec l’existant) ;
+4. `docs/plan/` est à jour (tâche dans `fait.md`, entrée dans `progression.md`) ; ADR créé ou mis à jour si une décision a changé ;
+5. README, CHANGELOG et captures sont à jour si le changement est visible.
