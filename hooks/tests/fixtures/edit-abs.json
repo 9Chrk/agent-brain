@@ -1,0 +1,1 @@
+{"session_id":"s1","transcript_path":null,"hook_event_name":"PreToolUse","cwd":"@REPO@","permission_mode":"default","tool_name":"Edit","tool_input":{"file_path":"@FILE@","old_string":"\"model\": \"opus\"","new_string":"@TEXT@"},"tool_use_id":"t1"}
