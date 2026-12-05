@@ -1,0 +1,33 @@
+<!--
+  Journal des modifications → CHANGELOG.md à la racine. Format Keep a Changelog 1.1.0, versions SemVer.
+  Mis à jour dans la même PR que tout changement visible pour l’utilisateur (pas pour un refactor interne).
+  Placeholders :
+    {{NOM_PROJET}}   Nom du projet
+    {{SLUG_DEPOT}}   Nom du dépôt GitHub (liens de comparaison en bas)
+    {{VERSION}}      Dernière version publiée (ex. 0.1.0)
+    {{DATE}}         Date de publication AAAA-MM-JJ
+  Rubriques autorisées, dans cet ordre, seulement si non vides :
+    Ajouté · Modifié · Obsolète · Supprimé · Corrigé · Sécurité
+  Une puce = un changement, phrase courte du point de vue de l’utilisateur.
+-->
+
+# Journal des modifications
+
+Toutes les évolutions notables de {{NOM_PROJET}} sont consignées ici.
+
+Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le projet respecte le [versionnage sémantique](https://semver.org/lang/fr/).
+
+## [Non publié]
+
+### Ajouté
+
+- {{CHANGEMENT}}
+
+## [{{VERSION}}] — {{DATE}}
+
+### Ajouté
+
+- Première version publique.
+
+[Non publié]: https://github.com/9Chrk/{{SLUG_DEPOT}}/compare/v{{VERSION}}...HEAD
+[{{VERSION}}]: https://github.com/9Chrk/{{SLUG_DEPOT}}/releases/tag/v{{VERSION}}
