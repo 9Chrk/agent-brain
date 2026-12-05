@@ -102,6 +102,7 @@ main() {
   echo "Module « $NAME » ($LANG_ID) dans $ROOT/"
   copy_tree
   case "$LANG_ID" in rust) register_rust ;; python) register_python ;; esac
+  echo "→ Ajouter « $PASCAL » au diagramme d'architecture du README (🧬, flowchart Mermaid)."
 }
 
 main "$@"

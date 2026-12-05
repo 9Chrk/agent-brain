@@ -14,7 +14,8 @@ src/modules/<fonctionnalité>/
 ├── controller  cas d'usage : orchestrent le modèle via le port, aucune logique d'affichage
 ├── view        présentation : composant React, DTO d'API ou sortie CLI — aucune règle métier
 ├── tests       règles du modèle + cas d'usage avec un dépôt en mémoire
-└── index       API publique : SEUL point d'import autorisé depuis l'extérieur
+├── index       API publique : SEUL point d'import autorisé depuis l'extérieur
+└── README.md   rôle du module + diagrammes Mermaid (classDiagram du MVC, sequenceDiagram du cas d'usage)
 ```
 
 ## Procédure
@@ -32,10 +33,13 @@ src/modules/<fonctionnalité>/
    racine de la crate). Idempotent : rien n'est écrasé.
 3. **Remplacer le générique par le vrai métier** : l'entité `<Nom>` avec `id` + `name` est un exemple
    compilable et testé, pas une cible. Garder la structure, les docstrings en français, le code en anglais.
-4. **Tests d'abord** sur le modèle (TDD) : chaque règle métier a son test, y compris l'état après action.
-5. **Brancher l'infrastructure** : l'implémentation réelle du port (base, HTTP, fichiers) va dans
+4. **Diagrammes** (décision K) : adapter le `classDiagram` et le `sequenceDiagram` du `README.md` du module
+   au vrai métier, et ajouter le module au `flowchart` d'architecture du README du projet (le script le
+   rappelle). Jamais de schéma ASCII (`9chrk-diagrams`).
+5. **Tests d'abord** sur le modèle (TDD) : chaque règle métier a son test, y compris l'état après action.
+6. **Brancher l'infrastructure** : l'implémentation réelle du port (base, HTTP, fichiers) va dans
    `src/infra/`, le câblage dans `src/app/`. Jamais l'inverse.
-6. **Vérifier** : `sh scripts/check.sh` vert, puis ADR si le module introduit une décision structurante
+7. **Vérifier** : `sh scripts/check.sh` vert, `mermaid-check.mjs` vert sur le module et le README, puis ADR si le module introduit une décision structurante
    (`9chrk-adr`).
 
 ## Règles d'architecture
@@ -51,6 +55,7 @@ src/modules/<fonctionnalité>/
 - [ ] Module créé au bon endroit, nom métier en anglais, exemple générique remplacé.
 - [ ] Tests du modèle et des cas d'usage verts ; `scripts/check.sh` vert.
 - [ ] Aucun import profond depuis un autre module ; index à jour.
+- [ ] Diagrammes du module et diagramme d'architecture du projet à jour.
 
 ## Exemples
 ✅ « Ajoute l'annulation de réservation » → la capacité appartient à `booking` : étendre son modèle
