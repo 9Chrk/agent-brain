@@ -85,8 +85,8 @@ Pour voir ce qui serait fait sans rien toucher : `~/.agents/brain setup --dry-ru
 | `personal` | Coffre personnel : préférences, cours, idées | idem |
 | MCP | Serveurs `obsidian` et `personal-vault` (`mcp-obsidian`) dans Claude Code et Codex | Node.js (`npx`) |
 | Hooks `format` | Formate le fichier écrit (ruff, prettier, rustfmt, gofmt, shfmt) | les formateurs voulus |
-| Hooks `guards` | Garde-fous v2 + la règle de charte qui les explique | `jq` |
-| Hooks `synapse` | Contexte au démarrage, garde-fou `sy guard`, capture des sessions + règles du pipeline | la CLI `sy` de Synapse |
+| Hooks `guards` | Garde-fous v2, synchro de `~/.agents` et contexte projet au démarrage + la règle de charte qui les explique | `jq` |
+| Hooks `synapse` | Garde-fou `sy guard`, capture des sessions + règles du pipeline (la fiche Synapse s’ajoute au contexte de démarrage si `sy` est là) | la CLI `sy` de Synapse |
 | Packs de skills | `projet`, `method`, `quality`, `agents`, `git`, `web`, `design`, `content`, `tooling` (ou tout, ou rien) | selon la skill |
 
 `./brain list` affiche le détail de chaque module, pack et groupe de hooks.
@@ -98,7 +98,7 @@ Pour voir ce qui serait fait sans rien toucher : `~/.agents/brain setup --dry-ru
 | Commande | Rôle |
 |---|---|
 | `brain setup` | Questionnaire → profil → application. Relancé, il repart des réponses précédentes. |
-| `brain apply` | Réapplique le profil sans question (après un `git pull`, ou après avoir modifié le profil à la main). |
+| `brain apply` | Réapplique le profil sans question (après un `git pull` à la main, ou après avoir modifié le profil). Le pull automatique du démarrage de session le relance seul, sans toucher aux hooks. |
 | `brain status` | Profil, liens, hooks posés et outils présents ou absents. |
 | `brain list` | Modules, packs de skills et hooks disponibles. |
 | `brain uninstall` | Retire les liens et hooks posés par `brain`. Les coffres et le profil sont conservés. |
@@ -252,7 +252,7 @@ Ce qui est dangereux est **bloqué** (code 2) ; le reste **avertit** l’agent p
 
 | Événement | Hook | Groupe | Rôle | Effet |
 |---|---|---|---|---|
-| `SessionStart` | `sy-session-start.sh` | `synapse` | pull de `~/.agents`, fiche Synapse, branche, phase, statut de la DA | contexte |
+| `SessionStart` | `sy-session-start.sh` | `guards` | pull de `~/.agents` puis `brain apply --no-hooks` s’il a ramené des commits, fiche Synapse si `sy` est là, branche, phase, statut de la DA | contexte |
 | `UserPromptSubmit` | `prompt-router.sh` | `guards` | rappel adapté à l’intention (front, fonctionnalité, bug…), secret collé | contexte |
 | `PreToolUse` | `sy-guard.sh` | `synapse` | `.env`, clés privées, commandes destructives ; branché seulement si `sy` est installé | **bloquant** |
 | `PreToolUse` | `git-guard.sh` | `guards` | `main`, push forcé, `--no-verify`, toute attribution IA | **bloquant** |

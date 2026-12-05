@@ -655,14 +655,15 @@ setup_mcp() {
 
 # --- hooks ---
 # Les gabarits hooks/claude-settings.sy.json et hooks/codex-hooks.sy.json font foi : brain n'en garde
-# que les scripts des groupes choisis. Groupes : format (post-tool-format), synapse (sy-*), et guards
-# pour tous les autres — un hook ajouté demain au gabarit est proposé sans toucher au script.
-hook_group() { case "$1" in post-tool-format.sh) echo format ;; sy-*) echo synapse ;; *) echo guards ;; esac; }
+# que les scripts des groupes choisis. Groupes : format (post-tool-format), synapse (sy-* sauf
+# sy-session-start), et guards pour tous les autres — un hook ajouté demain au gabarit est proposé sans toucher au script.
+# sy-session-start va dans guards : la synchro de ~/.agents et le contexte projet servent aussi sans Synapse.
+hook_group() { case "$1" in post-tool-format.sh) echo format ;; sy-session-start.sh) echo guards ;; sy-*) echo synapse ;; *) echo guards ;; esac; }
 hook_group_label() {
   case "$1" in
     format) printf "Formatage du fichier écrit (ruff, prettier, rustfmt, shfmt…)" ;;
-    guards) printf "Garde-fous : git, secrets, auto-protection, phases, tailles, architecture, done-gate, notifications" ;;
-    synapse) printf "Synapse : contexte au démarrage, garde-fou sy, capture des sessions" ;;
+    guards) printf "Garde-fous et contexte : git, secrets, auto-protection, phases, tailles, architecture, done-gate, notifications, synchro de ~/.agents au démarrage" ;;
+    synapse) printf "Synapse : garde-fou sy, capture des sessions (la fiche Synapse rejoint le contexte de démarrage si sy est installé)" ;;
   esac
 }
 hook_template() { if [ "$1" = codex ]; then echo "$AGENTS_HOME/hooks/codex-hooks.sy.json"; else echo "$AGENTS_HOME/hooks/claude-settings.sy.json"; fi; }
@@ -738,7 +739,7 @@ next_steps() {
   has_word "$HOOKS" synapse && ! have "${SY_BIN:-sy}" && say "  - Synapse (sy) : https://github.com/9Chrk/synapse (just cli, puis copier target/release/sy dans ~/.local/bin)"
   { has_word "$SKILLS" web || [ "$SKILLS" = all ]; } && ! have agent-browser && say "  - agent-browser : npm install -g agent-browser && agent-browser install"
   [ "$MCP" = yes ] && ! have npx && say "  - Node.js (npx) pour mcp-obsidian"
-  say "  - Modifier un choix : $(tilde "$BRAIN_DIR")/brain setup   ·   après un git pull : $(tilde "$BRAIN_DIR")/brain apply"
+  say "  - Modifier un choix : $(tilde "$BRAIN_DIR")/brain setup   ·   après un git pull à la main : $(tilde "$BRAIN_DIR")/brain apply (le pull du démarrage de session le relance seul, hors hooks)"
   if [ -n "$WARNINGS" ]; then printf '\n%sÀ regarder :%s\n%s' "$Y" "$N" "$WARNINGS"; fi
 }
 

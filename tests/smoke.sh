@@ -127,5 +127,12 @@ check "--dry-run n'écrit rien dans HOME" '[ -z "$(ls -A "$H")" ]'
 brain setup --yes >/dev/null 2>&1
 check "--yes applique les valeurs par défaut" '[ -L "$H/.claude/CLAUDE.md" ] && [ -f "$H/.config/agent-brain/profile.conf" ]'
 
+echo "── garde-fous sans Synapse : la synchro de démarrage reste branchée"
+newhome 9
+printf "CLIENTS='claude'\nCHARTER='core'\nSKILLS='method'\nHOOKS='guards'\nMEMORY='none'\n" >"$T/guards.conf"
+brain apply --profile "$T/guards.conf" >"$T/out9" 2>&1 || { cat "$T/out9"; exit 1; }
+check "sy-session-start branché sans le groupe synapse" 'jq -e "[.hooks.SessionStart[].hooks[].command] | any(contains(\"sy-session-start.sh\"))" "$H/.claude/settings.json" >/dev/null'
+check "capture Synapse absente sans le groupe synapse" '! grep -q "sy-capture" "$H/.claude/settings.json"'
+
 echo
 if [ "$fails" = 0 ]; then echo "tous les tests passent"; else echo "$fails échec(s)" >&2; exit 1; fi
