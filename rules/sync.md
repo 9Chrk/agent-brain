@@ -5,7 +5,7 @@ agent-brain est cloné dans `~/.agents` sur chaque machine (MacBook, PC fixe…)
 ## 1. Au démarrage : pull
 
 - En début de session, `git -C ~/.agents pull --ff-only` (fait par le hook de démarrage quand il est installé).
-- Même chose pour le dépôt de travail : `git pull --rebase` avant de commencer.
+- Pour le dépôt de travail, la règle de pull est dans `git.md` §3.
 - Si le pull échoue (modifications locales, divergence), je le signale et je ne force rien.
 
 ## 2. Commit / push seulement si le contenu change réellement
@@ -26,6 +26,6 @@ agent-brain suit `git.md` comme n'importe quel dépôt : branche + PR, jamais di
 Cas secondaire : un coffre ou un dépôt partagé avec un collaborateur qui utilise le même système et l'alimente avec moi.
 
 - Chacun travaille sur ses branches et passe par des PR ; pas de push direct sur la branche principale partagée.
-- Pull avant chaque session et avant chaque push ; un conflit se résout en lisant les deux contributions, jamais en écrasant l'autre.
+- Pull et résolution des conflits : `git.md` §3.
 - Les préférences **personnelles** (`da-personnelle.md`, coffre personnel) restent propres à chacun ; seul le contenu commun est partagé.
 - Co-auteurs : uniquement les humains réels (`git.md` §4).
