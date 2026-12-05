@@ -21,6 +21,7 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le pr
 
 - La charte courte qui renvoie vers `rules/` est composée par `brain` à partir de `charter/` ; `AGENTS.md` décrit désormais le travail dans ce dépôt.
 - `install.sh` clone le dépôt si besoin puis lance `brain setup` (`--dry-run`, `--no-hooks` transmis).
+- Le hook de démarrage `sy-session-start` passe dans le groupe `guards` (la synchro de `~/.agents` et le contexte projet servent aussi sans Synapse) et relance `brain apply --no-hooks` quand le pull a ramené des commits.
 - `sy-session-start` met à jour `~/.agents` au démarrage et injecte le contexte du projet.
 
 ### Supprimé

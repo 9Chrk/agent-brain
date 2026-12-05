@@ -4,7 +4,7 @@ agent-brain est cloné dans `~/.agents` sur chaque machine (MacBook, PC fixe…)
 
 ## 1. Au démarrage : pull
 
-- En début de session, `git -C ~/.agents pull --ff-only` (fait par le hook de démarrage quand il est installé).
+- En début de session, `git -C ~/.agents pull --ff-only` (fait par le hook de démarrage quand il est installé) ; s'il ramène des commits, le hook relance `brain apply --no-hooks` pour recomposer la charte et les skills. Un changement des gabarits de hooks demande un `brain apply` lancé par l'humain.
 - Pour le dépôt de travail, la règle de pull est dans `git.md` §3.
 - Si le pull échoue (modifications locales, divergence), je le signale et je ne force rien.
 
@@ -19,7 +19,7 @@ agent-brain est cloné dans `~/.agents` sur chaque machine (MacBook, PC fixe…)
 
 ## 3. Modifier agent-brain lui-même
 
-agent-brain suit `git.md` comme n'importe quel dépôt : branche + PR, jamais directement sur `main`. Une modification de règle ou de hook ne sert jamais à débloquer l'agent (voir `AGENTS.md`).
+agent-brain suit `git.md` comme n'importe quel dépôt : branche + PR, jamais directement sur `main`. Une modification de règle ou de hook ne sert jamais à débloquer l'agent (voir la charte globale).
 
 ## 4. Collaborateur
 
