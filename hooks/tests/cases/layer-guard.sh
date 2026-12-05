@@ -1,0 +1,17 @@
+# shellcheck shell=sh disable=SC2034
+# Cas de test de layer-guard (sourcé par run.sh).
+M="$REPO/src/modules"
+mkdir -p "$M/billing/model" "$M/billing/view" "$M/users/model" "$REPO/src/core"
+printf "import { db } from '../../../infra/db';\nimport { Money } from '../../../core/money';\n" >"$M/billing/model/invoice.ts"
+FILE=src/modules/billing/model/invoice.ts t "model → infra" layer-guard post.json 0 "model → « ../../../infra/db »"
+printf "import { User } from '../../users/model/user';\nimport { api } from '../../users';\n" >"$M/billing/view/page.ts"
+FILE=src/modules/billing/view/page.ts t "import profond dans un autre module" layer-guard post.json 0 "import profond"
+FILE=src/modules/billing/view/page.ts t_not "import via l'index accepté" layer-guard post.json "« \\.\\./\\.\\./users »"
+printf "use crate::modules::billing::view::render;\nuse crate::core::Money;\n" >"$M/users/model/user.rs"
+FILE=src/modules/users/model/user.rs t "Rust : model → view" layer-guard post.json 0 "model →"
+printf "from ..controller.api import handler\nfrom core.money import Money\n" >"$M/users/model/user.py"
+FILE=src/modules/users/model/user.py t "Python : model → controller" layer-guard post.json 0 "controller"
+printf "use crate::modules::billing::Invoice;\n" >"$REPO/src/core/x.rs"
+FILE=src/core/x.rs t "core → module" layer-guard post.json 0 "noyau"
+printf "import { Money } from '../../../core/money';\n" >"$M/billing/model/ok.ts"
+FILE=src/modules/billing/model/ok.ts t_not "model → core accepté" layer-guard post.json "avertissement"
