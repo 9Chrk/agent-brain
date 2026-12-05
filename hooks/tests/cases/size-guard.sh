@@ -1,0 +1,17 @@
+# shellcheck shell=sh disable=SC2034
+# Cas de test de size-guard (sourcé par run.sh).
+mkdir -p "$REPO/src"
+printf '/// Additionne.\npub fn add(a: u8, b: u8) -> u8 {\n    a + b\n}\n' >"$REPO/src/ok.rs"
+FILE=src/ok.rs t_not "fichier propre" size-guard post.json "avertissement"
+awk 'BEGIN { print "# Trop long."; print "def long_one():"; print "    \"\"\"Doc.\"\"\""; for (i = 0; i < 60; i++) print "    x = " i }' >"$REPO/src/long.py"
+FILE=src/long.py t "fonction > 50 lignes" size-guard post.json 0 "long_one de 6[0-9] lignes"
+awk 'BEGIN { for (i = 0; i < 320; i++) print "// l" i }' >"$REPO/src/big.ts"
+FILE=src/big.ts t "fichier > 300 lignes" size-guard post.json 0 "320 lignes"
+printf 'export function undocumented(a: number) {\n  return a;\n}\n' >"$REPO/src/nodoc.ts"
+FILE=src/nodoc.ts t "fonction sans docstring" size-guard post.json 0 "undocumented sans docstring"
+printf '# Calcule.\ncalculer_total() {\n  echo 1\n}\n' >"$REPO/src/fr.sh"
+FILE=src/fr.sh t "identifiant français (mots)" size-guard post.json 0 "calculer_total.*français"
+printf '/// Doc.\nfn ok() {\n    let données = 1;\n}\n' >"$REPO/src/acc.rs"
+FILE=src/acc.rs t "identifiant accentué" size-guard post.json 0 "données"
+printf '# Notes\n' >"$REPO/README.md"
+FILE=README.md t_not "fichier non-code ignoré" size-guard post.json "avertissement"

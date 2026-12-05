@@ -1,0 +1,7 @@
+src/core/
+src/modules/
+src/infra/
+src/app/
+src/ui/
+docs/design/maquettes/
+docs/screenshots/

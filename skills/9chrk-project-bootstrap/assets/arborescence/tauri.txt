@@ -1,0 +1,10 @@
+src-tauri/src/core/
+src-tauri/src/modules/
+src-tauri/src/infra/
+src-tauri/src/app/
+src/core/
+src/modules/
+src/ui/
+src/app/
+docs/design/maquettes/
+docs/screenshots/

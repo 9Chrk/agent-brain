@@ -1,0 +1,26 @@
+name: hooks-tests
+
+# Analyse statique et tests des hooks agent-brain (mêmes commandes qu'en local).
+on:
+  push:
+    paths: ["hooks/**", "install.sh", ".github/workflows/hooks-tests.yml"]
+  pull_request:
+    paths: ["hooks/**", "install.sh", ".github/workflows/hooks-tests.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  hooks:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Outils (shellcheck, jq)
+        run: |
+          if [ "$RUNNER_OS" = macOS ]; then brew install shellcheck jq; else sudo apt-get install -y shellcheck jq; fi
+      - name: Tests des hooks (shellcheck + fixtures, moteurs jq / node / sed)
+        run: sh hooks/tests/run.sh

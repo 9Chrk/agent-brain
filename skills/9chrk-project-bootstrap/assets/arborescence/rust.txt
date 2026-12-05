@@ -1,0 +1,8 @@
+# Une ligne = un chemin ; « / » final = dossier (reçoit un .gitkeep).
+src/core/
+src/modules/
+src/infra/
+src/app/
+tests/
+docs/design/
+docs/screenshots/

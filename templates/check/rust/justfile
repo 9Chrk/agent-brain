@@ -1,0 +1,34 @@
+# Vérification locale — projet Rust (workspace cargo). À copier en ./justfile.
+# Placeholders :
+#   {{CRATE_MOTEUR}}  Crate (ou paquet) du moteur, mesuré à 90 % de couverture minimum
+# Prérequis : rustup (rustfmt, clippy), cargo-llvm-cov pour `coverage`.
+# Usage : `just check` avant chaque commit ; la CI appelle la même recette.
+
+set shell := ["bash", "-euo", "pipefail", "-c"]
+
+# Liste les recettes.
+default:
+    @just --list
+
+# Vérifie le formatage sans modifier les fichiers.
+fmt:
+    cargo fmt --all -- --check
+
+# Lint strict : tout avertissement est une erreur.
+lint:
+    cargo clippy --workspace --all-targets --all-features -- -D warnings
+
+# Tests unitaires, d’intégration et doctests.
+test:
+    cargo test --workspace --all-features
+
+# Couverture du moteur, seuil 90 % de lignes.
+coverage:
+    cargo llvm-cov --package {{CRATE_MOTEUR}} --fail-under-lines 90
+
+# Build de production.
+build:
+    cargo build --workspace --release
+
+# Vérification complète, dans l’ordre du plus rapide au plus lent.
+check: fmt lint test coverage build

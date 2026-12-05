@@ -1,0 +1,1 @@
+{"session_id":"s1","turn_id":"u1","transcript_path":null,"hook_event_name":"PermissionRequest","cwd":"@REPO@","model":"gpt","permission_mode":"default","tool_name":"Bash","tool_input":{"command":"rm -rf build"}}
