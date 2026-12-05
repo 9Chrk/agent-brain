@@ -1,0 +1,300 @@
+<!--
+  Gabarit de README — DA commune de mes dépôts (réf. : Arkanoid, ULB-StudyShare, agent-brain).
+  Règles de rédaction : rules/readme.md. Variantes par type de projet : templates/readme/.
+
+  Placeholders (tous à remplacer, aucun ne doit rester dans le README final) :
+    {{NOM_PROJET}}            Nom affiché du projet (titre H1)
+    {{SLUG_DEPOT}}            Nom du dépôt GitHub (ex. synapse)
+    {{BANNIERE}}              Chemin de la bannière (ex. docs/design/banniere.png)
+    {{BADGES}}                Ligne de badges shields.io flat-square (voir « Badges » ci-dessous)
+    {{PITCH}}                 Ce qu’est le projet, en une phrase, mot clé en gras
+    {{PARAGRAPHE_DETAIL}}     Ce que le projet fait / ne fait pas, en 2 à 3 phrases
+    {{CONTEXTE}}              Ligne de contexte du blockquote (ex. Projet personnel · 2026)
+    {{LIEN_VOISIN}}           Lien vers un dépôt voisin, ou phrase de contexte secondaire
+    {{CAPTURE_PRINCIPALE}}    Capture principale, toujours dans docs/screenshots/
+    {{CAPTURE_N}} / {{LEGENDE_N}}  Captures secondaires et leur légende
+    {{CMD_INSTALL}}           Commande d’installation exacte
+    {{CMD_LANCEMENT}}         Commande de lancement exacte
+    {{CMD_CHECK}}             Commande de vérification locale unique (just check / make check)
+    {{CMD_TEST}} / {{CMD_BUILD}}  Commandes de test et de build exactes
+    {{PHASE_COURANTE}}        Phase courante (lue dans docs/plan/phases.md)
+    {{LICENCE}}               Licence (MIT par défaut)
+    Placeholders de contenu locaux à une section (FONCTIONNALITE_N, PREREQUIS_N, VARIABLE,
+    ACTION, METHODE, ROUTE, EMPLACEMENT, HEX_*, POLICE_*, ARBORESCENCE, SYMPTOME…) :
+    leur sens est donné par la section qui les contient ; dupliquer les lignes au besoin.
+
+  Badges (palette figée d’après les dépôts de référence) :
+    1er badge = langage / runtime → blue · 2e = framework / UI → green · 3e = données / infra → orange
+    Licence → green. Style toujours flat-square. Exemple :
+    ![Rust](https://img.shields.io/badge/Rust-1.85-blue?style=flat-square)
+
+  Légende des marqueurs :
+    [OBLIGATOIRE]  section présente quel que soit le projet
+    [OPTIONNELLE]  section incluse seulement si la condition indiquée est vraie ;
+                   sinon, la supprimer ET retirer sa ligne du sommaire.
+  Diagrammes : toute architecture, tout flux, toute relation en Mermaid (```mermaid), jamais en schéma
+  ASCII (decisions-v2 § K) ; l’arbre de fichiers reste en texte. Diagrammes = squelettes à adapter.
+  Typographie : apostrophe ’, guillemets « », tiret cadratin —, point médian ·. Ancres sans accents.
+-->
+
+<!-- [OBLIGATOIRE] Bannière : visuel d’en-tête (≈ 1280×640). Ne l’omettre que pour un dépôt sans aucune identité visuelle (rare). -->
+<p align="center">
+  <img src="{{BANNIERE}}" alt="{{NOM_PROJET}}" width="100%">
+</p>
+
+# {{NOM_PROJET}}
+
+{{BADGES}}
+
+{{NOM_PROJET}} est **{{PITCH}}**. {{PARAGRAPHE_DETAIL}}
+
+> {{CONTEXTE}}
+> {{LIEN_VOISIN}}
+
+<a id="captures-decran"></a>
+
+<!-- [OBLIGATOIRE si le projet a une interface] Si le projet est visuel, on le MONTRE. Captures générées dans docs/screenshots/ (mises à jour automatiquement). Un GIF de parcours vaut mieux qu’une longue explication. -->
+## 📸 Captures d’écran
+
+![{{LEGENDE_PRINCIPALE}}](docs/screenshots/{{CAPTURE_PRINCIPALE}})
+
+| {{LEGENDE_1}} | {{LEGENDE_2}} | {{LEGENDE_3}} |
+| --- | --- | --- |
+| ![{{LEGENDE_1}}](docs/screenshots/{{CAPTURE_1}}) | ![{{LEGENDE_2}}](docs/screenshots/{{CAPTURE_2}}) | ![{{LEGENDE_3}}](docs/screenshots/{{CAPTURE_3}}) |
+
+---
+
+<!-- [OBLIGATOIRE] Sommaire : une ligne par section réellement présente, dans le même ordre. -->
+## 📖 Sommaire
+
+- [Fonctionnalités](#fonctionnalites)
+- [Prérequis](#prerequis)
+- [Configuration](#configuration)
+- [Installation](#installation)
+- [Lancement](#lancement)
+- [Utilisation](#utilisation)
+- [API](#api)
+- [Données et persistance](#donnees-et-persistance)
+- [Architecture](#architecture)
+- [Flux général](#flux-general)
+- [Direction artistique](#direction-artistique)
+- [Structure du projet](#structure-du-projet)
+- [Vérifications](#verifications)
+- [Feuille de route](#feuille-de-route)
+- [Problèmes fréquents](#problemes-frequents)
+- [Documentation](#documentation)
+- [Contribuer](#contribuer)
+- [Licence](#licence)
+
+<a id="fonctionnalites"></a>
+
+<!-- [OBLIGATOIRE] Puces : **nom de la capacité** : ce qu’elle fait concrètement, du point de vue de l’utilisateur. -->
+## ✨ Fonctionnalités
+
+- **{{FONCTIONNALITE_1}}** : {{DESCRIPTION_1}}
+- **{{FONCTIONNALITE_2}}** : {{DESCRIPTION_2}}
+- **{{FONCTIONNALITE_3}}** : {{DESCRIPTION_3}}
+
+<a id="prerequis"></a>
+
+<!-- [OBLIGATOIRE] Outils et versions exactes ; liste terminée par des points-virgules. -->
+## 🧰 Prérequis
+
+- {{PREREQUIS_1}} ;
+- {{PREREQUIS_2}}.
+
+<a id="configuration"></a>
+
+<!-- [OPTIONNELLE] Inclure si le projet lit des variables d’environnement ou un fichier de configuration. Jamais de vraie valeur secrète : montrer .env.example. -->
+## ⚙️ Configuration
+
+| Variable | Obligatoire | Rôle |
+| --- | --- | --- |
+| `{{VARIABLE}}` | {{OUI_NON}} | {{ROLE_VARIABLE}} |
+
+<a id="installation"></a>
+
+<!-- [OBLIGATOIRE] -->
+## 📦 Installation
+
+```bash
+git clone https://github.com/9Chrk/{{SLUG_DEPOT}}.git
+cd {{SLUG_DEPOT}}
+{{CMD_INSTALL}}
+```
+
+<a id="lancement"></a>
+
+<!-- [OBLIGATOIRE] Fusionnable avec Installation (« ▶️ Installation et lancement ») si les deux tiennent en quelques lignes. -->
+## ▶️ Lancement
+
+```bash
+{{CMD_LANCEMENT}}
+```
+
+<a id="utilisation"></a>
+
+<!-- [OPTIONNELLE] Inclure si l’usage n’est pas évident : raccourcis, commandes, parcours type. Tableau Action | Commande. -->
+## 🚀 Utilisation
+
+| Action | Commande |
+| --- | --- |
+| {{ACTION}} | `{{COMMANDE}}` |
+
+<a id="api"></a>
+
+<!-- [OPTIONNELLE] Inclure UNIQUEMENT si le projet expose une API (HTTP, IPC Tauri, bibliothèque publique). Lier le contrat (OpenAPI, types partagés). -->
+## 🔌 API
+
+| Méthode | Route | Rôle |
+| --- | --- | --- |
+| `{{METHODE}}` | `{{ROUTE}}` | {{ROLE_ROUTE}} |
+
+Contrat complet : [`{{CHEMIN_CONTRAT}}`]({{CHEMIN_CONTRAT}}).
+
+<a id="donnees-et-persistance"></a>
+
+<!-- [OPTIONNELLE] Inclure si le projet lit ou écrit des données durables (base, fichiers, cache). -->
+## 🗃️ Données et persistance
+
+| Emplacement | Format | Rôle |
+| --- | --- | --- |
+| `{{EMPLACEMENT}}` | {{FORMAT}} | {{ROLE_DONNEE}} |
+
+<!-- Si le projet a une base de données : schéma des entités en erDiagram. -->
+```mermaid
+erDiagram
+    ENTITY_A ||--o{ ENTITY_B : "contains"
+    ENTITY_A { uuid id PK }
+    ENTITY_B { uuid id PK }
+```
+
+<a id="architecture"></a>
+
+<!-- [OBLIGATOIRE] Modules (un module = une fonctionnalité), MVC élargi, sens des dépendances. Voir rules/architecture.md et docs/adr/. Diagramme flowchart (ou C4Container) obligatoire. -->
+## 🧱 Architecture
+
+{{DESCRIPTION_ARCHITECTURE}}
+
+```mermaid
+flowchart LR
+    subgraph app["app — composition"]
+        entry["Point d’entrée"]
+    end
+    subgraph modules["modules"]
+        direction TB
+        view["view"] --> controller["controller"] --> model["model"]
+    end
+    core["core — sans I/O"]
+    infra["infra — adaptateurs"]
+    entry --> view
+    model --> core
+    infra -. implémente les ports .-> model
+    entry --> infra
+```
+
+Les décisions structurantes sont consignées dans [`docs/adr/`](docs/adr/).
+
+<a id="flux-general"></a>
+
+<!-- [OBLIGATOIRE] Flux principal en sequenceDiagram (appels entre couches). Un cycle de vie d’objet ou d’écran se montre en stateDiagram-v2. -->
+## 🧬 Flux général
+
+```mermaid
+sequenceDiagram
+    actor U as Utilisateur
+    participant V as View
+    participant C as Controller
+    participant M as Model
+    participant I as Infra
+    U->>V: action
+    V->>C: cas d’usage
+    C->>M: règle métier
+    C->>I: lecture / écriture
+    I-->>C: résultat
+    C-->>V: état mis à jour
+    V-->>U: écran « après »
+```
+
+<a id="direction-artistique"></a>
+
+<!-- [OPTIONNELLE] Inclure si le projet a une interface. Le bloc palette ci-dessous est FIGÉ : il est recopié depuis docs/design/DA.md et ne se modifie jamais sans mise à jour préalable de ce fichier (et de docs/design/tokens.json). -->
+## 🎨 Direction artistique
+
+{{INTENTION_DA}} — détail complet dans [`docs/design/DA.md`](docs/design/DA.md).
+
+<!-- palette:debut — ne pas modifier sans mise à jour de docs/design/DA.md -->
+| Token | Hex | Usage |
+| --- | --- | --- |
+| `bg` | `{{HEX_BG}}` | Fond de l’application |
+| `surface` | `{{HEX_SURFACE}}` | Cartes, panneaux |
+| `text` | `{{HEX_TEXT}}` | Texte principal |
+| `text-muted` | `{{HEX_TEXT_MUTED}}` | Texte secondaire |
+| `accent` | `{{HEX_ACCENT}}` | Actions principales, liens |
+| `danger` | `{{HEX_DANGER}}` | Erreurs, actions destructives |
+<!-- palette:fin -->
+
+Typographie : **{{POLICE_TITRES}}** (titres) · **{{POLICE_TEXTE}}** (texte). Thème : {{THEMES}}.
+
+<a id="structure-du-projet"></a>
+
+<!-- [OBLIGATOIRE] Arborescence commentée, commentaires alignés en colonne. -->
+## 📂 Structure du projet
+
+```text
+{{ARBORESCENCE}}
+```
+
+<a id="verifications"></a>
+
+<!-- [OBLIGATOIRE] Commandes LOCALES exactes. La CI appelle la même commande. -->
+## 🧪 Vérifications
+
+```bash
+{{CMD_CHECK}}   # format, lint, typecheck, tests, build
+```
+
+| Commande | Rôle |
+| --- | --- |
+| `{{CMD_TEST}}` | Tests |
+| `{{CMD_BUILD}}` | Build de production |
+
+<a id="feuille-de-route"></a>
+
+<!-- [OPTIONNELLE] Inclure tant que le projet n’est pas livré. Source : docs/plan/phases.md. -->
+## 🗺️ Feuille de route
+
+Phase courante : **{{PHASE_COURANTE}}** — suivi détaillé dans [`docs/plan/`](docs/plan/).
+
+<a id="problemes-frequents"></a>
+
+<!-- [OBLIGATOIRE] H3 = symptôme exact (message d’erreur en code si possible), paragraphe = cause + correctif. -->
+## ❗ Problèmes fréquents
+
+### {{SYMPTOME}}
+
+{{CAUSE_ET_CORRECTIF}}
+
+<a id="documentation"></a>
+
+<!-- [OBLIGATOIRE] Liens vers la doc du dépôt. Retirer les lignes sans objet (ex. DA pour un projet sans interface). -->
+## 📄 Documentation
+
+- [Spécification](docs/spec.md)
+- [Décisions d’architecture](docs/adr/)
+- [Direction artistique](docs/design/DA.md)
+- [Journal des modifications](CHANGELOG.md)
+
+<a id="contribuer"></a>
+
+<!-- [OBLIGATOIRE] -->
+## 🤝 Contribuer
+
+Les règles de branches, de commits et de vérification sont décrites dans [`CONTRIBUTING.md`](CONTRIBUTING.md). Les évolutions sont listées dans [`CHANGELOG.md`](CHANGELOG.md).
+
+<a id="licence"></a>
+
+<!-- [OBLIGATOIRE] -->
+## 📜 Licence
+
+Ce projet est distribué sous licence [{{LICENCE}}](LICENSE).

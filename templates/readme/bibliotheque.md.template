@@ -1,0 +1,145 @@
+<!--
+  Variante README — bibliothèque (crate Rust, paquet npm, paquet Python).
+  Hérite des règles de templates/README.md.template (badges, typographie, marqueurs) et de rules/readme.md.
+  Placeholders : identiques au gabarit principal, plus :
+    {{NOM_PAQUET}}          Nom publié (crates.io / npm / PyPI)
+    {{CMD_AJOUT}}           Ajout comme dépendance (ex. cargo add {{NOM_PAQUET}})
+    {{LANGAGE_EXEMPLE}}     Langage des blocs d’exemple (rust, ts, python)
+    {{LIEN_DOC_API}}        Doc d’API générée (docs.rs, typedoc, pdoc)
+    {{VERSION_MIN}}         Version minimale supportée (MSRV, Node, Python)
+-->
+
+<!-- [OPTIONNELLE pour une bibliothèque] Bannière : recommandée si la bibliothèque a une identité ; sinon, commencer au titre. -->
+<p align="center">
+  <img src="{{BANNIERE}}" alt="{{NOM_PROJET}}" width="100%">
+</p>
+
+# {{NOM_PROJET}}
+
+![{{LANGAGE}}](https://img.shields.io/badge/{{LANGAGE}}-{{VERSION_MIN}}%2B-blue?style=flat-square)
+![Version](https://img.shields.io/badge/version-{{VERSION}}-green?style=flat-square)
+![Licence](https://img.shields.io/badge/Licence-{{LICENCE}}-green?style=flat-square)
+
+{{NOM_PROJET}} est **{{PITCH}}**. {{PARAGRAPHE_DETAIL}}
+
+> {{CONTEXTE}}
+> Documentation de l’API : [{{LIEN_DOC_API}}]({{LIEN_DOC_API}})
+
+---
+
+## 📖 Sommaire
+
+- [Fonctionnalités](#fonctionnalites)
+- [Installation](#installation)
+- [Exemple minimal](#exemple-minimal)
+- [API](#api)
+- [Architecture](#architecture)
+- [Structure du projet](#structure-du-projet)
+- [Vérifications](#verifications)
+- [Compatibilité](#compatibilite)
+- [Problèmes fréquents](#problemes-frequents)
+- [Contribuer](#contribuer)
+- [Licence](#licence)
+
+<a id="fonctionnalites"></a>
+
+## ✨ Fonctionnalités
+
+- **{{FONCTIONNALITE_1}}** : {{DESCRIPTION_1}}
+- **{{FONCTIONNALITE_2}}** : {{DESCRIPTION_2}}
+
+<a id="installation"></a>
+
+## 📦 Installation
+
+```bash
+{{CMD_AJOUT}}
+```
+
+<a id="exemple-minimal"></a>
+
+<!-- [OBLIGATOIRE] Le visuel d’une bibliothèque, c’est un exemple court, complet et qui compile tel quel. -->
+## 🚀 Exemple minimal
+
+```{{LANGAGE_EXEMPLE}}
+{{EXEMPLE_CODE}}
+```
+
+<a id="api"></a>
+
+<!-- [OBLIGATOIRE] Points d’entrée publics seulement ; le détail vit dans la doc générée. -->
+## 🔌 API
+
+| Élément | Rôle |
+| --- | --- |
+| `{{SYMBOLE_PUBLIC}}` | {{ROLE_SYMBOLE}} |
+
+<a id="architecture"></a>
+
+## 🧱 Architecture
+
+{{DESCRIPTION_ARCHITECTURE}} Seul `{{POINT_ENTREE_PUBLIC}}` est exporté ; tout le reste est privé au paquet.
+
+```mermaid
+classDiagram
+    class PublicApi {
+        +entry_point(input) Result
+    }
+    class Model {
+        -invariants
+        +apply(rule)
+    }
+    class Port {
+        <<interface>>
+        +load() Data
+    }
+    PublicApi --> Model : utilise
+    Model --> Port : dépend de
+```
+
+<a id="structure-du-projet"></a>
+
+## 📂 Structure du projet
+
+```text
+{{ARBORESCENCE}}
+```
+
+<a id="verifications"></a>
+
+## 🧪 Vérifications
+
+```bash
+{{CMD_CHECK}}   # inclut les exemples de la doc (doctests)
+```
+
+<a id="compatibilite"></a>
+
+<!-- [OPTIONNELLE] Inclure si plusieurs versions de langage / plateformes sont supportées. -->
+## 🧭 Compatibilité
+
+| {{LANGAGE}} | Supporté |
+| --- | --- |
+| {{VERSION_MIN}} | ✅ |
+
+La politique de versions suit [SemVer](https://semver.org/lang/fr/) ; les changements cassants sont signalés dans [`CHANGELOG.md`](CHANGELOG.md).
+
+<a id="problemes-frequents"></a>
+
+## ❗ Problèmes fréquents
+
+### {{SYMPTOME}}
+
+{{CAUSE_ET_CORRECTIF}}
+
+<a id="contribuer"></a>
+
+## 🤝 Contribuer
+
+Voir [`CONTRIBUTING.md`](CONTRIBUTING.md).
+
+<a id="licence"></a>
+
+## 📜 Licence
+
+Ce projet est distribué sous licence [{{LICENCE}}](LICENSE).
