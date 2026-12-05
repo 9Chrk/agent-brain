@@ -1,0 +1,1 @@
+{"session_id":"s1","transcript_path":null,"hook_event_name":"PostToolUse","cwd":"@REPO@","permission_mode":"default","tool_name":"Write","tool_input":{"file_path":"@REPO@/@FILE@","content":"..."},"tool_response":{"filePath":"@REPO@/@FILE@","type":"create"},"tool_use_id":"t1"}
