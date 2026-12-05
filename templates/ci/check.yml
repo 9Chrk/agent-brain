@@ -1,0 +1,70 @@
+# CI minimale → .github/workflows/check.yml. Elle appelle la MÊME commande que la vérification locale ;
+# elle confirme, elle ne remplace pas `{{CMD_CHECK}}` lancé en local avant chaque commit.
+#
+# Placeholders :
+#   {{CMD_CHECK}}       Commande de vérification unique (just check | make check | sh scripts/check.sh)
+#   {{VERSION_NODE}}    Version de Node (ex. 22)
+#   {{VERSION_PYTHON}}  Version de Python (ex. 3.12)
+# Les étapes d’installation ne s’exécutent que si la stack correspondante est présente :
+# supprimer celles qui ne servent pas au projet pour garder le fichier lisible.
+
+name: check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      # --- Rust ---
+      - name: Rust (stable + rustfmt + clippy)
+        if: hashFiles('**/Cargo.toml') != ''
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - name: cargo-llvm-cov
+        if: hashFiles('**/Cargo.toml') != ''
+        uses: taiki-e/install-action@cargo-llvm-cov
+      - name: Cache cargo
+        if: hashFiles('**/Cargo.toml') != ''
+        uses: Swatinem/rust-cache@v2
+
+      # --- TypeScript / React ---
+      - name: pnpm
+        if: hashFiles('**/pnpm-lock.yaml') != ''
+        uses: pnpm/action-setup@v4
+      - name: Node
+        if: hashFiles('**/package.json') != ''
+        uses: actions/setup-node@v4
+        with:
+          node-version: "{{VERSION_NODE}}"
+          cache: pnpm
+
+      # --- Python ---
+      - name: Python
+        if: hashFiles('**/pyproject.toml') != ''
+        uses: actions/setup-python@v5
+        with:
+          python-version: "{{VERSION_PYTHON}}"
+          cache: pip
+
+      # --- Lanceur de tâches ---
+      - name: just
+        if: hashFiles('justfile') != ''
+        uses: extractions/setup-just@v2
+
+      - name: Vérification complète
+        run: "{{CMD_CHECK}}"
