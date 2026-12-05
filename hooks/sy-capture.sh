@@ -1,12 +1,12 @@
 #!/bin/sh
 # Hook Claude Code / Codex (Stop / PreCompact / SessionEnd) → Synapse.
 # Met la session en file en quelques millisecondes (aucun appel LLM ici) ;
-# l'app Synapse ou `vk daemon` traite la file. Ne bloque jamais la session (exit 0).
-#   usage (Claude) : sh ~/.agents/hooks/vk-capture.sh Stop
-#   usage (Codex)  : sh ~/.agents/hooks/vk-capture.sh --client codex Stop
-[ -n "${VK_CHILD:-}${KB_CAPTURE_CHILD:-}" ] && exit 0 # agent enfant : pas de boucle
+# l'app Synapse ou `sy daemon` traite la file. Ne bloque jamais la session (exit 0).
+#   usage (Claude) : sh ~/.agents/hooks/sy-capture.sh Stop
+#   usage (Codex)  : sh ~/.agents/hooks/sy-capture.sh --client codex Stop
+[ -n "${SY_CHILD:-}${KB_CAPTURE_CHILD:-}" ] && exit 0 # agent enfant : pas de boucle
 
-CLIENT="${VK_HOOK_CLIENT:-claude}"
+CLIENT="${SY_HOOK_CLIENT:-claude}"
 EVENT=""
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -32,9 +32,9 @@ while [ $# -gt 0 ]; do
 done
 [ -n "$EVENT" ] || EVENT="Stop"
 
-STATE_DIR="${VK_HOME:-${XDG_STATE_HOME:-$HOME/.local/state}/vault-keeper}"
-LOG_FILE="${VK_HOOK_LOG:-$STATE_DIR/hook-diagnostics.log}"
-MAX_LINES="${VK_HOOK_LOG_MAX_LINES:-200}"
+STATE_DIR="${SY_HOME:-${XDG_STATE_HOME:-$HOME/.local/state}/synapse}"
+LOG_FILE="${SY_HOOK_LOG:-$STATE_DIR/hook-diagnostics.log}"
+MAX_LINES="${SY_HOOK_LOG_MAX_LINES:-200}"
 
 # Journal local borné, strictement sans contenu de conversation ni stdin.
 append_diag() {
@@ -66,27 +66,27 @@ append_diag() {
   return 0
 }
 
-VK=""
-if [ -n "${VK_BIN:-}" ]; then
-  if [ -x "$VK_BIN" ] && [ ! -d "$VK_BIN" ]; then
-    VK="$VK_BIN"
-  elif command -v "$VK_BIN" >/dev/null 2>&1; then
-    VK=$(command -v "$VK_BIN")
+SY=""
+if [ -n "${SY_BIN:-}" ]; then
+  if [ -x "$SY_BIN" ] && [ ! -d "$SY_BIN" ]; then
+    SY="$SY_BIN"
+  elif command -v "$SY_BIN" >/dev/null 2>&1; then
+    SY=$(command -v "$SY_BIN")
   fi
 else
-  if command -v vk >/dev/null 2>&1; then
-    VK=$(command -v vk)
+  if command -v sy >/dev/null 2>&1; then
+    SY=$(command -v sy)
   else
-    for cand in "$HOME/.local/bin/vk" "$HOME/.cargo/bin/vk"; do
+    for cand in "$HOME/.local/bin/sy" "$HOME/.cargo/bin/sy"; do
       if [ -x "$cand" ] && [ ! -d "$cand" ]; then
-        VK="$cand"
+        SY="$cand"
         break
       fi
     done
   fi
 fi
 
-if [ -z "$VK" ]; then
+if [ -z "$SY" ]; then
   append_diag "binary_missing"
   exit 0
 fi
@@ -94,13 +94,13 @@ fi
 ERR_TMP=""
 if [ "$LOG_FILE" != "/dev/null" ]; then
   _dir=$(dirname "$LOG_FILE")
-  if mkdir -p "$_dir" 2>/dev/null && touch "${_dir}/.vk-hook-err.$$" 2>/dev/null; then
-    ERR_TMP="${_dir}/.vk-hook-err.$$"
+  if mkdir -p "$_dir" 2>/dev/null && touch "${_dir}/.sy-hook-err.$$" 2>/dev/null; then
+    ERR_TMP="${_dir}/.sy-hook-err.$$"
   fi
 fi
 
 if [ -n "$ERR_TMP" ]; then
-  VK_HOOK_CLIENT="$CLIENT" "$VK" capture --hook --event "$EVENT" 2>"$ERR_TMP"
+  SY_HOOK_CLIENT="$CLIENT" "$SY" capture --hook --event "$EVENT" 2>"$ERR_TMP"
   RC=$?
   if [ "$RC" -ne 0 ]; then
     append_diag "exec_error" "exit=$RC"
@@ -110,11 +110,11 @@ if [ -n "$ERR_TMP" ]; then
   fi
   rm -f "$ERR_TMP" 2>/dev/null || true
 else
-  VK_HOOK_CLIENT="$CLIENT" "$VK" capture --hook --event "$EVENT" 2>/dev/null || true
+  SY_HOOK_CLIENT="$CLIENT" "$SY" capture --hook --event "$EVENT" 2>/dev/null || true
 fi
 
-# Sans app ni daemon : VK_CAPTURE_RUN=1 traite la file en arrière-plan.
-if [ "${VK_CAPTURE_RUN:-0}" = "1" ]; then
-  nohup "$VK" run --max 5 >/dev/null 2>&1 &
+# Sans app ni daemon : SY_CAPTURE_RUN=1 traite la file en arrière-plan.
+if [ "${SY_CAPTURE_RUN:-0}" = "1" ]; then
+  nohup "$SY" run --max 5 >/dev/null 2>&1 &
 fi
 exit 0
