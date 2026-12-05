@@ -31,7 +31,24 @@ ab_init() {
   AB_EVENT=$(ab_json .hook_event_name)
   AB_CWD=$(ab_json .cwd)
   [ -n "$AB_CWD" ] && [ -d "$AB_CWD" ] || AB_CWD=$(pwd)
-  AB_PROJECT=$(git -C "$AB_CWD" rev-parse --show-toplevel 2>/dev/null || printf '%s' "$AB_CWD")
+  AB_PROJECT=$(ab_project_root "$AB_CWD")
+}
+
+# ab_project_root : racine du dépôt git contenant $1, exprimée avec le même préfixe que
+# $1 (chemin logique). Sur macOS, git renvoie le chemin physique (/private/var/…) alors
+# que l'agent fournit /var/… : on retire donc le sous-chemin relatif à la racine plutôt
+# que d'utiliser --show-toplevel tel quel.
+ab_project_root() {
+  _apr_prefix=$(git -C "$1" rev-parse --show-prefix 2>/dev/null) || {
+    printf '%s' "$1"
+    return 0
+  }
+  _apr_prefix=${_apr_prefix%/}
+  if [ -z "$_apr_prefix" ]; then
+    printf '%s' "${1%/}"
+  else
+    printf '%s' "${1%/"$_apr_prefix"}"
+  fi
 }
 
 # ab_json_engine : choisit le moteur JSON (jq, sinon node, sinon sed approximatif).
