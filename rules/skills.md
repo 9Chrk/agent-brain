@@ -31,4 +31,4 @@ Quand un même problème ou workflow revient **environ 3 fois** (ex. générer u
 
 - agent-brain s'audite aussi : vulnérabilités graves dans les skills, redondances, frontmatter invalide.
 - Si une règle, un hook ou une skill est trop restrictif (me fait perdre du temps sans protéger) ou pas assez (laisse passer une erreur réelle), je le **signale** avec un exemple concret et je propose une modification.
-- Je propose, l'humain décide : je ne touche jamais aux règles ni aux hooks pour me débloquer (principe de `AGENTS.md`).
+- Je propose, l'humain décide : je ne touche jamais aux règles ni aux hooks pour me débloquer (principe de la charte globale).

@@ -1,0 +1,969 @@
+#!/bin/sh
+# brain : configure agent-brain module par module (charte, skills, hooks, coffres Obsidian, MCP)
+# pour Claude Code et / ou Codex. POSIX sh, sans Python ; jq est facultatif (fusion des hooks).
+#
+#   brain setup      questionnaire interactif → profil → application
+#   brain apply      réapplique le profil sans poser de question (après un git pull)
+#   brain status     montre ce qui est branché et ce qui manque
+#   brain list       liste les modules et les packs de skills
+#   brain uninstall  retire les liens et hooks posés par brain (ne touche pas aux coffres)
+#
+# Options : --profile FICHIER   --dry-run   --yes (setup sans question, valeurs par défaut)
+#           --force (sauvegarde un fichier existant en .bak-<date> puis le remplace par un lien)
+#           --no-hooks (ne touche pas aux réglages de hooks des agents)
+set -eu
+
+BRAIN_DIR=$(cd "$(dirname "$0")" && pwd)
+AGENTS_HOME="${AGENTS_HOME:-$BRAIN_DIR}"
+CLAUDE_HOME="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
+CODEX_DIR="${CODEX_HOME:-$HOME/.codex}"
+PROFILE="${BRAIN_PROFILE:-${XDG_CONFIG_HOME:-$HOME/.config}/agent-brain/profile.conf}"
+BUILD="$AGENTS_HOME/build"
+PACKS_FILE="$AGENTS_HOME/modules/skill-packs.txt"
+STAMP=$(date +%Y%m%d-%H%M%S)
+
+DRY=0 YES=0 FORCE=0 NOHOOKS=0 CMD="" SKILLS_LIST=/dev/null
+WARNINGS=""
+
+# ───────────────────────────── affichage ─────────────────────────────
+# C : accent mauve · G : bleu (coché, réussi, progression). Couleurs exactes en 24 bits si le
+# terminal l'annonce, sinon palette 256 couleurs, sinon couleurs de base.
+if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
+  B=$(printf '\033[1m') D=$(printf '\033[2m') Y=$(printf '\033[33m') R=$(printf '\033[31m') N=$(printf '\033[0m')
+  case "${COLORTERM:-}:${TERM:-}" in
+    truecolor:* | 24bit:*) C=$(printf '\033[38;2;180;142;240m') G=$(printf '\033[38;2;110;168;255m') ;;
+    *:*256color* | *:xterm-kitty | *:alacritty | *:wezterm) C=$(printf '\033[38;5;141m') G=$(printf '\033[38;5;75m') ;;
+    *) C=$(printf '\033[35m') G=$(printf '\033[34m') ;;
+  esac
+else
+  B="" D="" G="" Y="" R="" C="" N=""
+fi
+say()  { printf '%s\n' "$*"; }
+ok()   { printf '%s✓%s %s\n' "$G" "$N" "$*"; }
+skip() { printf '%s·%s %s\n' "$D" "$N" "$*"; }
+warn() { printf '%s⚠%s %s\n' "$Y" "$N" "$*" >&2; WARNINGS="${WARNINGS}  - $*
+"; }
+die()  { tui_end; printf '%s✗%s %s\n' "$R" "$N" "$*" >&2; exit 1; }
+title() { printf '\n%s%s%s\n' "$B$C" "$*" "$N"; }
+
+# Exécute une commande, ou l'affiche seulement en --dry-run.
+run() {
+  if [ "$DRY" = 1 ]; then printf '%s[dry-run]%s %s\n' "$D" "$N" "$*"; else "$@"; fi
+}
+
+has_word() { case " $1 " in *" $2 "*) return 0 ;; *) return 1 ;; esac; }
+add_word() { if has_word "$1" "$2"; then printf '%s' "$1"; else printf '%s' "${1:+$1 }$2"; fi; }
+tilde() { case "$1" in "$HOME"/*) printf '~/%s' "${1#"$HOME"/}" ;; "$HOME") printf '~' ;; *) printf '%s' "$1" ;; esac; }
+expand_path() { case "$1" in "~") printf '%s' "$HOME" ;; "~/"*) printf '%s/%s' "$HOME" "${1#\~/}" ;; *) printf '%s' "$1" ;; esac; }
+have() { command -v "$1" >/dev/null 2>&1; }
+
+# ───────────────────────────── lecture clavier ─────────────────────────────
+TTY=/dev/stdin
+if [ ! -t 0 ] && (: </dev/tty) 2>/dev/null; then TTY=/dev/tty; fi # curl … | sh : on lit le clavier
+TTY=${BRAIN_TTY:-$TTY}
+ask_raw() { # ask_raw VAR : lit une ligne au clavier
+  [ "${TTY_OPEN:-0}" = 1 ] || { exec 3<"$TTY"; TTY_OPEN=1; }
+  if ! IFS= read -r _line <&3; then die "entrée fermée : relance avec --yes ou dans un terminal"; fi
+  eval "$1=\$_line"
+}
+
+# choose_multi VAR "question" "ids cochés par défaut" "id|libellé" ...
+choose_multi() {
+  _var=$1 _q=$2 _def=$3
+  shift 3
+  if [ "$YES" = 1 ]; then eval "$_var=\$_def"; return; fi
+  if [ "$TUI" = 1 ]; then tui_choose multi "$_var" "$_q" "$_def" "$@"; return 0; fi
+  while :; do
+    printf '\n%s%s%s\n' "$B" "$_q" "$N"
+    _i=0 _all=""
+    for _o in "$@"; do
+      _i=$((_i + 1)) _id=${_o%%|*} _lb=$(opt_label "$_o")
+      _all="${_all:+$_all }$_id"
+      if has_word "$_def" "$_id"; then _m="${G}x${N}"; else _m=" "; fi
+      printf '  %2d) [%s] %s\n' "$_i" "$_m" "$_lb"
+    done
+    printf '%s  Numéros séparés par des espaces, « tout », « rien », ou Entrée pour garder les cases cochées : %s' "$D" "$N"
+    ask_raw _ans
+    case "$_ans" in
+      "") _res=$_def ;;
+      tout | all | '*') _res=$_all ;;
+      rien | none | 0) _res="" ;;
+      *)
+        _res="" _bad=0
+        for _n in $_ans; do
+          case "$_n" in *[!0-9]* | "") _bad=1; break ;; esac
+          if [ "$_n" -lt 1 ] || [ "$_n" -gt "$_i" ]; then _bad=1; break; fi
+          _k=0
+          for _o in "$@"; do _k=$((_k + 1)); [ "$_k" = "$_n" ] && _res=$(add_word "$_res" "${_o%%|*}"); done
+        done
+        if [ "$_bad" = 1 ]; then say "  ${Y}Réponse invalide, recommence.${N}"; continue; fi
+        ;;
+    esac
+    eval "$_var=\$_res"
+    return
+  done
+}
+
+# choose_one VAR "question" "id par défaut" "id|libellé" ...
+choose_one() {
+  _var=$1 _q=$2 _def=$3
+  shift 3
+  if [ "$YES" = 1 ]; then eval "$_var=\$_def"; return; fi
+  if [ "$TUI" = 1 ]; then tui_choose one "$_var" "$_q" "$_def" "$@"; return 0; fi
+  while :; do
+    printf '\n%s%s%s\n' "$B" "$_q" "$N"
+    _i=0 _dn=1
+    for _o in "$@"; do
+      _i=$((_i + 1))
+      if [ "${_o%%|*}" = "$_def" ]; then _m="${G}●${N}" _dn=$_i; else _m=" "; fi
+      printf '  %2d) %s %s\n' "$_i" "$_m" "$(opt_label "$_o")"
+    done
+    printf '%s  Numéro (Entrée = %s) : %s' "$D" "$_dn" "$N"
+    ask_raw _ans
+    [ -n "$_ans" ] || _ans=$_dn
+    case "$_ans" in *[!0-9]*) say "  ${Y}Réponse invalide.${N}"; continue ;; esac
+    if [ "$_ans" -ge 1 ] && [ "$_ans" -le "$_i" ]; then
+      _k=0
+      for _o in "$@"; do _k=$((_k + 1)); [ "$_k" = "$_ans" ] && eval "$_var=\${_o%%|*}"; done
+      return 0
+    fi
+    say "  ${Y}Réponse invalide.${N}"
+  done
+}
+
+# ask_text VAR "question" "défaut"
+ask_text() {
+  if [ "$YES" = 1 ]; then eval "$1=\$3"; return; fi
+  if [ "$TUI" = 1 ]; then tui_text "$@"; return 0; fi
+  printf '\n%s%s%s\n%s  (Entrée = %s) : %s' "$B" "$2" "$N" "$D" "${3:-vide}" "$N"
+  ask_raw _ans
+  [ -n "$_ans" ] || _ans=$3
+  [ "$_ans" = "-" ] && _ans=""
+  eval "$1=\$_ans"
+}
+
+# ───────────────────────────── interface plein écran ─────────────────────────────
+# Dans un vrai terminal, setup s'affiche comme une application : écran alternatif, flèches,
+# espace pour cocher, Entrée pour valider. Ailleurs (curl | sh sans terminal, tests,
+# BRAIN_PLAIN=1, TERM=dumb), on garde les questions numérotées ci-dessus.
+TUI=0 STEP=0 STEPS=7 TUI_NOTE="" TQ=""
+ESC=$(printf '\033') CR=$(printf '\r') DEL=$(printf '\177') BS=$(printf '\010') NL='
+'
+tui_start() {
+  [ "$YES" = 0 ] && [ -z "${BRAIN_TTY:-}" ] && [ -z "${BRAIN_PLAIN:-}" ] || return 0
+  [ -t 1 ] && [ "${TERM:-dumb}" != dumb ] && (: </dev/tty) 2>/dev/null && have stty && have dd || return 0
+  TTY_STATE=$(stty -g </dev/tty) || return 0
+  TUI=1
+  if [ -n "${NO_COLOR:-}" ]; then HL=$(printf '\033[7m'); else HL="${B}${C}"; fi
+  trap '_rc=$?; tui_end; exit $_rc' EXIT
+  trap 'tui_end; say "Interrompu : rien n'"'"'a été modifié."; exit 130' INT TERM
+  TUI_ERR=$(mktemp "${TMPDIR:-/tmp}/brain-err.XXXXXX") && exec 4>&2 2>"$TUI_ERR"
+  printf '\033[?1049h\033[?25l\033[2J'
+  stty -icanon -echo min 1 time 0 </dev/tty
+}
+tui_end() {
+  [ "$TUI" = 1 ] || return 0
+  TUI=0
+  stty "$TTY_STATE" </dev/tty 2>/dev/null || true
+  printf '\033[?25h\033[?1049l'
+  if [ -n "${TUI_ERR:-}" ]; then exec 2>&4 4>&-; cat "$TUI_ERR" >&2; rm -f "$TUI_ERR"; TUI_ERR=""; fi
+  trap - INT TERM
+}
+tui_quit() { tui_end; say "Rien n'a été modifié."; exit 0; }
+
+row() { printf '%s\033[K\n' "$*"; }
+repeat() { _r="" _n=$2; while [ "$_n" -gt 0 ]; do _r="$_r$1" _n=$((_n - 1)); done; printf '%s' "$_r"; }
+step_name() {
+  case "$STEP" in 1) printf 'Agents' ;; 2) printf 'Charte' ;; 3) printf 'Mémoire' ;; 4) printf 'Synapse' ;;
+    5) printf 'Skills' ;; 6) printf 'Hooks' ;; 7) printf 'Confirmation' ;; esac
+}
+
+# KEY ← up, down, left, right, enter, space, backspace, esc, all, quit, un chiffre, char
+# KEYCH garde le caractère tapé (pour les champs texte).
+read_key() {
+  _k=$(dd bs=1 count=1 2>/dev/null </dev/tty; printf x)
+  _k=${_k%x} KEYCH=$_k
+  case "$_k" in
+    "$ESC")
+      stty min 0 time 1 </dev/tty
+      _s=$(dd bs=1 count=2 2>/dev/null </dev/tty)
+      stty min 1 time 0 </dev/tty
+      case "$_s" in
+        "[A" | OA) KEY=up ;; "[B" | OB) KEY=down ;; "[C" | OC) KEY=right ;; "[D" | OD) KEY=left ;;
+        "") KEY=esc ;; *) KEY=other ;;
+      esac ;;
+    "$NL" | "$CR") KEY=enter ;;
+    "$DEL" | "$BS") KEY=backspace ;;
+    " ") KEY=space ;;
+    k | K) KEY=up ;; j | J) KEY=down ;;
+    a | A | t | T) KEY=all ;;
+    q | Q) KEY=quit ;;
+    [1-9]) KEY=$_k ;;
+    "") KEY=other ;;
+    *) KEY=char ;;
+  esac
+}
+
+# Sépare « N/7 · question » : l'étape va dans la barre de progression.
+tui_question() {
+  TQ=$1
+  case "$TQ" in [0-9]/[0-9]" · "*) STEP=${TQ%%/*} TQ=${TQ#*" · "} ;; esac
+  while :; do case "$TQ" in " "*) TQ=${TQ# } ;; *) break ;; esac; done
+}
+tui_top() {
+  _w=32 _f=$((STEP * 32 / STEPS))
+  printf '\033[H'
+  row ""
+  row "  ${B}${C}◆ agent-brain${N}  ${D}configuration${N}"
+  row "  ${G}$(repeat '━' "$_f")${N}${D}$(repeat '─' $((_w - _f)))${N}  ${D}étape $STEP/$STEPS · $(step_name)${N}"
+  row ""
+  row "  ${B}$TQ${N}"
+  if [ -n "$TUI_NOTE" ]; then
+    printf '%s\n' "$TUI_NOTE" | while IFS= read -r _l; do row "  ${D}$_l${N}"; done
+  fi
+  row ""
+}
+tui_bottom() { row ""; row "  ${D}$1${N}"; printf '\033[J'; }
+back_hint() { [ "${CAN_BACK:-0}" = 1 ] && printf '← retour · '; return 0; }
+
+opt_label() { _r=${1#*|}; printf '%s' "${_r%%|*}"; }
+opt_hint() { _r=${1#*|}; case "$_r" in *"|"*) printf '%s' "${_r#*|}" ;; esac; }
+nth() { _n=$1; shift; eval "printf '%s' \"\${$_n}\""; }
+del_word() { _o=""; for _w in $1; do [ "$_w" = "$2" ] || _o="${_o:+$_o }$_w"; done; printf '%s' "$_o"; }
+
+# tui_choose multi|one VAR "question" "défaut" "id|libellé[|détail]" ...
+# Entrée ou → valide (NAV=next) ; ← revient à l'écran précédent sans rien changer (NAV=back).
+tui_choose() {
+  _tm=$1 _tv=$2 _tsel=$4
+  tui_question "$3"
+  shift 4
+  _tn=$# _tc=1 _ti=0
+  for _to in "$@"; do _ti=$((_ti + 1)); [ "$_tm" = one ] && [ "${_to%%|*}" = "$_tsel" ] && _tc=$_ti; done
+  while :; do
+    tui_top
+    _ti=0
+    for _to in "$@"; do
+      _ti=$((_ti + 1)) _tid=${_to%%|*}
+      if [ "$_tm" = multi ]; then
+        if has_word "$_tsel" "$_tid"; then _tb="${G}◉${N}"; else _tb="${D}○${N}"; fi
+      elif [ "$_ti" = "$_tc" ]; then _tb="${G}●${N}"; else _tb="${D}○${N}"; fi
+      if [ "$_ti" = "$_tc" ]; then row "  ${C}❯${N} $_tb ${HL}$(opt_label "$_to")${N}"; else row "    $_tb $(opt_label "$_to")"; fi
+    done
+    _th=$(opt_hint "$(nth "$_tc" "$@")")
+    row ""
+    row "  ${D}${_th:+↳ $_th}${N}"
+    if [ "$_tm" = multi ]; then
+      tui_bottom "↑↓ naviguer · espace cocher · a tout/rien · $(back_hint)→ ou entrée valider · q quitter"
+    else
+      tui_bottom "↑↓ choisir · $(back_hint)→ ou entrée valider · q quitter"
+    fi
+    read_key
+    case "$KEY" in
+      up) _tc=$((_tc > 1 ? _tc - 1 : _tn)) ;;
+      down) _tc=$((_tc < _tn ? _tc + 1 : 1)) ;;
+      space)
+        if [ "$_tm" = multi ]; then
+          _tid=$(nth "$_tc" "$@"); _tid=${_tid%%|*}
+          if has_word "$_tsel" "$_tid"; then _tsel=$(del_word "$_tsel" "$_tid"); else _tsel=$(add_word "$_tsel" "$_tid"); fi
+        fi ;;
+      all)
+        if [ "$_tm" = multi ]; then
+          _tall="" _tfull=1
+          for _to in "$@"; do _tall="${_tall:+$_tall }${_to%%|*}"; has_word "$_tsel" "${_to%%|*}" || _tfull=0; done
+          if [ "$_tfull" = 1 ]; then _tsel=""; else _tsel=$_tall; fi
+        fi ;;
+      [1-9])
+        if [ "$KEY" -le "$_tn" ]; then
+          _tc=$KEY
+          if [ "$_tm" = multi ]; then
+            _tid=$(nth "$_tc" "$@"); _tid=${_tid%%|*}
+            if has_word "$_tsel" "$_tid"; then _tsel=$(del_word "$_tsel" "$_tid"); else _tsel=$(add_word "$_tsel" "$_tid"); fi
+          fi
+        fi ;;
+      left)
+        if [ "${CAN_BACK:-0}" = 1 ]; then NAV=back TUI_NOTE=""; return 0; fi ;;
+      enter | right)
+        if [ "$_tm" = one ]; then _tr=$(nth "$_tc" "$@"); _tr=${_tr%%|*}; else
+          _tr=""
+          for _to in "$@"; do has_word "$_tsel" "${_to%%|*}" && _tr="${_tr:+$_tr }${_to%%|*}"; done
+        fi
+        NAV=next TUI_NOTE=""
+        eval "$_tv=\$_tr"
+        return 0 ;;
+      quit | esc) tui_quit ;;
+    esac
+  done
+}
+
+# tui_text VAR "question" "défaut" : petit éditeur de ligne.
+# Champ vide : Entrée ou → garde la valeur actuelle, ← revient en arrière.
+tui_text() {
+  tui_question "$2"
+  _buf=""
+  printf '\033[?25h'
+  while :; do
+    tui_top
+    row "  ${D}Valeur actuelle :${N} ${3:-${D}(vide)${N}}"
+    row ""
+    row "  ${C}›${N} $_buf"
+    if [ -n "$_buf" ]; then
+      tui_bottom "entrée valider · ⌫ effacer · « - » vide la valeur · ctrl-c quitter"
+    else
+      tui_bottom "tape une nouvelle valeur · $(back_hint)→ ou entrée garde la valeur actuelle · « - » la vide · ctrl-c quitter"
+    fi
+    printf '\033[3A\r  %s›%s %s' "${C}" "${N}" "$_buf"
+    read_key
+    case "$KEY" in
+      enter) break ;;
+      right) [ -z "$_buf" ] && break ;;
+      left) if [ -z "$_buf" ] && [ "${CAN_BACK:-0}" = 1 ]; then printf '\033[?25l'; NAV=back TUI_NOTE=""; return 0; fi ;;
+      backspace) _buf=${_buf%?} ;;
+      esc) printf '\033[?25l'; tui_quit ;;
+      up | down | other) ;;
+      *) _buf="$_buf$KEYCH" ;;
+    esac
+  done
+  printf '\033[?25l'
+  _ans=$_buf
+  [ -n "$_ans" ] || _ans=$3
+  [ "$_ans" = "-" ] && _ans=""
+  NAV=next TUI_NOTE=""
+  eval "$1=\$_ans"
+}
+
+# ───────────────────────────── profil ─────────────────────────────
+detect_clients() {
+  _c=""
+  { have claude || [ -d "$CLAUDE_HOME" ]; } && _c="claude"
+  { have codex || [ -d "$CODEX_DIR" ]; } && _c=$(add_word "$_c" codex)
+  printf '%s' "${_c:-claude}"
+}
+
+defaults() {
+  CLIENTS=$(detect_clients)
+  CHARTER="core"
+  SKILLS="method quality git"
+  HOOKS="format"
+  MEMORY="none"
+  OBSIDIAN_HOME="$HOME/Obsidian"
+  AGENT_VAULT="AgentVault" AGENT_VAULT_GIT=""
+  PERSONAL_VAULT="PersonalVault" PERSONAL_VAULT_GIT=""
+  EXTRA_VAULTS=""
+  MCP="no"
+}
+
+load_profile() {
+  defaults
+  [ -f "$PROFILE" ] || return 1
+  # shellcheck disable=SC1090
+  . "$PROFILE"
+  return 0
+}
+
+q() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
+
+save_profile() {
+  _dir=$(dirname "$PROFILE")
+  if [ "$DRY" = 1 ]; then say "${D}[dry-run] écrirait $PROFILE${N}"; return; fi
+  mkdir -p "$_dir"
+  cat >"$PROFILE" <<EOF
+# Profil agent-brain : généré par \`brain setup\` le $(date '+%Y-%m-%d %H:%M').
+# Modifiable à la main, puis \`brain apply\`. Les listes sont séparées par des espaces.
+CLIENTS=$(q "$CLIENTS")                 # claude codex
+CHARTER=$(q "$CHARTER")                 # core conventions routing browser (obsidian, personal, synapse, guards : déduits)
+SKILLS=$(q "$SKILLS")                   # all, none, ou des packs : $(pack_ids | tr '\n' ' ')
+HOOKS=$(q "$HOOKS")                     # format guards synapse
+MEMORY=$(q "$MEMORY")                   # none | agent | agent+personal
+OBSIDIAN_HOME=$(q "$(tilde "$OBSIDIAN_HOME")")
+AGENT_VAULT=$(q "$AGENT_VAULT")
+AGENT_VAULT_GIT=$(q "$AGENT_VAULT_GIT")       # URL git d'un coffre existant à cloner (vide = coffre neuf)
+PERSONAL_VAULT=$(q "$PERSONAL_VAULT")
+PERSONAL_VAULT_GIT=$(q "$PERSONAL_VAULT_GIT")
+EXTRA_VAULTS=$(q "$EXTRA_VAULTS")       # coffres vides supplémentaires
+MCP=$(q "$MCP")                         # yes : branche les coffres aux agents via mcp-obsidian
+EOF
+  ok "profil écrit : $(tilde "$PROFILE")"
+}
+
+# Rend le profil cohérent : dépendances entre modules.
+normalize() {
+  OBSIDIAN_HOME=$(expand_path "$OBSIDIAN_HOME")
+  CHARTER=$(add_word "$CHARTER" core)
+  _c=""
+  for _m in $CHARTER; do case "$_m" in obsidian | personal | synapse | guards) ;; *) _c=$(add_word "$_c" "$_m") ;; esac; done
+  CHARTER=$_c
+  case "$MEMORY" in
+    agent) CHARTER=$(add_word "$CHARTER" obsidian) ;;
+    agent+personal) CHARTER=$(add_word "$(add_word "$CHARTER" obsidian)" personal) ;;
+    none) MCP="no" ;;
+    *) die "MEMORY inconnu : $MEMORY (none, agent ou agent+personal)" ;;
+  esac
+  if has_word "$HOOKS" synapse; then
+    [ "$MEMORY" != none ] || die "le module synapse demande un coffre (MEMORY=agent ou agent+personal)"
+    CHARTER=$(add_word "$CHARTER" synapse)
+  fi
+  has_word "$HOOKS" guards && CHARTER=$(add_word "$CHARTER" guards)
+  if has_word "$CHARTER" browser && [ "$SKILLS" != all ] && ! has_word "$SKILLS" web; then
+    SKILLS=$(add_word "$(printf '%s' "$SKILLS" | sed 's/^none$//')" web)
+    say "${D}ℹ module navigateur : pack de skills « web » ajouté${N}"
+  fi
+  for _cl in $CLIENTS; do case "$_cl" in claude | codex) ;; *) die "client inconnu : $_cl (claude ou codex)" ;; esac; done
+  [ -n "$CLIENTS" ] || die "aucun client choisi (claude et / ou codex)"
+}
+
+# ───────────────────────────── packs de skills ─────────────────────────────
+# Skills : tout dossier skills/<nom>/SKILL.md est découvert. Celles qui ne sont dans aucun pack de
+# modules/skill-packs.txt tombent dans le pack automatique « other » : une skill ajoutée demain
+# apparaît dans le questionnaire sans toucher au script.
+all_skills() { for _d in "$AGENTS_HOME"/skills/*/; do [ -f "$_d/SKILL.md" ] && basename "$_d"; done; return 0; }
+packed_skills() { grep -v '^#' "$PACKS_FILE" | grep -v '^$' | cut -d'|' -f3 | tr ' ' '\n' | grep -v '^$' || true; }
+unpacked_skills() {
+  _p=$(packed_skills)
+  if [ -z "$_p" ]; then all_skills; else all_skills | grep -vxF "$_p" || true; fi
+}
+pack_lines() { # id|libellé|skills, packs du fichier puis « other » s'il reste des skills non classées
+  # Seules les skills réellement présentes dans skills/ sont gardées ; un pack vidé est masqué.
+  _all=" $(all_skills | tr '\n' ' ') "
+  grep -v '^#' "$PACKS_FILE" | grep -v '^$' | while IFS='|' read -r _id _lb _sk; do
+    _k=""
+    IFS=' ' # l'appelant peut avoir IFS=retour à la ligne (écran 5)
+    for _s in $_sk; do case "$_all" in *" $_s "*) _k="${_k:+$_k }$_s" ;; esac; done
+    [ -z "$_k" ] || printf '%s|%s|%s\n' "$_id" "$_lb" "$_k"
+  done
+  _u=$(unpacked_skills | tr '\n' ' ' | sed 's/ $//')
+  [ -z "$_u" ] || printf 'other|Autres skills (non classées dans un pack)|%s\n' "$_u"
+}
+pack_ids() { pack_lines | cut -d'|' -f1; }
+pack_options() { pack_lines | while IFS='|' read -r _id _lb _sk; do printf '%s|%s (%s)|%s\n' "$_id" "$_lb" "$(printf '%s' "$_sk" | wc -w | tr -d ' ')" "$_sk"; done; }
+pack_skills() { pack_lines | grep "^$1|" | cut -d'|' -f3; }
+
+# Charte : chaque charter/NN-<id>.md est un module. Sa première ligne peut porter un marqueur :
+#   <!-- brain:core -->            toujours inclus
+#   <!-- brain:auto -->            ajouté par brain selon les autres choix (mémoire, Synapse)
+#   <!-- brain:option Libellé -->  proposé à l'étape 2 avec ce libellé
+# Sans marqueur, le fragment est proposé à l'étape 2 sous son premier titre « ## ».
+charter_files() { ls "$AGENTS_HOME"/charter/[0-9][0-9]-*.md 2>/dev/null | sort; }
+charter_id() { _b=$(basename "$1" .md); printf '%s' "${_b#[0-9][0-9]-}"; }
+charter_kind() {
+  [ "$(charter_id "$1")" = header ] && { printf header; return 0; }
+  _m=$(sed -n '1s/^<!-- brain:\([a-z]*\).*-->$/\1/p' "$1")
+  printf '%s' "${_m:-option}"
+}
+charter_heading() { sed -n 's/^## //p' "$1" | head -n 1; }
+charter_label() {
+  _l=$(sed -n '1s/^<!-- brain:[a-z]* \(.*\) -->$/\1/p' "$1")
+  printf '%s' "${_l:-$(charter_heading "$1")}"
+}
+charter_options() { # id|libellé|aperçu de la première règle
+  charter_files | while IFS= read -r _f; do
+    [ "$(charter_kind "$_f")" = option ] || continue
+    printf '%s|%s|%s\n' "$(charter_id "$_f")" "$(charter_label "$_f")" \
+      "$(sed -n 's/^- //p' "$_f" | head -n 1 | sed 's/\*\*//g' | cut -c1-110)"
+  done
+}
+charter_option_ids() { charter_options | cut -d'|' -f1; }
+
+selected_skills() {
+  case "$SKILLS" in
+    all) for _d in "$AGENTS_HOME"/skills/*/; do [ -f "$_d/SKILL.md" ] && basename "$_d"; done ;;
+    none | "") ;;
+    *) for _p in $SKILLS; do
+      _s=$(pack_skills "$_p")
+      [ -n "$_s" ] || { warn "pack de skills inconnu : $_p"; continue; }
+      for _k in $_s; do printf '%s\n' "$_k"; done
+    done ;;
+  esac
+}
+
+# ───────────────────────────── liens ─────────────────────────────
+owned() { # le lien $1 pointe-t-il dans AGENTS_HOME (donc posé par nous) ?
+  [ -L "$1" ] || return 1
+  _t=$(readlink "$1")
+  for _h in "$AGENTS_HOME" "$(cd "$AGENTS_HOME" && pwd -P)" "$HOME/.agents"; do
+    case "$_t" in "$_h" | "$_h"/*) return 0 ;; esac
+  done
+  return 1
+}
+
+link() { # link CIBLE LIEN
+  if [ -L "$2" ] && [ "$(readlink "$2")" = "$1" ]; then skip "$(tilde "$2") déjà relié"; return; fi
+  if owned "$2"; then
+    run ln -sfn "$1" "$2" && ok "$(tilde "$2") → $(tilde "$1") (mis à jour)"
+  elif [ -e "$2" ] || [ -L "$2" ]; then
+    if [ "$FORCE" = 1 ]; then
+      run mv "$2" "$2.bak-$STAMP" && run ln -s "$1" "$2" && ok "$(tilde "$2") → $(tilde "$1") (ancien : .bak-$STAMP)"
+    else
+      warn "$(tilde "$2") existe déjà et n'est pas géré par brain : laissé tel quel (relancer avec --force pour le sauvegarder et le remplacer)"
+    fi
+  else
+    run mkdir -p "$(dirname "$2")" && run ln -s "$1" "$2" && ok "$(tilde "$2") → $(tilde "$1")"
+  fi
+}
+
+unlink_owned() { if owned "$1"; then run rm "$1" && ok "retiré : $(tilde "$1")"; fi; }
+
+# ───────────────────────────── étapes ─────────────────────────────
+render() { # remplace les variables de la charte
+  sed -e "s|{{AGENTS_HOME}}|$(tilde "$AGENTS_HOME")|g" \
+    -e "s|{{AGENT_VAULT}}|$AGENT_VAULT|g" -e "s|{{AGENT_VAULT_PATH}}|$(tilde "$OBSIDIAN_HOME/$AGENT_VAULT")|g" \
+    -e "s|{{PERSONAL_VAULT}}|$PERSONAL_VAULT|g" -e "s|{{PERSONAL_VAULT_PATH}}|$(tilde "$OBSIDIAN_HOME/$PERSONAL_VAULT")|g" \
+    -e "s|{{CLIENTS_LABEL}}|$CLIENTS_LABEL|g" -e '/^<!-- brain:/d'
+}
+
+build_charter() {
+  title "Charte"
+  CLIENTS_LABEL=""
+  for _cl in $CLIENTS; do
+    case "$_cl" in claude) _lb="Claude Code" ;; *) _lb="Codex" ;; esac
+    CLIENTS_LABEL="${CLIENTS_LABEL:+$CLIENTS_LABEL · }$_lb"
+  done
+  _out="$BUILD/AGENTS.md"
+  for _m in $CHARTER; do
+    [ "$_m" = core ] || charter_files | grep -q "/[0-9][0-9]-$_m\.md$" || warn "module de charte inconnu ignoré : $_m"
+  done
+  if [ "$DRY" = 1 ]; then say "${D}[dry-run] composerait $(tilde "$_out") : $CHARTER${N}"; else
+    mkdir -p "$BUILD"
+    charter_files | while IFS= read -r _f; do
+      case "$(charter_kind "$_f")" in
+        header | core) cat "$_f" ;;
+        *) if has_word "$CHARTER" "$(charter_id "$_f")"; then cat "$_f"; fi ;;
+      esac
+    done | render | awk '/^## /{n++; sub(/^## /, "## " n ". ")} {print}' >"$_out"
+    skip "charte composée ($CHARTER) : $(tilde "$_out")"
+  fi
+  has_word "$CLIENTS" claude && link "$_out" "$CLAUDE_HOME/CLAUDE.md"
+  has_word "$CLIENTS" codex && link "$_out" "$CODEX_DIR/AGENTS.md"
+  has_word "$CLIENTS" claude || unlink_owned "$CLAUDE_HOME/CLAUDE.md"
+  has_word "$CLIENTS" codex || unlink_owned "$CODEX_DIR/AGENTS.md"
+}
+
+# Relie les skills choisies dans le dossier skills d'un client.
+sync_skills_for() { # sync_skills_for DOSSIER_SKILLS_DU_CLIENT
+  _dst=$1
+  if [ "$SKILLS" = none ] || [ -z "$SKILLS" ]; then
+    unlink_owned "$_dst"
+    if [ -d "$_dst" ] && [ ! -L "$_dst" ]; then for _l in "$_dst"/*; do unlink_owned "$_l"; done; fi
+    return
+  fi
+  if [ -d "$_dst" ] && [ ! -L "$_dst" ]; then
+    # Dossier réel (skills perso, plugins…) : on ajoute un lien par skill, sans toucher au reste.
+    for _l in "$_dst"/*; do
+      owned "$_l" || continue
+      grep -qx "$(basename "$_l")" "$SKILLS_LIST" 2>/dev/null || unlink_owned "$_l"
+    done
+    while IFS= read -r _s; do link "$AGENTS_HOME/skills/$_s" "$_dst/$_s"; done <"$SKILLS_LIST"
+  elif [ "$SKILLS" = all ]; then
+    link "$AGENTS_HOME/skills" "$_dst"
+  else
+    link "$BUILD/skills" "$_dst"
+  fi
+}
+
+build_skills() {
+  title "Skills"
+  if [ "$DRY" = 1 ]; then
+    SKILLS_LIST=$(mktemp "${TMPDIR:-/tmp}/brain-skills.XXXXXX")
+    selected_skills >"$SKILLS_LIST"
+    say "${D}[dry-run] $(wc -l <"$SKILLS_LIST" | tr -d ' ') skills retenues ($SKILLS)${N}"
+  else
+    SKILLS_LIST="$BUILD/skills.list"
+    mkdir -p "$BUILD"
+    selected_skills >"$BUILD/skills.list"
+    rm -rf "$BUILD/skills" && mkdir -p "$BUILD/skills"
+    while IFS= read -r _s; do
+      if [ -f "$AGENTS_HOME/skills/$_s/SKILL.md" ]; then ln -s "$AGENTS_HOME/skills/$_s" "$BUILD/skills/$_s"; else warn "skill absente du dépôt : $_s"; fi
+    done <"$BUILD/skills.list"
+    skip "$(wc -l <"$BUILD/skills.list" | tr -d ' ') skills retenues ($SKILLS)"
+  fi
+  for _cl in claude codex; do
+    if [ "$_cl" = claude ]; then _d="$CLAUDE_HOME/skills"; else _d="$CODEX_DIR/skills"; fi
+    if has_word "$CLIENTS" "$_cl"; then sync_skills_for "$_d"; else SKILLS_SAVE=$SKILLS SKILLS=none; sync_skills_for "$_d"; SKILLS=$SKILLS_SAVE; fi
+  done
+}
+
+copy_template() { # copy_template SRC DST : copie sans écraser
+  (cd "$1" && find . -type f ! -name .gitkeep) | while IFS= read -r _f; do
+    [ -e "$2/$_f" ] && continue
+    mkdir -p "$(dirname "$2/$_f")" && cp "$1/$_f" "$2/$_f"
+  done
+  (cd "$1" && find . -type d) | while IFS= read -r _d; do mkdir -p "$2/$_d"; done
+}
+
+ensure_vault() { # ensure_vault NOM URL_GIT GABARIT
+  _p="$OBSIDIAN_HOME/$1"
+  if [ -d "$_p" ]; then skip "coffre $1 déjà présent ($(tilde "$_p"))"; return; fi
+  if [ -n "$2" ]; then
+    have git || die "git est nécessaire pour cloner $2"
+    run git clone "$2" "$_p" && ok "coffre $1 cloné depuis $2"
+  elif [ "$DRY" = 1 ]; then
+    say "${D}[dry-run] créerait le coffre $1 depuis le gabarit $3${N}"
+  else
+    mkdir -p "$_p"
+    [ -n "$3" ] && copy_template "$AGENTS_HOME/vault-templates/$3" "$_p"
+    ok "coffre $1 créé ($(tilde "$_p"))"
+  fi
+}
+
+setup_vaults() {
+  [ "$MEMORY" != none ] || [ -n "$EXTRA_VAULTS" ] || return 0
+  title "Coffres Obsidian"
+  [ "$MEMORY" != none ] && ensure_vault "$AGENT_VAULT" "$AGENT_VAULT_GIT" agent
+  [ "$MEMORY" = agent+personal ] && ensure_vault "$PERSONAL_VAULT" "$PERSONAL_VAULT_GIT" personal
+  for _v in $EXTRA_VAULTS; do ensure_vault "$_v" "" ""; done
+}
+
+# --- MCP : branche les coffres via mcp-obsidian ---
+mcp_claude() { # mcp_claude NOM CHEMIN
+  have claude || { warn "CLI claude introuvable : serveur MCP $1 non ajouté (claude mcp add -s user $1 -- npx -y mcp-obsidian $2)"; return; }
+  _cur=""
+  [ -f "$HOME/.claude.json" ] && have jq && _cur=$(jq -r --arg n "$1" '.mcpServers[$n].args[-1] // empty' "$HOME/.claude.json" 2>/dev/null || true)
+  if [ "$_cur" = "$2" ]; then skip "MCP Claude $1 déjà branché"; return; fi
+  if [ "$DRY" = 1 ]; then say "${D}[dry-run] brancherait le MCP Claude $1 → $2${_cur:+ (remplace $_cur)}${N}"; return; fi
+  if [ -n "$_cur" ]; then
+    say "  MCP Claude $1 pointait vers $_cur : remplacé"
+    claude mcp remove -s user "$1" >/dev/null 2>&1 || true
+  fi
+  claude mcp add -s user "$1" -- npx -y mcp-obsidian "$2" >/dev/null && ok "MCP Claude $1 → $(tilde "$2")"
+}
+
+mcp_codex() { # mcp_codex NOM CHEMIN
+  _cfg="$CODEX_DIR/config.toml"
+  if [ -f "$_cfg" ] && grep -q "^\[mcp_servers\.$1\]" "$_cfg"; then
+    if awk -v s="[mcp_servers.$1]" '$0==s{f=1;next} /^\[/{f=0} f' "$_cfg" | grep -qF "\"$2\""; then
+      skip "MCP Codex $1 déjà branché"
+    else
+      warn "MCP Codex $1 existe dans $(tilde "$_cfg") avec un autre chemin : remplace son dernier argument par \"$2\""
+    fi
+    return
+  fi
+  if [ "$DRY" = 1 ]; then say "${D}[dry-run] ajouterait [mcp_servers.$1] à $(tilde "$_cfg")${N}"; return; fi
+  mkdir -p "$CODEX_DIR"
+  printf '\n[mcp_servers.%s]\ncommand = "npx"\nargs = ["-y", "mcp-obsidian", "%s"]\n' "$1" "$2" >>"$_cfg"
+  ok "MCP Codex $1 → $(tilde "$2")"
+}
+
+setup_mcp() {
+  [ "$MCP" = yes ] && [ "$MEMORY" != none ] || return 0
+  title "Serveurs MCP"
+  have npx || warn "npx introuvable : installe Node.js pour que mcp-obsidian démarre"
+  for _cl in $CLIENTS; do
+    "mcp_$_cl" obsidian "$OBSIDIAN_HOME/$AGENT_VAULT"
+    [ "$MEMORY" = agent+personal ] && "mcp_$_cl" personal-vault "$OBSIDIAN_HOME/$PERSONAL_VAULT"
+  done
+  return 0
+}
+
+# --- hooks ---
+# Les gabarits hooks/claude-settings.sy.json et hooks/codex-hooks.sy.json font foi : brain n'en garde
+# que les scripts des groupes choisis. Groupes : format (post-tool-format), synapse (sy-* sauf
+# sy-session-start), et guards pour tous les autres — un hook ajouté demain au gabarit est proposé sans toucher au script.
+# sy-session-start va dans guards : la synchro de ~/.agents et le contexte projet servent aussi sans Synapse.
+hook_group() { case "$1" in post-tool-format.sh) echo format ;; sy-session-start.sh) echo guards ;; sy-*) echo synapse ;; *) echo guards ;; esac; }
+hook_group_label() {
+  case "$1" in
+    format) printf "Formatage du fichier écrit (ruff, prettier, rustfmt, shfmt…)" ;;
+    guards) printf "Garde-fous et contexte : git, secrets, auto-protection, phases, tailles, architecture, done-gate, notifications, synchro de ~/.agents au démarrage" ;;
+    synapse) printf "Synapse : garde-fou sy, capture des sessions (la fiche Synapse rejoint le contexte de démarrage si sy est installé)" ;;
+  esac
+}
+hook_template() { if [ "$1" = codex ]; then echo "$AGENTS_HOME/hooks/codex-hooks.sy.json"; else echo "$AGENTS_HOME/hooks/claude-settings.sy.json"; fi; }
+hook_scripts() { # hook_scripts [GROUPE] : scripts cités par les gabarits
+  cat "$(hook_template claude)" "$(hook_template codex)" 2>/dev/null | grep -o 'hooks/[A-Za-z0-9._-]*\.sh' | sed 's|^hooks/||' | sort -u |
+    while IFS= read -r _s; do [ -z "${1:-}" ] || [ "$(hook_group "$_s")" = "$1" ] && printf '%s\n' "$_s"; done
+  return 0
+}
+sy_present() { have "${SY_BIN:-sy}" || [ -x "$HOME/.local/bin/sy" ] || [ -x "$HOME/.cargo/bin/sy" ]; }
+
+hooks_json() { # hooks_json claude|codex : objet JSON des hooks retenus (jq requis)
+  _tpl=$(hook_template "$1")
+  [ -f "$_tpl" ] || { warn "gabarit de hooks absent : $(tilde "$_tpl")"; printf '{}'; return 0; }
+  _keep=""
+  for _s in $(hook_scripts); do has_word "$HOOKS" "$(hook_group "$_s")" && _keep="${_keep:+$_keep }$_s"; done
+  if has_word "$_keep" sy-guard.sh && ! sy_present; then
+    _keep=$(del_word "$_keep" sy-guard.sh)
+    [ "$1" = codex ] || warn "sy introuvable : garde-fou sy-guard non branché (il bloquerait tout sans sy). Installe Synapse puis relance brain apply."
+  fi
+  # Chemins en place, entre apostrophes (dossier avec espaces) ; seules les commandes retenues restent.
+  sed "s#~/\\.agents/hooks/\\([A-Za-z0-9._-]*\\.sh\\)#'$AGENTS_HOME/hooks/\\1'#g" "$_tpl" | jq -c --arg keep "$_keep" '
+    ($keep | split(" ") | map(select(. != ""))) as $k
+    | def kept: (.command // "") as $c | any($k[]; . as $s | $c | contains("/hooks/" + $s + "'"'"'"));
+    (.hooks // {})
+    | with_entries(.value |= map(.hooks |= map(select(kept)) | select((.hooks | length) > 0)))
+    | with_entries(select((.value | length) > 0))'
+}
+
+merge_hooks() { # merge_hooks FICHIER JSON_HOOKS
+  _f=$1 _ours=$2
+  _tilde_home="~/$(printf '%s' "$AGENTS_HOME" | sed "s|^$HOME/||")/hooks/"
+  if ! have jq; then
+    if [ "$_ours" != "{}" ]; then
+      warn "jq absent : fusionne ce bloc à la main dans $(tilde "$_f") puis relance (ou installe jq) :"
+      printf '{"hooks":%s}\n' "$_ours"
+    fi
+    return
+  fi
+  [ -f "$_f" ] || [ "$_ours" != "{}" ] || return 0
+  _src=$_f
+  [ -f "$_f" ] || _src=/dev/null
+  _new=$( { [ "$_src" = /dev/null ] && echo '{}' || cat "$_src"; } | jq --argjson ours "$_ours" \
+    --arg m1 "$AGENTS_HOME/hooks/" --arg m2 "$_tilde_home" --arg m3 "~/.agents/hooks/" '
+    def mine: [.hooks[]?.command // ""] | any(contains($m1) or contains($m2) or contains($m3));
+    .hooks = ((.hooks // {}) | with_entries(.value |= map(select(mine | not))) | with_entries(select(.value | length > 0)))
+    | reduce ($ours | to_entries[]) as $e (.; .hooks[$e.key] = ((.hooks[$e.key] // []) + $e.value))
+    | if .hooks == {} then del(.hooks) else . end') || die "$(tilde "$_f") n'est pas un JSON valide"
+  if [ -f "$_f" ] && [ "$(jq -S . "$_f")" = "$(printf '%s' "$_new" | jq -S .)" ]; then skip "hooks déjà à jour dans $(tilde "$_f")"; return; fi
+  if [ "$DRY" = 1 ]; then say "${D}[dry-run] mettrait à jour $(tilde "$_f")${N}"; return; fi
+  mkdir -p "$(dirname "$_f")"
+  [ -f "$_f" ] && cp "$_f" "$_f.bak-$STAMP"
+  printf '%s\n' "$_new" >"$_f"
+  ok "hooks écrits dans $(tilde "$_f")${HOOKS:+ ($HOOKS)}$([ -f "$_f.bak-$STAMP" ] && printf ' — sauvegarde .bak-%s' "$STAMP")"
+}
+
+setup_hooks() {
+  title "Hooks"
+  if [ "$NOHOOKS" = 1 ]; then skip "hooks laissés tels quels (--no-hooks)"; return 0; fi
+  if [ -n "$HOOKS" ] && ! have jq; then
+    warn "jq absent : hooks non fusionnés. Installe jq puis relance brain apply, ou fusionne à la main les entrées ($HOOKS) de $(tilde "$(hook_template claude)") et $(tilde "$(hook_template codex)")."
+    return 0
+  fi
+  if has_word "$CLIENTS" claude; then merge_hooks "$CLAUDE_HOME/settings.json" "$(hooks_json claude)"; else [ -f "$CLAUDE_HOME/settings.json" ] && merge_hooks "$CLAUDE_HOME/settings.json" '{}'; fi
+  if has_word "$CLIENTS" codex; then merge_hooks "$CODEX_DIR/hooks.json" "$(hooks_json codex)"; else [ -f "$CODEX_DIR/hooks.json" ] && merge_hooks "$CODEX_DIR/hooks.json" '{}'; fi
+  has_word "$HOOKS" format && ! have ruff && ! have prettier && warn "ni ruff ni prettier : le hook de formatage ne fera rien tant qu'ils manquent"
+  return 0
+}
+
+next_steps() {
+  title "Dépendances et suite"
+  has_word "$CLIENTS" claude && ! have claude && say "  - Claude Code : https://claude.com/claude-code"
+  has_word "$CLIENTS" codex && ! have codex && say "  - Codex : npm install -g @openai/codex"
+  has_word "$HOOKS" synapse && ! have "${SY_BIN:-sy}" && say "  - Synapse (sy) : https://github.com/9Chrk/synapse (just cli, puis copier target/release/sy dans ~/.local/bin)"
+  { has_word "$SKILLS" web || [ "$SKILLS" = all ]; } && ! have agent-browser && say "  - agent-browser : npm install -g agent-browser && agent-browser install"
+  [ "$MCP" = yes ] && ! have npx && say "  - Node.js (npx) pour mcp-obsidian"
+  say "  - Modifier un choix : $(tilde "$BRAIN_DIR")/brain setup   ·   après un git pull à la main : $(tilde "$BRAIN_DIR")/brain apply (le pull du démarrage de session le relance seul, hors hooks)"
+  if [ -n "$WARNINGS" ]; then printf '\n%sÀ regarder :%s\n%s' "$Y" "$N" "$WARNINGS"; fi
+}
+
+summary() {
+  title "Récapitulatif"
+  say "  Clients     : $CLIENTS"
+  say "  Charte      : $CHARTER"
+  say "  Skills      : $SKILLS"
+  say "  Hooks       : ${HOOKS:-aucun}"
+  if [ "$MEMORY" = none ]; then say "  Mémoire     : aucune"; else
+    say "  Mémoire     : $(tilde "$OBSIDIAN_HOME")/$AGENT_VAULT${AGENT_VAULT_GIT:+ (clone de $AGENT_VAULT_GIT)}"
+    [ "$MEMORY" = agent+personal ] && say "                $(tilde "$OBSIDIAN_HOME")/$PERSONAL_VAULT${PERSONAL_VAULT_GIT:+ (clone de $PERSONAL_VAULT_GIT)}"
+    say "  MCP         : $MCP"
+  fi
+  [ -n "$EXTRA_VAULTS" ] && say "  Coffres +   : $EXTRA_VAULTS"
+  return 0
+}
+
+# ───────────────────────────── commandes ─────────────────────────────
+cmd_apply() {
+  load_profile || die "aucun profil ($(tilde "$PROFILE")) : lance d'abord brain setup"
+  normalize
+  printf '%sagent-brain%s · profil %s\n' "$B" "$N" "$(tilde "$PROFILE")"
+  build_charter
+  build_skills
+  new_skills_hint
+  setup_vaults
+  setup_mcp
+  setup_hooks
+  next_steps
+}
+
+new_skills_hint() { # signale les skills ajoutées au dépôt que le profil ne couvre pas encore
+  [ "$SKILLS" = all ] || has_word "$SKILLS" other && return 0
+  _u=$(unpacked_skills | tr '\n' ' ' | sed 's/ $//')
+  [ -z "$_u" ] || say "${D}ℹ skills non classées disponibles : $_u (brain setup → pack « Autres », ou range-les dans modules/skill-packs.txt)${N}"
+  return 0
+}
+
+# Questionnaire : une suite d'écrans. Dans l'interface plein écran, ← revient à l'écran précédent
+# et → / Entrée avance ; les écrans sans objet (coffres quand MEMORY=none…) sont sautés.
+setup_screen() { # setup_screen N : pose la question N ; SHOWN=0 si elle ne s'applique pas
+  SHOWN=1
+  case "$1" in
+    1) STEP=1
+      choose_multi CLIENTS "1/7 · Quels agents configurer ?" "$CLIENTS" "claude|Claude Code (~/.claude)" "codex|Codex (~/.codex)" ;;
+    2) STEP=2
+      _def=""
+      for _m in $(charter_option_ids); do has_word "$CHARTER" "$_m" && _def=$(add_word "$_def" "$_m"); done
+      _ifs=$IFS
+      IFS='
+'
+      # shellcheck disable=SC2046
+      set -- $(charter_options)
+      IFS=$_ifs
+      if [ $# = 0 ]; then SHOWN=0; return 0; fi
+      _extra=$_def
+      choose_multi _extra "2/7 · Quelles règles ajouter à la charte de base (tokens, sessions, sécurité, AGENTS.md de projet) ?" "$_def" "$@"
+      [ "$NAV" = back ] || CHARTER="core${_extra:+ $_extra}" ;;
+    3) STEP=3
+      choose_one MEMORY "3/7 · Mémoire Obsidian pour les agents ?" "$MEMORY" \
+        "none|Aucune" \
+        "agent|Un coffre de mémoire technique (décisions, runbooks, API)" \
+        "agent+personal|Mémoire technique + coffre personnel (préférences, cours, idées)" ;;
+    4) STEP=3; [ "$MEMORY" != none ] || { SHOWN=0; return 0; }
+      ask_text OBSIDIAN_HOME "   Dossier qui contient les coffres" "$(tilde "$OBSIDIAN_HOME")" ;;
+    5) STEP=3; [ "$MEMORY" != none ] || { SHOWN=0; return 0; }
+      ask_text AGENT_VAULT "   Nom du coffre de mémoire technique" "$AGENT_VAULT" ;;
+    6) STEP=3; [ "$MEMORY" != none ] || { SHOWN=0; return 0; }
+      ask_text AGENT_VAULT_GIT "   URL git de ce coffre s'il existe déjà (sinon Entrée : coffre neuf ; « - » pour vider)" "$AGENT_VAULT_GIT" ;;
+    7) STEP=3; [ "$MEMORY" = agent+personal ] || { SHOWN=0; return 0; }
+      ask_text PERSONAL_VAULT "   Nom du coffre personnel" "$PERSONAL_VAULT" ;;
+    8) STEP=3; [ "$MEMORY" = agent+personal ] || { SHOWN=0; return 0; }
+      ask_text PERSONAL_VAULT_GIT "   URL git de ce coffre s'il existe déjà (sinon Entrée ; « - » pour vider)" "$PERSONAL_VAULT_GIT" ;;
+    9) STEP=3; [ "$MEMORY" != none ] || { SHOWN=0; return 0; }
+      ask_text EXTRA_VAULTS "   Autres coffres vides à créer (noms séparés par des espaces, « - » pour aucun)" "$EXTRA_VAULTS" ;;
+    10) STEP=3; [ "$MEMORY" != none ] || { MCP=no SHOWN=0; return 0; }
+      choose_one MCP "   Brancher les coffres aux agents via un serveur MCP (mcp-obsidian, demande Node.js) ?" "$([ "$MCP" = yes ] && echo yes || echo no)" \
+        "yes|Oui : serveurs MCP « obsidian »$([ "$MEMORY" = agent+personal ] && printf ' et « personal-vault »')" "no|Non : les agents écrivent directement dans les dossiers" ;;
+    11) STEP=4; [ "$MEMORY" != none ] || { SYN=no SHOWN=0; return 0; }
+      choose_one SYN "4/7 · Capturer automatiquement les sessions vers les coffres avec Synapse (sy) ?" "$SYN" \
+        "no|Non" "yes|Oui : hooks de capture, contexte au démarrage et garde-fou sy" ;;
+    12) STEP=5
+      _def=$SKILLS
+      [ "$SKILLS" = all ] && _def=$(pack_ids | tr '\n' ' ')
+      _ifs=$IFS
+      IFS='
+'
+      # shellcheck disable=SC2046
+      set -- $(pack_options)
+      IFS=$_ifs
+      _sk=$SKILLS
+      choose_multi _sk "5/7 · Quels packs de skills installer ? ($(all_skills | wc -l | tr -d ' ') skills au total)" "$_def" "$@"
+      if [ "$NAV" != back ]; then
+        SKILLS=${_sk:-none}
+        [ "$(printf '%s\n' $SKILLS | sort | tr '\n' ' ')" = "$(pack_ids | sort | tr '\n' ' ')" ] && SKILLS=all
+      fi ;;
+    13) STEP=6
+      choose_multi HK "6/7 · Quels hooks brancher dans les agents ?" "$HK" \
+        "format|$(hook_group_label format)|$(hook_scripts format | tr '\n' ' ')" \
+        "guards|$(hook_group_label guards)|bloquent le dangereux, avertissent sinon ; seuils dans hooks/hooks.conf" ;;
+    14) STEP=7
+      HOOKS=$HK
+      [ "$SYN" = yes ] && HOOKS=$(add_word "$HOOKS" synapse)
+      normalize >/dev/null
+      if [ "$TUI" = 1 ]; then TUI_NOTE=$(B="" C="" N="" summary | sed 1,2d); else summary; fi
+      GO=yes
+      choose_one GO "7/7 · Appliquer cette configuration ?" yes "yes|Oui, écrire le profil et appliquer" "no|Non, quitter sans rien changer" ;;
+  esac
+  return 0
+}
+
+cmd_setup() {
+  load_profile || true
+  tui_start
+  _intro="Chaque question a une valeur par défaut. Rien n'est écrasé : un fichier existant non géré par brain est laissé tel quel."
+  if [ "$TUI" = 1 ]; then TUI_NOTE=$_intro; else
+    printf '%sagent-brain · configuration%s\n' "$B$C" "$N"
+    say "$_intro (Entrée garde la valeur par défaut.)"
+  fi
+  SYN=no GO=yes HK=""
+  has_word "$HOOKS" synapse && SYN=yes
+  for _g in format guards; do has_word "$HOOKS" "$_g" && HK=$(add_word "$HK" "$_g"); done
+
+  _scr=1 _dir=1 _last=14
+  while [ "$_scr" -le "$_last" ]; do
+    NAV=next
+    if [ "$_scr" -gt 1 ]; then CAN_BACK=1; else CAN_BACK=0; fi
+    setup_screen "$_scr"
+    if [ "$SHOWN" = 1 ]; then
+      if [ "$NAV" = back ]; then _dir=-1; else _dir=1; fi
+    fi
+    _scr=$((_scr + _dir))
+    [ "$_scr" -ge 1 ] || { _scr=1 _dir=1; }
+  done
+
+  [ "$GO" = yes ] || { tui_end; say "Rien n'a été modifié."; exit 0; }
+  if [ "$TUI" = 1 ]; then tui_end; printf '\033[2J\033[H%s◆ agent-brain%s  %sinstallation%s\n\n' "$B$C" "$N" "$D" "$N"; fi
+  normalize
+  save_profile
+  if [ "$DRY" = 1 ]; then
+    # Le profil n'a pas été écrit : on applique celui qu'on vient de construire.
+    build_charter; build_skills; new_skills_hint; setup_vaults; setup_mcp; setup_hooks; next_steps
+  else
+    cmd_apply
+  fi
+}
+
+cmd_status() {
+  if load_profile; then normalize; printf '%sProfil%s %s\n' "$B" "$N" "$(tilde "$PROFILE")"; summary; else say "Aucun profil : brain setup"; defaults; fi
+  title "État"
+  for _p in "$CLAUDE_HOME/CLAUDE.md" "$CLAUDE_HOME/skills" "$CODEX_DIR/AGENTS.md" "$CODEX_DIR/skills"; do
+    if owned "$_p"; then ok "$(tilde "$_p") → $(tilde "$(readlink "$_p")")"
+    elif [ -L "$_p" ]; then skip "$(tilde "$_p") → $(readlink "$_p") (hors brain)"
+    elif [ -d "$_p" ]; then skip "$(tilde "$_p") dossier ($(find "$_p" -maxdepth 1 -type l 2>/dev/null | while read -r _l; do owned "$_l" && echo x; done | wc -l | tr -d ' ') skills reliées par brain)"
+    elif [ -e "$_p" ]; then skip "$(tilde "$_p") fichier non géré"
+    else skip "$(tilde "$_p") absent"; fi
+  done
+  for _f in "$CLAUDE_HOME/settings.json" "$CODEX_DIR/hooks.json"; do
+    [ -f "$_f" ] || continue
+    _n=$(grep -c "$AGENTS_HOME/hooks/\|/\.agents/hooks/" "$_f" 2>/dev/null || true)
+    say "  hooks brain dans $(tilde "$_f") : ${_n:-0}"
+  done
+  title "Outils"
+  for _t in git jq claude codex sy npx ruff prettier agent-browser; do
+    if have "$_t"; then ok "$_t"; else skip "$_t absent"; fi
+  done
+}
+
+cmd_list() {
+  title "Modules de charte (charter/)"
+  charter_files | while IFS= read -r _f; do
+    _id=$(charter_id "$_f")
+    case "$(charter_kind "$_f")" in
+      header) continue ;;
+      core) _how="toujours" ;;
+      auto) case "$_id" in obsidian) _how="MEMORY=agent" ;; personal) _how="MEMORY=agent+personal" ;; synapse) _how="HOOKS=synapse" ;; guards) _how="HOOKS=guards" ;; *) _how="automatique" ;; esac ;;
+      *) _how="au choix, étape 2" ;;
+    esac
+    printf '  %s%-9s%s %s %s(%s)%s\n' "$B" "$_id" "$N" "$(charter_label "$_f")" "$D" "$_how" "$N"
+  done
+  title "Packs de skills (modules/skill-packs.txt, « other » = skills non classées)"
+  pack_lines | while IFS='|' read -r _id _lb _sk; do printf '  %s%-8s%s %s\n  %s         %s%s\n' "$B" "$_id" "$N" "$_lb" "$D" "$_sk" "$N"; done
+  title "Hooks (hooks/*.sy.json)"
+  for _g in format guards synapse; do
+    printf '  %s%-8s%s %s\n' "$B" "$_g" "$N" "$(hook_group_label "$_g")"
+    say "  ${D}         $(hook_scripts "$_g" | sed 's/\.sh$//' | tr '\n' ' ')${N}"
+  done
+}
+
+cmd_uninstall() {
+  title "Désinstallation (liens et hooks posés par brain ; coffres et profil conservés)"
+  for _p in "$CLAUDE_HOME/CLAUDE.md" "$CLAUDE_HOME/skills" "$CODEX_DIR/AGENTS.md" "$CODEX_DIR/skills"; do unlink_owned "$_p"; done
+  for _d in "$CLAUDE_HOME/skills" "$CODEX_DIR/skills"; do
+    [ -d "$_d" ] && [ ! -L "$_d" ] && for _l in "$_d"/*; do unlink_owned "$_l"; done
+  done
+  HOOKS=""
+  [ -f "$CLAUDE_HOME/settings.json" ] && merge_hooks "$CLAUDE_HOME/settings.json" '{}'
+  [ -f "$CODEX_DIR/hooks.json" ] && merge_hooks "$CODEX_DIR/hooks.json" '{}'
+  say "Serveurs MCP éventuels à retirer à la main : claude mcp remove -s user obsidian ; section [mcp_servers.obsidian] de ~/.codex/config.toml."
+}
+
+usage() { sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; }
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    setup | apply | status | list | uninstall | help) CMD=$1 ;;
+    --profile) [ $# -ge 2 ] || die "--profile attend un fichier"; PROFILE=$2; shift ;;
+    --profile=*) PROFILE=${1#--profile=} ;;
+    --dry-run | -n) DRY=1 ;;
+    --yes | -y) YES=1 ;;
+    --force) FORCE=1 ;;
+    --no-hooks) NOHOOKS=1 ;;
+    -h | --help) CMD=help ;;
+    *) die "argument inconnu : $1 (brain help)" ;;
+  esac
+  shift
+done
+
+case "${CMD:-setup}" in
+  setup) cmd_setup ;;
+  apply) cmd_apply ;;
+  status) cmd_status ;;
+  list) cmd_list ;;
+  uninstall) cmd_uninstall ;;
+  help) usage ;;
+esac

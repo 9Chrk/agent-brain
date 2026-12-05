@@ -15,11 +15,13 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le pr
 - Skills maison `9chrk-*` : bootstrap de projet, plan, passage de phase, DA, maquettes, module, README, ADR, revue d’impact, forge de skills, diagrammes Mermaid (choix du type et validation).
 - Audit des skills (`scripts/skills-audit.sh`) et épinglage des versions dans `.skill-lock.json`.
 - Skill `grilling`, dont dépend `grill-me`.
+- CLI `brain` : questionnaire plein écran (flèches, retour arrière), profil par machine hors du dépôt, installation module par module (charte, skills, hooks, coffres Obsidian, MCP) ; règles de charte, skills et hooks ajoutés au dépôt proposés sans toucher au script.
 
 ### Modifié
 
-- `AGENTS.md` devient une charte courte qui renvoie vers `rules/`.
-- `install.sh` fusionne les hooks dans les réglages de Claude Code et Codex (`--dry-run`, `--no-hooks`).
+- La charte courte qui renvoie vers `rules/` est composée par `brain` à partir de `charter/` ; `AGENTS.md` décrit désormais le travail dans ce dépôt.
+- `install.sh` clone le dépôt si besoin puis lance `brain setup` (`--dry-run`, `--no-hooks` transmis).
+- Le hook de démarrage `sy-session-start` passe dans le groupe `guards` (la synchro de `~/.agents` et le contexte projet servent aussi sans Synapse) et relance `brain apply --no-hooks` quand le pull a ramené des commits.
 - `sy-session-start` met à jour `~/.agents` au démarrage et injecte le contexte du projet.
 
 ### Supprimé

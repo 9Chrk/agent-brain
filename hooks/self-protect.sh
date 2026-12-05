@@ -83,6 +83,9 @@ check_command() {
   printf '%s' "$_cc" | grep -Eq 'install-sy-hooks\.sh[^;&|]*--apply' && echo "block commande"
   printf '%s' "$_cc" | grep -Eq '(^|[/[:space:]])install\.sh' &&
     ! printf '%s' "$_cc" | grep -Eq 'install\.sh[^;&|]*(--dry-run|--no-hooks)' && echo "block commande"
+  # Même chose pour le CLI brain : setup / apply / uninstall réécrivent les hooks des agents.
+  printf '%s' "$_cc" | grep -Eq '(^|[/[:space:]])brain[[:space:]]+(setup|apply|uninstall)' &&
+    ! printf '%s' "$_cc" | grep -Eq 'brain[[:space:]][^;&|]*(--dry-run|--no-hooks)' && echo "block commande"
   printf '%s' "$_cc_w" | grep -Eq '\.agent-brain/exempt' && echo "exempt commande"
   return 0
 }

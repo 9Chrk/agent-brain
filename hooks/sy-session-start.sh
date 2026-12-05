@@ -1,6 +1,7 @@
 #!/bin/sh
 # Hook SessionStart (Claude Code et Codex) — contexte, jamais bloquant.
-# 1. Synchronise le cerveau partagé en arrière-plan (git pull --ff-only, sans commit).
+# 1. Synchronise le cerveau partagé en arrière-plan (git pull --ff-only, sans commit), puis
+#    recompose charte et skills (`brain apply --no-hooks`) si des commits sont arrivés.
 # 2. Injecte un court contexte : fiche Synapse (`sy context`), branche et état git,
 #    phase courante, statut de la DA, présence de docs/plan/, projet exempté ou non.
 . "$(dirname "$0")/lib/common.sh"
@@ -9,11 +10,24 @@ AB_EVENT=${AB_EVENT:-SessionStart}
 [ -n "${SY_CHILD:-}${KB_CAPTURE_CHILD:-}" ] && exit 0
 ab_skipped && exit 0
 
-# sync_brain : met à jour ~/.agents en avance rapide uniquement, silencieusement.
+# pull_and_apply : avance rapide de ~/.agents ; si des commits sont arrivés et qu'un profil brain
+# existe, recompose la charte et les skills avec `brain apply --no-hooks`. La fusion des hooks
+# reste une action humaine (self-protect) : un changement de gabarit de hooks attend `brain apply`.
+pull_and_apply() {
+  _sb_before=$(git -C "$AGENTS_HOME" rev-parse HEAD 2>/dev/null) || return 0
+  ab_timeout 20 git -C "$AGENTS_HOME" pull --ff-only --quiet || return 0
+  [ "$(git -C "$AGENTS_HOME" rev-parse HEAD 2>/dev/null)" != "$_sb_before" ] || return 0
+  [ -f "$AGENTS_HOME/brain" ] || return 0
+  [ -f "${BRAIN_PROFILE:-${XDG_CONFIG_HOME:-$HOME/.config}/agent-brain/profile.conf}" ] || return 0
+  export AGENTS_HOME # sous-shell d'arrière-plan : n'affecte pas le hook
+  ab_timeout 60 sh "$AGENTS_HOME/brain" apply --no-hooks
+}
+
+# sync_brain : lance pull_and_apply en arrière-plan, silencieusement, sans retarder la session.
 sync_brain() {
   [ "${AGENT_BRAIN_NO_PULL:-0}" = 1 ] && return 0
   git -C "$AGENTS_HOME" rev-parse --git-dir >/dev/null 2>&1 || return 0
-  (ab_timeout 20 git -C "$AGENTS_HOME" pull --ff-only --quiet >/dev/null 2>&1 &) >/dev/null 2>&1
+  (pull_and_apply >/dev/null 2>&1 &) >/dev/null 2>&1
 }
 
 # sy_context : fiche projet fournie par Synapse, si le binaire est installé.

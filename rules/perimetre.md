@@ -35,7 +35,7 @@ Sont **hors cadre**, sauf indication contraire de ma part :
 
 ## 4. Ce qui reste actif partout
 
-Les règles de **sécurité** de `AGENTS.md` (secrets, `.env`, commandes destructives, `main`, push forcé), `git.md` (zéro attribution IA) et les hooks bloquants (`git-guard`, `secret-guard`) s'appliquent **aussi** aux projets exemptés. Une exemption allège le workflow, jamais la sécurité.
+Les règles de **sécurité** de la charte globale (secrets, `.env`, commandes destructives, `main`, push forcé), `git.md` (zéro attribution IA) et les hooks bloquants (`git-guard`, `secret-guard`) s'appliquent **aussi** aux projets exemptés. Une exemption allège le workflow, jamais la sécurité.
 
 ## 5. AGENTS.md de projet
 

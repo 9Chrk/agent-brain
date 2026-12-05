@@ -2,19 +2,21 @@
 
 ![Shell](https://img.shields.io/badge/Shell-POSIX%20sh-374151?style=flat-square) ![Agents](https://img.shields.io/badge/agents-Claude%20Code%20%C2%B7%20Codex-4F46E5?style=flat-square) ![Skills](https://img.shields.io/badge/skills-37-059669?style=flat-square)
 
-agent-brain est le **cerveau partagé de mes agents de code**. Ce dépôt ne contient aucune application : seulement ce que Claude Code et Codex lisent ou déclenchent sur chaque machine — la charte, les règles, les gabarits de projet, les hooks et les skills.
+agent-brain est le **cerveau partagé des agents de code**. Ce dépôt ne contient aucune application : seulement ce que Claude Code et Codex lisent ou déclenchent sur chaque machine — la charte, les règles, les gabarits de projet, les hooks, les skills et la mémoire Obsidian.
 
-Il est cloné tel quel dans `~/.agents`. La charte y est reliée comme `~/.claude/CLAUDE.md` et `~/.codex/AGENTS.md`, les skills comme `~/.claude/skills` et `~/.codex/skills`, et les hooks sont branchés dans les réglages des deux agents : modifier un fichier ici change le comportement de tous mes agents, sur toutes mes machines, au prochain démarrage de session.
+Tout s’installe **module par module** avec le CLI `brain` : on répond à quelques questions (comme l’onboarding de Synapse) et seul ce qui a été choisi est branché. Ça marche sur une machine vierge comme sur une machine déjà équipée, sans rien écraser.
 
-> Dépôt personnel · l’application qui alimente les coffres Obsidian vit à part, dans [**synapse**](https://github.com/9Chrk/synapse).
+> L’application qui alimente les coffres Obsidian vit à part, dans [**synapse**](https://github.com/9Chrk/synapse). Elle est facultative.
 
 ---
 
 ## 📖 Sommaire
 
-- [Contenu](#contenu)
-- [Prérequis](#prerequis)
-- [Installation](#installation)
+- [Démarrage rapide](#demarrage)
+- [Les modules](#modules)
+- [Commandes](#commandes)
+- [Le profil](#profil)
+- [Ce que `brain` modifie](#modifications)
 - [Fonctionnement](#fonctionnement)
 - [Règles](#regles)
 - [Hooks](#hooks)
@@ -27,51 +29,129 @@ Il est cloné tel quel dans `~/.agents`. La charte y est reliée comme `~/.claud
 - [Contribuer](#contribuer)
 - [Licence](#licence)
 
-<a id="contenu"></a>
+<a id="demarrage"></a>
 
-## ✨ Contenu
+## 🚀 Démarrage rapide
 
-- **Charte** (`AGENTS.md`) : principes non négociables et table « quelle règle lire, et quand ». Courte, car chargée à chaque session.
-- **Règles** (`rules/`) : le détail — phases de travail, architecture modules + MVC, DA de projet et DA personnelle, qualité du code, Git, tests, impact, diagrammes, stacks, dépendances, README, Obsidian, skills, synchronisation, routage des sous-agents.
-- **Gabarits** (`templates/`) : tout ce qu’un nouveau projet reçoit — `AGENTS.md`, README (5 variantes), DA, tokens de design, maquettes, plan multi-agents, ADR, spec, licence, CHANGELOG, CONTRIBUTING, commande de vérification locale, CI, arborescences types.
-- **Hooks** (`hooks/`) : bloquent ce qui est dangereux, avertissent quand l’agent dévie, injectent le contexte du projet, notifient quand l’agent a besoin de moi, et capturent les sessions pour Synapse.
-- **Skills** (`skills/`) : 37 compétences, dont 12 maison préfixées `9chrk-`, les tierces étant épinglées dans `.skill-lock.json`.
-- **Scripts** (`scripts/`) : audit des skills (frontmatter, doublons, épinglage, motifs dangereux, mises à jour disponibles).
-- **Installeur** (`install.sh`) : relie charte et skills, clone les coffres absents et fusionne les hooks. Idempotent, sans Python.
-
-<a id="prerequis"></a>
-
-## 🧰 Prérequis
-
-- `git` et un shell POSIX (macOS, Linux, ou Git Bash / WSL sous Windows).
-- [Claude Code](https://claude.com/claude-code) et / ou [Codex](https://github.com/openai/codex).
-- `jq`, pour fusionner les hooks dans les réglages et pour l’audit des skills.
-- La CLI `sy` de [Synapse](https://github.com/9Chrk/synapse) dans le `PATH`, pour la capture des sessions et le garde-fou des chemins sensibles.
-- Facultatif : `ruff`, `prettier`, `rustfmt`, `shfmt`, `shellcheck` pour le formatage et le lint après écriture.
-
-<a id="installation"></a>
-
-## 📦 Installation
+Prérequis : `git` et un shell POSIX (macOS, Linux, ou Git Bash / WSL sous Windows). Tout le reste est facultatif et `brain` dit ce qui manque.
 
 ```bash
 git clone https://github.com/9Chrk/agent-brain.git ~/.agents
-sh ~/.agents/install.sh             # liens, coffres et hooks
-sh ~/.agents/install.sh --dry-run   # aperçu de la fusion des hooks, sans rien écrire
-sh ~/.agents/install.sh --no-hooks  # liens et coffres seulement
+~/.agents/brain setup
 ```
 
-Le script crée les liens suivants s’ils n’existent pas encore, sans jamais remplacer un fichier présent :
+Ou, sans rien d’installé, en une ligne (le script clone le dépôt dans `~/.agents` puis lance le questionnaire) :
 
-| Lien | Cible |
+```bash
+curl -fsSL https://raw.githubusercontent.com/9Chrk/agent-brain/main/install.sh | sh
+```
+
+Le questionnaire pose 7 questions, chacune avec une valeur par défaut (Entrée).
+
+Dans un terminal, il s’affiche en plein écran, un écran par étape avec une barre de progression :
+
+- **↑ ↓** (ou **j k**) pour se déplacer ;
+- **Espace** pour cocher ou décocher ;
+- **a** pour tout cocher ou tout décocher ;
+- **Entrée** ou **→** pour valider et passer à l’écran suivant ;
+- **←** pour revenir à l’écran précédent (dans un champ texte vide) ;
+- **q** pour quitter sans rien changer.
+
+Sans terminal interactif (`TERM=dumb`, tests), ou avec `BRAIN_PLAIN=1`, il bascule sur des questions numérotées.
+
+Les étapes :
+
+1. **Agents** à configurer : Claude Code, Codex (détectés automatiquement).
+2. **Règles** à ajouter à la charte de base : conventions de projet, routage des modèles de sous-agents, navigation web headless (et toute règle déposée dans `charter/`).
+3. **Mémoire Obsidian** : aucune, un coffre de mémoire technique, ou mémoire technique + coffre personnel. Pour chaque coffre : son nom, et l’URL git d’un coffre existant à cloner (sinon un coffre neuf est créé depuis un gabarit). Option : brancher les coffres aux agents via MCP (`mcp-obsidian`).
+4. **Synapse** : capture automatique des sessions vers les coffres (proposé seulement si un coffre est choisi).
+5. **Packs de skills** à installer.
+6. **Hooks** : formatage du fichier écrit, garde-fous (git, secrets, phases, tailles, architecture, done-gate…).
+7. **Récapitulatif** et confirmation : rien n’est écrit avant.
+
+Pour voir ce qui serait fait sans rien toucher : `~/.agents/brain setup --dry-run`.
+
+<a id="modules"></a>
+
+## 🧩 Les modules
+
+| Module | Ce qu’il apporte | Dépendances |
+|---|---|---|
+| `core` (toujours) | Charte : principes non négociables, démarrage de session, table « quelle règle lire, et quand », tokens, skills | aucune |
+| `conventions` | Charte : jamais sur `main`, zéro attribution IA, code en anglais et docs en français, diagrammes Mermaid | aucune |
+| `routing` | Charte : choix du modèle des sous-agents par niveau (`rules/subagent-model-routing.md`) | aucune |
+| `browser` | Charte : navigation web headless uniquement ; ajoute le pack de skills `web` | `agent-browser` ou Playwright |
+| `obsidian` | Coffre de mémoire technique + règles de maillage des notes | Obsidian (facultatif pour l’agent) |
+| `personal` | Coffre personnel : préférences, cours, idées | idem |
+| MCP | Serveurs `obsidian` et `personal-vault` (`mcp-obsidian`) dans Claude Code et Codex | Node.js (`npx`) |
+| Hooks `format` | Formate le fichier écrit (ruff, prettier, rustfmt, gofmt, shfmt) | les formateurs voulus |
+| Hooks `guards` | Garde-fous v2, synchro de `~/.agents` et contexte projet au démarrage + la règle de charte qui les explique | `jq` |
+| Hooks `synapse` | Garde-fou `sy guard`, capture des sessions + règles du pipeline (la fiche Synapse s’ajoute au contexte de démarrage si `sy` est là) | la CLI `sy` de Synapse |
+| Packs de skills | `projet`, `method`, `quality`, `agents`, `git`, `web`, `design`, `content`, `tooling` (ou tout, ou rien) | selon la skill |
+
+`./brain list` affiche le détail de chaque module, pack et groupe de hooks.
+
+<a id="commandes"></a>
+
+## ⌨️ Commandes
+
+| Commande | Rôle |
 |---|---|
-| `~/.claude/CLAUDE.md` | `~/.agents/AGENTS.md` |
-| `~/.codex/AGENTS.md` | `~/.agents/AGENTS.md` |
-| `~/.claude/skills` | `~/.agents/skills` |
-| `~/.codex/skills` | `~/.agents/skills` |
+| `brain setup` | Questionnaire → profil → application. Relancé, il repart des réponses précédentes. |
+| `brain apply` | Réapplique le profil sans question (après un `git pull` à la main, ou après avoir modifié le profil). Le pull automatique du démarrage de session le relance seul, sans toucher aux hooks. |
+| `brain status` | Profil, liens, hooks posés et outils présents ou absents. |
+| `brain list` | Modules, packs de skills et hooks disponibles. |
+| `brain uninstall` | Retire les liens et hooks posés par `brain`. Les coffres et le profil sont conservés. |
 
-Il clone ensuite `AgentVault` et `PersonalVault` dans `~/Obsidian` s’ils sont absents, crée `~/Obsidian/ULBVault`, puis fusionne les hooks dans `~/.claude/settings.json` et `~/.codex/hooks.json`. La fusion ne remplace que les entrées qui pointent vers `~/.agents/hooks/` : mes autres hooks et réglages restent en place, une sauvegarde est faite avant d’écrire, et relancer le script ne change rien. Les variables `AGENTS_HOME`, `OBSIDIAN_HOME` et `GITHUB_USER` changent les emplacements.
+Options : `--dry-run` (affiche sans écrire), `--yes` (setup avec les valeurs par défaut, sans question), `--profile FICHIER`, `--force` (sauvegarde un fichier existant en `.bak-<date>` puis le remplace par un lien), `--no-hooks` (ne touche pas aux réglages de hooks).
 
-La mise à jour est automatique : chaque démarrage de session fait un `git pull --ff-only` silencieux de `~/.agents`. Rien n’est commité ni poussé tant que le contenu ne change pas réellement.
+`brain setup`, `apply` et `uninstall` réécrivent les hooks des agents : ce sont des actions humaines, que le hook `self-protect` refuse à un agent (sauf `--dry-run` / `--no-hooks`).
+
+Mettre à jour une machine :
+
+```bash
+git -C ~/.agents pull && ~/.agents/brain apply
+```
+
+<a id="profil"></a>
+
+## 🗂️ Le profil
+
+Les réponses sont enregistrées dans `~/.config/agent-brain/profile.conf`, **hors du dépôt** : le dépôt reste générique et chaque machine garde ses choix. Le fichier se modifie à la main, puis `brain apply` :
+
+```sh
+CLIENTS='claude codex'
+CHARTER='core conventions routing browser'
+SKILLS='all'                     # all, none, ou des packs : projet method quality agents git web design content tooling
+HOOKS='format guards synapse'
+MEMORY='agent+personal'          # none | agent | agent+personal
+OBSIDIAN_HOME='~/Obsidian'
+AGENT_VAULT='AgentVault'
+AGENT_VAULT_GIT='https://github.com/moi/mon-coffre.git'   # vide = coffre neuf
+PERSONAL_VAULT='PersonalVault'
+PERSONAL_VAULT_GIT=''
+EXTRA_VAULTS='ULBVault'          # coffres vides supplémentaires
+MCP='yes'
+```
+
+Deux exemples prêts à l’emploi : [`profiles/minimal.conf`](profiles/minimal.conf) et [`profiles/complet.conf`](profiles/complet.conf) (`brain apply --profile profiles/minimal.conf`).
+
+Variables d’environnement : `AGENTS_HOME` (dossier du dépôt, par défaut celui de `brain`), `BRAIN_PROFILE`, `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `SY_BIN`.
+
+<a id="modifications"></a>
+
+## 🔧 Ce que `brain` modifie
+
+| Emplacement | Contenu |
+|---|---|
+| `build/AGENTS.md` (dans le dépôt, ignoré par git) | Charte composée à partir des fragments `charter/` choisis |
+| `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md` | Liens vers la charte composée |
+| `~/.claude/skills`, `~/.codex/skills` | Lien vers les skills choisies ; si le dossier existe déjà (skills perso), un lien par skill y est ajouté sans toucher au reste |
+| `~/.claude/settings.json`, `~/.codex/hooks.json` | Hooks choisis, fusionnés avec `jq` ; les autres réglages et hooks sont conservés, une sauvegarde `.bak-<date>` est faite |
+| `~/.claude.json`, `~/.codex/config.toml` | Serveurs MCP `obsidian` / `personal-vault`, si demandés |
+| `~/Obsidian/<coffre>` | Coffres clonés ou créés depuis `vault-templates/` ; jamais modifiés s’ils existent |
+
+Règles de sécurité : un fichier qui n’est pas un lien posé par `brain` n’est jamais remplacé sans `--force` ; un module retiré du profil est débranché au prochain `apply` ; sans `jq`, les hooks ne sont pas fusionnés et `brain` le signale.
 
 <a id="fonctionnement"></a>
 
@@ -80,7 +160,8 @@ La mise à jour est automatique : chaque démarrage de session fait un `git pull
 ```mermaid
 flowchart LR
     subgraph brain["~/.agents · agent-brain"]
-        charte["AGENTS.md<br/>charte"]
+        cli["brain<br/>questionnaire + profil"]
+        charter["charter/<br/>fragments de charte"]
         rules["rules/<br/>règles détaillées"]
         templates["templates/<br/>gabarits de projet"]
         skills["skills/<br/>37 skills"]
@@ -94,12 +175,12 @@ flowchart LR
 
     projet["Projet<br/>docs/plan · docs/design · docs/adr"]
     sy["sy · Synapse"]
-    coffres[("Coffres Obsidian<br/>AgentVault · PersonalVault · ULBVault")]
-    tel["Téléphone<br/>ntfy (optionnel)"]
+    coffres[("Coffres Obsidian")]
 
-    charte -->|lien symbolique| claude & codex
-    skills -->|lien symbolique| claude & codex
-    charte -. "renvoie vers" .-> rules
+    cli -->|compose| charter
+    cli -->|relie charte et skills| claude & codex
+    cli -->|fusionne les hooks choisis| claude & codex
+    charter -. "renvoie vers" .-> rules
     claude & codex -->|événements| hooks
     hooks -->|bloque / avertit| claude & codex
     claude & codex -->|"génèrent depuis"| templates
@@ -107,10 +188,7 @@ flowchart LR
     hooks -->|lit phase, DA, CMD_CHECK| projet
     hooks -->|capture des sessions| sy
     sy --> coffres
-    hooks -->|notification| tel
 ```
-
-Trois dépôts, trois rôles : **agent-brain** dit aux agents comment travailler, **synapse** transforme leurs sessions et mes fichiers en notes, et chaque **coffre** est un dépôt git de notes pures, sauvegardé uniquement quand son contenu change.
 
 Dans un projet, le travail suit toujours le même ordre, dont les étapes sont lues par les hooks dans `docs/plan/phases.md` :
 
@@ -143,7 +221,7 @@ La charte ne contient que les principes ; l’agent lit le fichier de `rules/` a
 | `testing.md` | TDD sur le moteur, vérification locale d’abord, définition de « terminé » |
 | `impact.md` | Voir plus loin que la tâche : état après action, cohérence, liaisons |
 | `art-direction.md` | DA de projet avant le front, références, thèmes, maquettes, palette figée, captures |
-| `da-personnelle.md` | Mes goûts : ce que j’aime, ce que je n’aime pas, et ce qui ne vaut que pour un projet |
+| `da-personnelle.md` | Goûts du développeur : ce qu’il aime, ce qu’il n’aime pas, et ce qui ne vaut que pour un projet |
 | `diagrammes.md` | Mermaid obligatoire, avec le bon type UML selon le sujet |
 | `readme.md` | DA des README, sections obligatoires et optionnelles, visuels |
 | `obsidian.md` | Capture Synapse automatique, écriture manuelle toujours annoncée et montrée |
@@ -151,53 +229,72 @@ La charte ne contient que les principes ; l’agent lit le fichier de `rules/` a
 | `sync.md` | Plusieurs machines, cas du collaborateur |
 | `subagent-model-routing.md` | Choix du modèle et de l’effort des sous-agents |
 
+### Ajouter une règle de charte
+
+Déposez un fichier `charter/NN-<id>.md` qui commence par un titre `## …` : il est proposé à l’étape 2 du questionnaire sous ce titre, et numéroté à sa place (selon `NN`) dans la charte composée. Une première ligne facultative change son comportement :
+
+| Première ligne | Effet |
+|---|---|
+| *(aucune)* | proposée à l’étape 2 sous son premier titre |
+| `<!-- brain:option Libellé -->` | proposée à l’étape 2 sous ce libellé |
+| `<!-- brain:core Libellé -->` | toujours incluse |
+| `<!-- brain:auto Libellé -->` | gérée par brain (mémoire, Synapse, garde-fous) |
+
+Les variables `{{AGENTS_HOME}}`, `{{AGENT_VAULT}}`, `{{AGENT_VAULT_PATH}}`, `{{PERSONAL_VAULT}}`, `{{PERSONAL_VAULT_PATH}}` et `{{CLIENTS_LABEL}}` sont remplacées à la composition.
+
 <a id="hooks"></a>
 
 ## 🪝 Hooks
 
+Les hooks sont utilisés **en place** depuis `hooks/`, sans Python. Les gabarits `claude-settings.sy.json` et `codex-hooks.sy.json` font foi : `brain` n’en garde que les groupes choisis. Un hook ajouté au gabarit rejoint le groupe `guards` sans toucher au script.
+
 Ce qui est dangereux est **bloqué** (code 2) ; le reste **avertit** l’agent pour qu’il corrige sa trajectoire sans être arrêté. Dans un projet exempté, seuls les gardes de sécurité restent actifs.
 
-| Événement | Hook | Rôle | Effet |
-|---|---|---|---|
-| `SessionStart` | `sy-session-start.sh` | pull de `~/.agents`, fiche Synapse, branche, phase, statut de la DA | contexte |
-| `UserPromptSubmit` | `prompt-router.sh` | rappel adapté à l’intention (front, fonctionnalité, bug…), secret collé | contexte |
-| `PreToolUse` | `sy-guard.sh` | `.env`, clés privées, commandes destructives | **bloquant** |
-| `PreToolUse` | `git-guard.sh` | `main`, push forcé, `--no-verify`, toute attribution IA | **bloquant** |
-| `PreToolUse` | `secret-guard.sh` | clés et tokens dans un contenu écrit ou une commande | **bloquant** |
-| `PreToolUse` | `self-protect.sh` | l’agent ne touche ni à l’échappatoire, ni aux hooks, ni à leurs réglages | **bloquant** |
-| `PreToolUse` | `phase-gate.sh` | front écrit avant la fin du moteur, sans DA validée ou sans maquettes | avertissement |
-| `PostToolUse` | `post-tool-format.sh` | ruff, prettier, rustfmt, gofmt, shfmt sur le fichier touché | — |
-| `PostToolUse` | `post-tool-lint.sh` | lint du seul fichier touché, erreurs renvoyées à l’agent | avertissement |
-| `PostToolUse` | `size-guard.sh` | fichier ou fonction trop long, docstring absente, identifiant en français | avertissement |
-| `PostToolUse` | `arch-guard.sh` · `layer-guard.sh` | hors arborescence modules/MVC, imports interdits | avertissement |
-| `PostToolUse` | `token-guard.sh` | couleurs, `px` et valeurs Tailwind en dur hors tokens | avertissement |
-| `Stop` | `done-gate.sh` | empêche l’arrêt tant que `CMD_CHECK` échoue (3 relances max) | **bloquant** |
-| `Stop` | `readme-drift.sh` | README qui ne correspond plus au dépôt | avertissement |
-| `Notification` | `notify.sh` | notification système, et téléphone via ntfy si configuré | — |
-| `SubagentStop` | `subagent-log.sh` | journal local des sous-agents, sans contenu | — |
-| `Stop`, `PreCompact`, `SessionEnd` | `sy-capture.sh` | met la session en file pour Synapse | — |
+| Événement | Hook | Groupe | Rôle | Effet |
+|---|---|---|---|---|
+| `SessionStart` | `sy-session-start.sh` | `guards` | pull de `~/.agents` puis `brain apply --no-hooks` s’il a ramené des commits, fiche Synapse si `sy` est là, branche, phase, statut de la DA | contexte |
+| `UserPromptSubmit` | `prompt-router.sh` | `guards` | rappel adapté à l’intention (front, fonctionnalité, bug…), secret collé | contexte |
+| `PreToolUse` | `sy-guard.sh` | `synapse` | `.env`, clés privées, commandes destructives ; branché seulement si `sy` est installé | **bloquant** |
+| `PreToolUse` | `git-guard.sh` | `guards` | `main`, push forcé, `--no-verify`, toute attribution IA | **bloquant** |
+| `PreToolUse` | `secret-guard.sh` | `guards` | clés et tokens dans un contenu écrit ou une commande | **bloquant** |
+| `PreToolUse` | `self-protect.sh` | `guards` | l’agent ne touche ni à l’échappatoire, ni aux hooks, ni à leurs réglages, ni à `brain apply` | **bloquant** |
+| `PreToolUse` | `phase-gate.sh` | `guards` | front écrit avant la fin du moteur, sans DA validée ou sans maquettes | avertissement |
+| `PostToolUse` | `post-tool-format.sh` | `format` | ruff, prettier, rustfmt, gofmt, shfmt sur le fichier touché | — |
+| `PostToolUse` | `post-tool-lint.sh` | `guards` | lint du seul fichier touché, erreurs renvoyées à l’agent | avertissement |
+| `PostToolUse` | `size-guard.sh` | `guards` | fichier ou fonction trop long, docstring absente, identifiant en français | avertissement |
+| `PostToolUse` | `arch-guard.sh` · `layer-guard.sh` | `guards` | hors arborescence modules/MVC, imports interdits | avertissement |
+| `PostToolUse` | `token-guard.sh` | `guards` | couleurs, `px` et valeurs Tailwind en dur hors tokens | avertissement |
+| `Stop` | `done-gate.sh` | `guards` | empêche l’arrêt tant que `CMD_CHECK` échoue (3 relances max) | **bloquant** |
+| `Stop` | `readme-drift.sh` | `guards` | README qui ne correspond plus au dépôt | avertissement |
+| `Notification` | `notify.sh` | `guards` | notification système, et téléphone via ntfy si configuré | — |
+| `SubagentStop` | `subagent-log.sh` | `guards` | journal local des sous-agents, sans contenu | — |
+| `Stop`, `PreCompact`, `SessionEnd` | `sy-capture.sh` | `synapse` | met la session en file pour Synapse | — |
 
 - **Configuration** : seuils et motifs dans `hooks/hooks.conf`, surchargeables par projet dans `.agent-brain/hooks.conf`.
-- **Échappatoire** : `.agent-brain/skip` (noms de hooks, avec une raison), que **seul moi** peux créer ; chaque usage est journalisé.
+- **Échappatoire** : `.agent-brain/skip` (noms de hooks, avec une raison), que **seul le développeur** peut créer ; chaque usage est journalisé.
 - **Téléphone** : `AGENT_BRAIN_NTFY_TOPIC` (et au besoin `AGENT_BRAIN_NTFY_SERVER`, `AGENT_BRAIN_NTFY_TOKEN`) ; seul un texte générique est envoyé.
 - **Codex** : mêmes hooks via `codex-hooks.sy.json` ; `PermissionRequest` y remplace `Notification`.
+- **Sans `brain`** : `sh hooks/install-sy-hooks.sh --apply` fusionne tous les hooks des gabarits d’un coup.
 
 <a id="skills"></a>
 
 ## 🧠 Skills
 
-Les skills tierces sont installées avec l’outil `skills` et **épinglées** dans `.skill-lock.json` (commit amont et empreinte de contenu) : aucune mise à jour n’est appliquée sans que je l’aie lue. Les skills maison portent le préfixe `9chrk-`.
+Les skills tierces sont installées avec l’outil `skills` et **épinglées** dans `.skill-lock.json` (commit amont et empreinte de contenu) : aucune mise à jour n’est appliquée sans relecture. Les skills maison portent le préfixe `9chrk-`. Elles sont rangées en packs ([`modules/skill-packs.txt`](modules/skill-packs.txt)) :
 
-| Domaine | Skills |
+| Pack | Skills |
 |---|---|
-| Maison | `9chrk-project-bootstrap`, `9chrk-plan`, `9chrk-phase-gate`, `9chrk-art-direction`, `9chrk-mockups`, `9chrk-module-scaffold`, `9chrk-readme-writer`, `9chrk-adr`, `9chrk-impact-review`, `9chrk-skill-forge`, `9chrk-diagrams`, `9chrk-motion-design` |
-| Méthode | `brainstorming`, `grill-me`, `grilling`, `writing-plans`, `executing-plans` |
-| Qualité | `systematic-debugging`, `test-driven-development`, `verification-before-completion`, `requesting-code-review`, `receiving-code-review` |
-| Agents | `dispatching-parallel-agents`, `subagent-driven-development` |
-| Git | `using-git-worktrees`, `finishing-a-development-branch` |
-| Navigateur | `agent-browser` (principal), `playwright-cli` (secours) |
-| Design | `ui-ux-pro-max`, `design-system`, `ui-styling`, `brand`, `design` |
-| Outillage | `find-skills`, `writing-skills`, `mcp-builder`, `ascii-terminal-animation-pack` |
+| `projet` | `9chrk-project-bootstrap`, `9chrk-plan`, `9chrk-phase-gate`, `9chrk-art-direction`, `9chrk-mockups`, `9chrk-module-scaffold`, `9chrk-readme-writer`, `9chrk-adr`, `9chrk-impact-review`, `9chrk-diagrams` |
+| `method` | `brainstorming`, `grill-me`, `grilling`, `writing-plans`, `executing-plans` |
+| `quality` | `systematic-debugging`, `test-driven-development`, `verification-before-completion`, `requesting-code-review`, `receiving-code-review` |
+| `agents` | `dispatching-parallel-agents`, `subagent-driven-development` |
+| `git` | `using-git-worktrees`, `finishing-a-development-branch` |
+| `web` | `agent-browser` (principal), `playwright-cli` (secours) |
+| `design` | `design`, `design-system`, `ui-ux-pro-max`, `ui-styling`, `brand` |
+| `content` | `9chrk-motion-design` (vidéos de présentation) |
+| `tooling` | `find-skills`, `writing-skills`, `9chrk-skill-forge`, `mcp-builder`, `ascii-terminal-animation-pack` |
+
+Une skill ajoutée dans `skills/` apparaît toute seule dans `brain setup` et `brain list`, sans toucher au script : tant qu’elle n’est rangée dans aucun pack, elle est proposée dans le pack automatique « Autres skills » (`other`). Pour la ranger, ajoutez son nom à un pack ; une skill ne doit être que dans un seul pack (le test le vérifie). Un nom de pack qui ne correspond à aucune skill présente est ignoré. Après un `git pull` qui apporte de nouvelles skills, `brain apply` les signale si le profil ne les couvre pas.
 
 <a id="gabarits"></a>
 
@@ -208,7 +305,7 @@ Les skills tierces sont installées avec l’outil `skills` et **épinglées** d
 | Gabarit | Devient |
 |---|---|
 | `AGENTS.md.template` | `AGENTS.md` du projet (stack, commandes, `CMD_CHECK`, phase, architecture) + lien `CLAUDE.md` |
-| `README.md.template`, `readme/*` | `README.md` dans ma DA (app desktop, app web, CLI, bibliothèque, dépôt de config) |
+| `README.md.template`, `readme/*` | `README.md` (app desktop, app web, CLI, bibliothèque, dépôt de config) |
 | `DA.md.template`, `design/tokens.json` | `docs/design/DA.md` et ses tokens |
 | `mockups/` | `docs/design/maquettes/` |
 | `plan/` | `docs/plan/` : phases, à faire, fait, progression, constats |
@@ -222,29 +319,28 @@ Les skills tierces sont installées avec l’outil `skills` et **épinglées** d
 ## 📂 Structure du dépôt
 
 ```text
-agent-brain/                       # cloné dans ~/.agents
-├── AGENTS.md                      # Charte courte (→ CLAUDE.md, Codex AGENTS.md)
+agent-brain/                       # cloné dans ~/.agents (ou ailleurs)
+├── brain                          # CLI : setup, apply, status, list, uninstall
+├── install.sh                     # Point d’entrée machine vierge : clone si besoin, puis brain setup
+├── charter/                       # Fragments de la charte globale, avec variables {{...}}
+├── modules/                       # skill-packs.txt : packs de skills du questionnaire
+├── profiles/                      # Profils d’exemple (minimal, complet)
+├── vault-templates/               # Squelettes des coffres neufs (agent, personal)
 ├── rules/                         # Règles détaillées, une par sujet
 ├── templates/                     # Gabarits de projet
-├── hooks/
-│   ├── *.sh                       # Gardes, contexte, notifications, capture Synapse
-│   ├── lib/                       # Bibliothèque commune (JSON, échappatoire, config)
-│   ├── hooks.conf                 # Seuils et motifs
-│   ├── claude-settings.sy.json    # Bloc pour ~/.claude/settings.json
-│   ├── codex-hooks.sy.json        # Bloc pour ~/.codex/hooks.json
-│   ├── install-sy-hooks.sh        # Fusion des hooks dans les réglages
-│   └── tests/                     # Fixtures et lanceur des tests
-├── scripts/
-│   └── skills-audit.sh            # Audit des skills
+├── hooks/                         # Hooks shell, gabarits *.sy.json, hooks.conf, lib/, tests/
+├── scripts/                       # skills-audit.sh : audit des skills
 ├── skills/                        # Skills (tierces épinglées + maison 9chrk-*)
 ├── docs/                          # Propositions et décisions de la v2
-├── .skill-lock.json               # Sources, révisions et empreintes des skills
-├── install.sh                     # Liens, coffres, hooks
+├── tests/                         # smoke.sh : test de bout en bout de brain dans un HOME jetable
+├── AGENTS.md                      # Instructions pour travailler DANS ce dépôt (pas la charte globale)
 ├── CHANGELOG.md                   # Journal des modifications
 ├── CONTRIBUTING.md                # Guide de contribution
 ├── LICENSE                        # Licence MIT
 └── README.md
 ```
+
+`brain` écrit aussi dans `build/` (ignoré par git) : la charte composée et la sélection de skills.
 
 <a id="verifications"></a>
 
@@ -253,22 +349,28 @@ agent-brain/                       # cloné dans ~/.agents
 Tout se vérifie en local ; la CI GitHub (`ci.yml`, `hooks-tests.yml`, `skills-audit.yml`) relance les mêmes commandes.
 
 ```bash
+for f in brain install.sh hooks/*.sh tests/*.sh; do sh -n "$f"; done
+for f in hooks/*.json .skill-lock.json; do jq empty "$f"; done
+sh tests/smoke.sh                        # brain de bout en bout dans un HOME jetable
 sh hooks/tests/run.sh                    # shellcheck + tests de tous les hooks
 sh scripts/skills-audit.sh               # frontmatter, doublons, verrou, motifs dangereux
-sh scripts/skills-audit.sh --check-updates   # mises à jour amont disponibles (n’installe rien)
-for f in install.sh hooks/*.sh; do sh -n "$f"; done
-for f in hooks/*.json .skill-lock.json; do jq empty "$f"; done
 ```
 
-Modifier `AGENTS.md`, une règle ou un hook change le comportement de tous les agents sur toutes les machines : faites-en un commit séparé, au message explicite. Les hooks en place se modifient depuis un autre clone ou un worktree, jamais directement dans `~/.agents`.
+`tests/smoke.sh` couvre : machine vierge, profil complet, idempotence, retour en arrière d’un module, dossier de skills perso existant, `--force`, `uninstall`, migration d’une ancienne installation, questionnaire au clavier, découverte d’une skill et d’une règle ajoutées, `--yes` et `--dry-run`.
+
+Modifier une règle de charte, une règle ou un hook change le comportement de tous les agents sur toutes les machines : faites-en un commit séparé, au message explicite. Les hooks en place se modifient depuis un autre clone ou un worktree, jamais directement dans `~/.agents`.
 
 <a id="problemes-frequents"></a>
 
 ## ❗ Problèmes fréquents
 
+### `brain` dit qu’un fichier « n’est pas géré par brain »
+
+Un vrai fichier (par exemple un `~/.claude/CLAUDE.md` écrit à la main) n’est jamais remplacé. Relancez avec `--force` pour le sauvegarder en `.bak-<date>` et le remplacer par un lien.
+
 ### Le garde-fou ou la capture ne fait rien
 
-Les hooks appellent `sy`. Vérifiez `which sy` ; sinon, compilez-le dans Synapse et copiez le binaire dans `~/.local/bin`, ou indiquez son chemin avec `SY_BIN`.
+Les hooks Synapse appellent `sy`. Vérifiez `which sy` ; sinon, compilez-le dans Synapse (`just cli`) et copiez `target/release/sy` dans `~/.local/bin`, ou indiquez son chemin avec `SY_BIN`, puis `brain apply` (le garde-fou n’est branché qu’une fois `sy` présent).
 
 ### L’agent refuse de s’arrêter
 
@@ -278,9 +380,9 @@ Les hooks appellent `sy`. Vérifiez `which sy` ; sinon, compilez-le dans Synapse
 
 Ajoutez son nom et une raison dans `.agent-brain/skip` à la racine du projet. Ce fichier ne peut être créé que par vous : un agent qui essaie est bloqué.
 
-### `install.sh` dit qu’un lien « existe déjà »
+### Mes agents ne voient plus la charte après un `git pull`
 
-Le script ne remplace jamais un fichier présent. Si `~/.claude/CLAUDE.md` est un vrai fichier, déplacez-le puis relancez l’installation.
+Depuis le passage à `brain`, la charte est composée dans `build/`. Lancez `~/.agents/brain apply` (ou `brain setup` la première fois) : les anciens liens vers `~/.agents/AGENTS.md` sont repointés automatiquement.
 
 ### Une skill a disparu après un `git pull`
 
@@ -293,8 +395,8 @@ Les skills installées hors du dépôt ne sont pas suivies tant qu’elles ne so
 | Dépôt | Rôle |
 |---|---|
 | [synapse](https://github.com/9Chrk/synapse) | Application desktop et CLI `sy` : ingestion, capture des sessions, recherche, sauvegarde des coffres |
-| [agent-memory-vault](https://github.com/9Chrk/agent-memory-vault) | Coffre Obsidian `AgentVault` : mémoire technique des projets |
-| [personal-vault](https://github.com/9Chrk/personal-vault) | Coffre Obsidian `PersonalVault` : notes personnelles et de cours |
+| [agent-memory-vault](https://github.com/9Chrk/agent-memory-vault) | Exemple de coffre `AgentVault` : mémoire technique des projets |
+| [personal-vault](https://github.com/9Chrk/personal-vault) | Exemple de coffre `PersonalVault` : notes personnelles et de cours |
 
 <a id="contribuer"></a>
 
