@@ -6,6 +6,28 @@
 
 # Arborescence — front React
 
+## Architecture
+
+```mermaid
+flowchart TB
+    app["app — routes, providers"]
+    subgraph feature["modules/‹feature›"]
+        direction TB
+        view["view — composants, pages"] --> controller["controller — hooks, état"] --> model["model — types, schémas zod"]
+    end
+    design["design — tokens, ui/"]
+    api["infra/api — client typé"]
+    core["core — sans I/O"]
+    app --> view
+    view --> design
+    controller --> api
+    model --> core
+```
+
+## Fichiers
+
+L’arbre ci-dessous décrit les fichiers ; il ne remplace pas le diagramme d’architecture (decisions-v2 § K).
+
 ```text
 front/
 ├── package.json                 # Scripts : dev, build ; pnpm
