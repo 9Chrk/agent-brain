@@ -1,0 +1,92 @@
+---
+status: brouillon          # brouillon | validée — seul moi passe à « validée »
+projet: {{NOM_PROJET}}
+version: 1
+mis_a_jour: {{DATE}}
+---
+
+<!--
+  Spécification → docs/spec.md. Produite en phase 0 (brainstorming + grill-me), validée par moi
+  avant toute ligne de code. Elle dit QUOI et POURQUOI ; le COMMENT vit dans les ADR.
+
+  Placeholders :
+    {{NOM_PROJET}} {{DATE}}   Nom, date AAAA-MM-JJ
+    {{PROBLEME}}              Le problème réel, en 2 à 3 phrases
+    {{UTILISATEUR_N}}         Profils d’utilisateurs
+    {{CU_N}}                  Cas d’usage numérotés CU-N
+    {{STACK_*}}               Stack proposée et alternative argumentée
+  Les autres placeholders sont locaux à leur section.
+-->
+
+# Spécification — {{NOM_PROJET}}
+
+## 1. Problème
+
+{{PROBLEME}}
+
+## 2. Utilisateurs
+
+| Profil | Besoin principal | Contexte d’usage |
+| --- | --- | --- |
+| {{UTILISATEUR_1}} | {{BESOIN_1}} | {{CONTEXTE_1}} |
+
+## 3. Objectifs
+
+- {{OBJECTIF_1}} — mesuré par : {{MESURE_1}}
+
+## 4. Non-objectifs
+
+<!-- Ce que le projet ne fera PAS, même si on nous le demande. Aussi important que les objectifs. -->
+
+- {{NON_OBJECTIF_1}}
+
+## 5. Cas d’usage
+
+| Id | En tant que | Je veux | Afin de | Priorité |
+| --- | --- | --- | --- | --- |
+| CU-1 | {{UTILISATEUR_1}} | {{ACTION}} | {{BENEFICE}} | essentiel |
+
+Pour chaque cas d’usage essentiel, le parcours complet, **y compris l’état « après »** (écran affiché, données rechargées, message) :
+
+### CU-1 · {{TITRE_CU_1}}
+
+1. {{ETAPE_1}}
+2. {{ETAPE_2}}
+3. Après : {{ETAT_APRES}}
+
+Erreurs prévues : {{ERREURS_CU_1}}
+
+## 6. Modules
+
+<!-- Un module = une fonctionnalité (découpage vertical). Cette liste devient l’arborescence de src/modules/. -->
+
+| Module | Responsabilité unique | Cas d’usage couverts |
+| --- | --- | --- |
+| `{{MODULE}}` | {{RESPONSABILITE}} | CU-1 |
+
+## 7. Données
+
+| Entité | Champs clés | Invariants |
+| --- | --- | --- |
+| {{ENTITE}} | {{CHAMPS}} | {{INVARIANTS}} |
+
+## 8. Contraintes
+
+- **Plateformes** : {{PLATEFORMES}}
+- **Performance** : {{BUDGETS_PERF}} (temps de démarrage, latence, taille de bundle…)
+- **Sécurité / vie privée** : {{CONTRAINTES_SECURITE}}
+- **Type d’outil** : {{TYPE_OUTIL}} (détermine les thèmes de la DA)
+
+## 9. Stack
+
+| Couche | Proposée | Alternative argumentée |
+| --- | --- | --- |
+| Moteur / back | {{STACK_BACK}} | {{ALTERNATIVE_BACK}} |
+| Front | {{STACK_FRONT}} | {{ALTERNATIVE_FRONT}} |
+| Persistance | {{STACK_DONNEES}} | {{ALTERNATIVE_DONNEES}} |
+
+Choix définitif consigné dans `docs/adr/0001-stack.md`.
+
+## 10. Questions ouvertes
+
+- [ ] {{QUESTION}}
