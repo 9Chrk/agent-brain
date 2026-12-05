@@ -1,4 +1,4 @@
 # À faire
 
-<!-- Format : - [ ] T-001 · Titre  |  en cours : - [~] T-001 · Titre — branche `x` · agent · date -->
+<!-- Format : - [ ] T-NNN · Titre  |  en cours : - [~] T-NNN · Titre — branche `x` · depuis AAAA-MM-JJ HH:MM -->
 
