@@ -4,6 +4,17 @@ On construit de l'intérieur vers l'extérieur : d'abord ce que fait le logiciel
 
 ## 1. Les phases
 
+```mermaid
+flowchart LR
+    P0[0. Cadrage] -->|spec validée| P1[1. Moteur]
+    P1 -->|couverture ≥ 90 %| P2[2. Back-end]
+    P2 -->|contrat figé| P3[3. Validation headless]
+    P3 -->|démo sans UI| P4[4. DA + maquettes]
+    P4 -->|DA validée| P5[5. Front]
+    P5 -->|captures à jour| P6[6. Finition]
+    P6 -->|budgets atteints| P7[7. Livraison]
+```
+
 | Phase | Contenu | Critère de sortie |
 |---|---|---|
 | **0. Cadrage** | brainstorming, `grill-me`, spec, périmètre, non-objectifs, choix de stack (`stacks.md`) | `docs/spec.md` validé par moi |
