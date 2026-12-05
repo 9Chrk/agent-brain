@@ -1,0 +1,29 @@
+# Contexte projet : {{NOM_DU_PROJET}}
+
+> Gabarit de secours de `9chrk-project-bootstrap` (le gabarit canonique est `templates/AGENTS.md.template`).
+
+## Stack & commandes exactes
+- **Langage / runtime** : {{LANGAGE_ET_VERSION}}
+- **Installation** : `{{CMD_INSTALL}}`
+- **Tests** : `{{CMD_TEST}}` (lancer d'abord le fichier ciblé)
+- **Vérification complète (tests, lint, typecheck, build)** : `{{CMD_CHECK}}`
+
+## Architecture
+- `src/core/` : noyau partagé sans I/O (types, erreurs, utilitaires purs).
+- `src/modules/<fonctionnalité>/` : un module = une fonctionnalité (model / controller / view / tests / index public).
+- `src/infra/` : adaptateurs (base de données, HTTP, fichiers).
+- `src/app/` : composition et point d'entrée.
+
+## Conventions
+- **Qualité & typage** : {{REGLES_TYPAGE_OU_LINT}}
+- Code en anglais ; commentaires, docstrings, docs et commits en français. Une docstring par fonction.
+- Fichier ≤ 300 lignes, fonction ≤ 50 lignes.
+
+## Suivi
+- Plan multi-agents : `docs/plan/` (skill `9chrk-plan`). Phases : `docs/plan/phases.md` (skill `9chrk-phase-gate`).
+- Décisions : `docs/adr/` (skill `9chrk-adr`).
+
+## Définition de « terminé »
+1. `{{CMD_CHECK}}` passe sans erreur.
+2. Les tests de la modification passent.
+3. `docs/plan/` est à jour.

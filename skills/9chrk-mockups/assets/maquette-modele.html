@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Maquette — Nom de l'écran</title>
+  <!-- Variables générées par tokens-css.mjs : aucune valeur en dur dans cette page. -->
+  <link rel="stylesheet" href="tokens.css">
+  <style>
+    body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, sans-serif; }
+    .page { max-width: 1120px; margin: 0 auto; padding: calc(var(--space-unit) * 6); }
+    .header { display: flex; justify-content: space-between; align-items: center; gap: calc(var(--space-unit) * 4); }
+    .muted { color: var(--text-muted); }
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md);
+            padding: calc(var(--space-unit) * 5); margin-top: calc(var(--space-unit) * 6); }
+    .button { background: var(--accent); color: var(--accent-fg); border: 0; border-radius: var(--radius-sm);
+              padding: calc(var(--space-unit) * 2.5) calc(var(--space-unit) * 4); font: inherit; cursor: pointer; }
+    .button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  </style>
+</head>
+<body>
+  <!-- Une maquette = un écran réel du parcours, avec ses vrais libellés (jamais de lorem ipsum). -->
+  <main class="page">
+    <header class="header">
+      <h1>Titre explicite de l'écran</h1>
+      <button class="button" type="button">Action principale</button>
+    </header>
+    <p class="muted">Une phrase qui dit à quoi sert la page.</p>
+    <section class="card" aria-label="Contenu principal">
+      <h2>Bloc principal</h2>
+      <p>Contenu réaliste, états prévus : vide, chargement, erreur.</p>
+    </section>
+  </main>
+</body>
+</html>
