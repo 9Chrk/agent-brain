@@ -13,10 +13,10 @@ mkdir -p "$REPO/.agent-brain" && : >"$REPO/.agent-brain/exempt"
 t "projet exempté signalé" sy-session-start session-start.json 0 "EXEMPTÉ"
 SY_CHILD=1 t_not "agent enfant : silence" sy-session-start session-start.json "Branche"
 unset AGENT_BRAIN_NO_PULL
-git init -q --bare "$SANDBOX/brain.git" && git clone -q "$SANDBOX/brain.git" "$SANDBOX/clone" 2>/dev/null
-git -C "$SANDBOX/clone" -c user.email=t@e -c user.name=t commit -q --allow-empty -m one && git -C "$SANDBOX/clone" push -q origin HEAD 2>/dev/null
-rm -rf "$AGENTS_HOME" && git clone -q "$SANDBOX/brain.git" "$AGENTS_HOME" 2>/dev/null
-git -C "$SANDBOX/clone" -c user.email=t@e -c user.name=t commit -q --allow-empty -m two && git -C "$SANDBOX/clone" push -q origin HEAD 2>/dev/null
+git init -q --bare -b main "$SANDBOX/brain.git" && git clone -q "$SANDBOX/brain.git" "$SANDBOX/clone" 2>/dev/null
+git -C "$SANDBOX/clone" -c user.email=t@e -c user.name=t commit -q --allow-empty -m one && git -C "$SANDBOX/clone" push -q origin HEAD:main 2>/dev/null
+rm -rf "$AGENTS_HOME" && git clone -q -b main "$SANDBOX/brain.git" "$AGENTS_HOME" 2>/dev/null
+git -C "$SANDBOX/clone" -c user.email=t@e -c user.name=t commit -q --allow-empty -m two && git -C "$SANDBOX/clone" push -q origin HEAD:main 2>/dev/null
 t "pull silencieux" sy-session-start session-start.json 0 -
 i=0
 while [ "$(git -C "$AGENTS_HOME" log --oneline 2>/dev/null | wc -l | tr -d ' ')" != 2 ] && [ $i -lt 20 ]; do
