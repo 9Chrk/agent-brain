@@ -113,6 +113,21 @@ Quand j'implémente une fonctionnalité, je ne m'arrête pas à son périmètre 
 - J'ajoute un bouton : à quoi sert-il, avec quoi interagit-il, où est-il placé, que se passe-t-il après le clic ?
 - Objectif : travailler comme un ingénieur logiciel le ferait sans IA — structuré, cohérent, articulé avec le reste.
 
-## K. À venir
+## K. Diagrammes obligatoires
+
+Toute représentation d'architecture, de flux ou de relations dans un document (README, ADR, spec, DA, plan, règles) se fait avec de **vrais diagrammes**, jamais avec des schémas ASCII bricolés.
+
+- Format : **Mermaid** dans des blocs ```` ```mermaid ```` (rendu natif sur GitHub et Obsidian).
+- Choisir le bon type UML / diagramme :
+  - architecture et modules → `flowchart` (ou `C4Context` / `C4Container`) ;
+  - modèle MVC, entités, classes → `classDiagram` ;
+  - parcours, appels entre couches, API → `sequenceDiagram` ;
+  - cycle de vie, états d'un objet ou d'un écran → `stateDiagram-v2` ;
+  - données / schéma de base → `erDiagram` ;
+  - phases, planning → `gantt` ou `timeline`.
+- L'arborescence de fichiers (`📂 Structure du dépôt`) peut rester un arbre texte, mais elle ne remplace jamais le diagramme d'architecture.
+- Les diagrammes sont tenus à jour en même temps que le code qu'ils décrivent.
+
+## L. À venir
 
 - Une liste de « mini-règles » de choses que je n'aime pas sera ajoutée à la DA personnelle (`rules/da-personnelle.md`).
