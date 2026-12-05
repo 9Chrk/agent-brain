@@ -10,15 +10,6 @@
       "installedAt": "2026-11-15T04:32:03.708Z",
       "updatedAt": "2026-11-15T04:32:03.708Z"
     },
-    "diagnosing-superpowers": {
-      "source": "obra/superpowers",
-      "sourceType": "github",
-      "sourceUrl": "https://github.com/obra/superpowers.git",
-      "skillPath": "skills/diagnosing-superpowers/SKILL.md",
-      "skillFolderHash": "effb02c345170011be4470c73b99530de43182a7",
-      "installedAt": "2026-11-15T04:32:03.712Z",
-      "updatedAt": "2026-11-15T04:32:03.712Z"
-    },
     "dispatching-parallel-agents": {
       "source": "obra/superpowers",
       "sourceType": "github",
@@ -100,15 +91,6 @@
       "installedAt": "2026-11-15T04:32:03.716Z",
       "updatedAt": "2026-11-15T04:32:03.716Z"
     },
-    "using-superpowers": {
-      "source": "obra/superpowers",
-      "sourceType": "github",
-      "sourceUrl": "https://github.com/obra/superpowers.git",
-      "skillPath": "skills/using-superpowers/SKILL.md",
-      "skillFolderHash": "4c777432715fe58984d212a36aedc6a18472e512",
-      "installedAt": "2026-11-15T04:32:03.716Z",
-      "updatedAt": "2026-11-15T04:32:03.716Z"
-    },
     "verification-before-completion": {
       "source": "obra/superpowers",
       "sourceType": "github",
@@ -145,15 +127,6 @@
       "installedAt": "2026-11-15T04:32:09.201Z",
       "updatedAt": "2026-11-15T04:49:21.027Z"
     },
-    "planning-with-files": {
-      "source": "OthmanAdi/planning-with-files",
-      "sourceType": "github",
-      "sourceUrl": "https://github.com/OthmanAdi/planning-with-files.git",
-      "skillPath": "skills/planning-with-files/SKILL.md",
-      "skillFolderHash": "1692dc56dcc8f0216a123da82a11314b4e55b5f1",
-      "installedAt": "2026-11-15T04:34:03.129Z",
-      "updatedAt": "2026-11-15T04:34:03.129Z"
-    },
     "grill-me": {
       "source": "mattpocock/skills",
       "sourceType": "github",
@@ -163,25 +136,6 @@
       "pluginName": "mattpocock-skills",
       "installedAt": "2026-11-15T04:35:04.389Z",
       "updatedAt": "2026-11-15T04:35:04.389Z"
-    },
-    "handoff": {
-      "source": "mattpocock/skills",
-      "sourceType": "github",
-      "sourceUrl": "https://github.com/mattpocock/skills.git",
-      "skillPath": "skills/productivity/handoff/SKILL.md",
-      "skillFolderHash": "ce24892bd2d4b9e7fd5ac9b95c03175e18bef388",
-      "pluginName": "mattpocock-skills",
-      "installedAt": "2026-11-15T04:35:09.368Z",
-      "updatedAt": "2026-11-15T04:35:09.368Z"
-    },
-    "banner-design": {
-      "source": "nextlevelbuilder/ui-ux-pro-max-skill",
-      "sourceType": "github",
-      "sourceUrl": "https://github.com/nextlevelbuilder/ui-ux-pro-max-skill.git",
-      "skillPath": ".claude/skills/banner-design/SKILL.md",
-      "skillFolderHash": "8bb75e7487b992269a3d6a3dafc4710c1591fd50",
-      "installedAt": "2026-11-15T04:36:04.648Z",
-      "updatedAt": "2026-11-15T04:36:04.648Z"
     },
     "brand": {
       "source": "nextlevelbuilder/ui-ux-pro-max-skill",
@@ -210,15 +164,6 @@
       "installedAt": "2026-11-15T04:36:04.651Z",
       "updatedAt": "2026-11-15T04:36:04.651Z"
     },
-    "slides": {
-      "source": "nextlevelbuilder/ui-ux-pro-max-skill",
-      "sourceType": "github",
-      "sourceUrl": "https://github.com/nextlevelbuilder/ui-ux-pro-max-skill.git",
-      "skillPath": ".claude/skills/slides/SKILL.md",
-      "skillFolderHash": "d08d6ef96f2bd916b8cff258e7a01e5d52f29213",
-      "installedAt": "2026-11-15T04:36:04.652Z",
-      "updatedAt": "2026-11-15T04:36:04.652Z"
-    },
     "ui-styling": {
       "source": "nextlevelbuilder/ui-ux-pro-max-skill",
       "sourceType": "github",
@@ -237,15 +182,6 @@
       "installedAt": "2026-11-15T04:36:04.652Z",
       "updatedAt": "2026-11-15T04:36:04.652Z"
     },
-    "token-saver-codex": {
-      "source": "otnc/skills_ai-agent-saving-tech",
-      "sourceType": "github",
-      "sourceUrl": "https://github.com/otnc/skills_ai-agent-saving-tech.git",
-      "skillPath": "skills/token-saver-codex/SKILL.md",
-      "skillFolderHash": "5eedca2532672c09709cc6bb594cadd6267bab2b",
-      "installedAt": "2026-11-15T04:46:53.483Z",
-      "updatedAt": "2026-11-15T04:46:53.483Z"
-    },
     "mcp-builder": {
       "source": "anthropics/skills",
       "sourceType": "github",
@@ -256,16 +192,6 @@
       "installedAt": "2026-11-15T04:50:32.873Z",
       "updatedAt": "2026-11-15T04:50:32.873Z"
     },
-    "webapp-testing": {
-      "source": "anthropics/skills",
-      "sourceType": "github",
-      "sourceUrl": "https://github.com/anthropics/skills.git",
-      "skillPath": "skills/webapp-testing/SKILL.md",
-      "skillFolderHash": "5ffb7dc66b9fd4c25c3e400a4c00da99a349b714",
-      "pluginName": "example-skills",
-      "installedAt": "2026-11-15T04:51:27.958Z",
-      "updatedAt": "2026-11-15T04:51:27.958Z"
-    },
     "agent-browser": {
       "source": "vercel-labs/agent-browser",
       "sourceType": "github",
@@ -274,15 +200,6 @@
       "skillFolderHash": "d75a393c9a371295c6d6be46c34938e76ef21184",
       "installedAt": "2026-11-15T05:34:56.919Z",
       "updatedAt": "2026-11-15T05:34:56.919Z"
-    },
-    "dev": {
-      "source": "microsoft/playwright-cli",
-      "sourceType": "github",
-      "sourceUrl": "https://github.com/microsoft/playwright-cli.git",
-      "skillPath": ".claude/skills/dev/SKILL.md",
-      "skillFolderHash": "171aba3a9831094489d398401141b0c3cd137b94",
-      "installedAt": "2026-11-15T05:35:40.834Z",
-      "updatedAt": "2026-11-15T05:35:40.834Z"
     },
     "playwright-cli": {
       "source": "microsoft/playwright-cli",
@@ -301,26 +218,6 @@
       "skillFolderHash": "0ed990920fe0b70eb368c96ebe4c594b2264a62a",
       "installedAt": "2026-11-15T12:30:49.332Z",
       "updatedAt": "2026-11-15T12:30:49.332Z"
-    },
-    "cv-builder": {
-      "source": "claude-office-skills/skills",
-      "sourceType": "github",
-      "sourceUrl": "https://github.com/claude-office-skills/skills.git",
-      "commit": "9c4c7d5cd2813a8936bf2c9fdb174ea883b85a11",
-      "skillPath": "cv-builder/SKILL.md",
-      "skillFolderHash": "70e6c5dd1bee2bf0fc3f26bd1ca0953be491b551",
-      "installedAt": "2026-11-17T20:44:52.130Z",
-      "updatedAt": "2026-11-17T20:44:52.130Z"
-    },
-    "stageshow": {
-      "source": "benjitaylor/skills",
-      "sourceType": "github",
-      "sourceUrl": "https://github.com/benjitaylor/skills.git",
-      "commit": "299140fafd08df55a9c234e610c3f64af3f45531",
-      "skillPath": "stageshow/SKILL.md",
-      "skillFolderHash": "92857a8f6dbc0c3f5157c11a7afc4e55d488b8d6",
-      "installedAt": "2026-11-26T12:36:17.946Z",
-      "updatedAt": "2026-11-26T12:36:17.946Z"
     }
   },
   "dismissed": {
