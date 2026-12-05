@@ -1,0 +1,37 @@
+# Vérification locale — front React + TypeScript (pnpm). À copier en ./justfile (ou front/justfile).
+# Placeholders : aucun. Les scripts appelés (eslint, tsc, vitest, vite) sont ceux de package.json.
+# Prérequis : Node LTS, pnpm, @vitest/coverage-v8. Seuils de couverture dans vitest.config.ts.
+# Usage : `just check` avant chaque commit ; la CI appelle la même recette.
+
+set shell := ["bash", "-euo", "pipefail", "-c"]
+
+# Liste les recettes.
+default:
+    @just --list
+
+# Installe les dépendances exactement selon le lockfile.
+install:
+    pnpm install --frozen-lockfile
+
+# Vérifie le formatage sans modifier les fichiers.
+fmt:
+    pnpm exec prettier --check .
+
+# Lint, avec les règles de frontières de modules (eslint-plugin-boundaries).
+lint:
+    pnpm exec eslint . --max-warnings 0
+
+# Vérification de types stricte.
+typecheck:
+    pnpm exec tsc --noEmit
+
+# Tests unitaires et de composants, avec couverture.
+test:
+    pnpm exec vitest run --coverage
+
+# Build de production.
+build:
+    pnpm run build
+
+# Vérification complète.
+check: fmt lint typecheck test build
