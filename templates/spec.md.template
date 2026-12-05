@@ -16,6 +16,7 @@ mis_a_jour: {{DATE}}
     {{CU_N}}                  Cas d’usage numérotés CU-N
     {{STACK_*}}               Stack proposée et alternative argumentée
   Les autres placeholders sont locaux à leur section.
+  Diagrammes en Mermaid uniquement (séquence par cas d’usage, modules, données), jamais en ASCII.
 -->
 
 # Spécification — {{NOM_PROJET}}
@@ -56,6 +57,16 @@ Pour chaque cas d’usage essentiel, le parcours complet, **y compris l’état 
 
 Erreurs prévues : {{ERREURS_CU_1}}
 
+```mermaid
+sequenceDiagram
+    actor U as {{UTILISATEUR_1}}
+    participant S as {{NOM_PROJET}}
+    U->>S: {{ETAPE_1}}
+    S-->>U: {{REPONSE_1}}
+    U->>S: {{ETAPE_2}}
+    S-->>U: {{ETAT_APRES}}
+```
+
 ## 6. Modules
 
 <!-- Un module = une fonctionnalité (découpage vertical). Cette liste devient l’arborescence de src/modules/. -->
@@ -64,11 +75,25 @@ Erreurs prévues : {{ERREURS_CU_1}}
 | --- | --- | --- |
 | `{{MODULE}}` | {{RESPONSABILITE}} | CU-1 |
 
+```mermaid
+flowchart LR
+    m1["{{MODULE}}"] -- "via son index" --> m2["{{MODULE_2}}"]
+    m1 --> core["core"]
+    m2 --> core
+```
+
 ## 7. Données
 
 | Entité | Champs clés | Invariants |
 | --- | --- | --- |
 | {{ENTITE}} | {{CHAMPS}} | {{INVARIANTS}} |
+
+```mermaid
+erDiagram
+    {{ENTITE}} ||--o{ {{ENTITE_2}} : "{{RELATION}}"
+```
+
+<!-- Un objet à cycle de vie (commande, réservation…) : ajouter son stateDiagram-v2. -->
 
 ## 8. Contraintes
 
