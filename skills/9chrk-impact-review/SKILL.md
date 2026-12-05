@@ -18,7 +18,7 @@ le ferait sans IA : structuré, cohérent, articulé avec le reste.
    ```
    (fichiers modifiés depuis la base + non commités ; `--base REF` ou des fichiers en arguments sinon).
    Pour chaque fichier : qui l'importe, quels tests le couvrent, les vues du même module, les composants
-   similaires ailleurs. C'est une heuristique : **ouvrir et lire** chaque entrée pertinente.
+   similaires ailleurs et les diagrammes Mermaid qui le décrivent. C'est une heuristique : **ouvrir et lire** chaque entrée pertinente.
 2. **Dérouler la checklist** ci-dessous, point par point, sur le vrai comportement (lancer l'app ou les
    tests, pas seulement relire le diff).
 3. **Corriger** ce qui est trouvé (dans la même branche si c'est la même fonctionnalité, sinon
@@ -53,6 +53,8 @@ le ferait sans IA : structuré, cohérent, articulé avec le reste.
 - [ ] Tests : au moins un test sur l'état après action ; aucun fichier modifié sans test lié (⚠️ du script).
 - [ ] Docs touchées à jour : README (si commande/écran visible), ADR (si décision), captures
       (`9chrk-mockups`), CHANGELOG.
+- [ ] **Diagrammes Mermaid** listés par le script relus et mis à jour (nouveau module, dépendance,
+      appel, état ou table) ; `mermaid-check.mjs` vert ; aucun schéma ASCII introduit (`9chrk-diagrams`).
 - [ ] `sh scripts/check.sh` vert.
 
 ## Exemples

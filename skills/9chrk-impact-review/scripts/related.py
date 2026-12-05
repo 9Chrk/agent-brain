@@ -7,7 +7,7 @@ Usage :
   related.py src/a.ts src/b.rs     fichiers donnés explicitement
 
 Pour chaque fichier : qui l'importe, quels tests le couvrent, les vues du même module (état après
-action) et les composants similaires ailleurs (cohérence). Heuristique par recherche textuelle :
+action), les composants similaires ailleurs (cohérence) et les diagrammes Mermaid qui le décrivent. Heuristique par recherche textuelle :
 elle peut manquer un import dynamique, jamais remplacer la lecture.
 """
 from __future__ import annotations
@@ -172,6 +172,30 @@ def similar(path: str, files: list[str]) -> list[str]:
             and words(Path(f).stem) and words(Path(f).stem)[-1] == role]
 
 
+def mermaid_docs() -> dict[str, str]:
+    """Documents Markdown contenant au moins un diagramme Mermaid : {chemin: texte des diagrammes}."""
+    paths = [f for f in git("ls-files", "--cached", "--others", "--exclude-standard") if f.endswith(".md")]
+    if not paths:
+        paths = [str(p) for p in Path(".").rglob("*.md") if "node_modules" not in p.parts]
+    docs = {}
+    for path in paths:
+        text = Path(path).read_text(encoding="utf-8", errors="replace") if Path(path).exists() else ""
+        blocks = re.findall(r"```mermaid\n(.*?)```", text, re.S)
+        if blocks:
+            docs[path] = "\n".join(blocks)
+    return docs
+
+
+def diagrams_for(path: str, docs: dict[str, str]) -> list[str]:
+    """Diagrammes qui citent le fichier modifié ou son module (à remettre à jour avec le code)."""
+    root = module_root(path)
+    names = {Path(path).stem.split(".")[0]} | ({root.name} if root else set())
+    names |= {"".join(w.capitalize() for w in words(n)) for n in list(names)}
+    names = {n for n in names if len(n) > 2 and n not in INDEX_STEMS}
+    return [doc for doc, body in docs.items()
+            if any(re.search(rf"\b{re.escape(n)}\b", body, re.I) for n in names)]
+
+
 def walk_code() -> list[str]:
     """Fichiers de code sous le dossier courant, hors dépendances et artefacts (projet sans git)."""
     skip = {".git", "node_modules", "target", "dist", "build", ".venv", "__pycache__"}
@@ -201,6 +225,7 @@ def main(argv: list[str]) -> int:
              if Path(f).suffix in CODE and Path(f).exists()] or walk_code()
     files = sorted(set(files) | set(changed))
     corpus = {f: Path(f).read_text(encoding="utf-8", errors="replace") for f in files}
+    docs = mermaid_docs()
     print(f"# Fichiers liés aux {len(changed)} fichier(s) modifié(s)\n")
     for path in changed:
         users = importers_via_index(path, corpus)
@@ -210,6 +235,7 @@ def main(argv: list[str]) -> int:
         print_list("Tests liés", tests, "⚠️ aucun test n'importe ce fichier")
         print_list("Vues du même module (état après action)", module_views(path, files), "—")
         print_list("Composants similaires (cohérence)", similar(path, files), "—")
+        print_list("Diagrammes Mermaid qui le décrivent (à tenir à jour)", diagrams_for(path, docs), "—")
         print()
     return 0
 
