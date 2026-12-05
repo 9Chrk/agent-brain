@@ -21,7 +21,8 @@ mis_a_jour: {{DATE}}
     {{REF_N_NOM}} {{REF_N_URL}}        Références réelles proposées par l’agent
     {{HEX_*}}                          Valeurs de couleur (#RRGGBB)
     {{POLICE_*}}                       Familles typographiques
-  Les autres placeholders sont locaux à leur tableau.
+  Les autres placeholders sont locaux à leur tableau ou diagramme.
+  Parcours et états d’écran en Mermaid (stateDiagram-v2), jamais en schéma ASCII.
 -->
 
 # Direction artistique — {{NOM_PROJET}}
@@ -188,6 +189,16 @@ Chaque composant est dessiné puis implémenté dans **tous** ses états avant t
 | Page | À quoi elle sert (en 1 phrase) | Ce que l’œil voit en premier | Action principale |
 | --- | --- | --- | --- |
 | {{PAGE}} | {{BUT}} | {{POINT_FOCAL}} | {{ACTION_PRINCIPALE}} |
+
+Parcours entre les écrans (Mermaid, tenu à jour avec les maquettes) :
+
+```mermaid
+stateDiagram-v2
+    [*] --> {{ECRAN_ENTREE}}
+    {{ECRAN_ENTREE}} --> {{ECRAN_2}} : {{ACTION_PRINCIPALE}}
+    {{ECRAN_2}} --> {{ECRAN_ENTREE}} : retour
+    {{ECRAN_2}} --> [*]
+```
 
 ## 13. Anti-patterns interdits
 
