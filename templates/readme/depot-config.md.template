@@ -1,0 +1,126 @@
+<!--
+  Variante README — dépôt de configuration, de règles ou coffre de notes (modèle : agent-brain).
+  Pas d’application : le README explique ce que le dépôt CHANGE sur la machine et comment il s’installe.
+  Hérite des règles de templates/README.md.template et de rules/readme.md.
+  Badges : palette sobre d’agent-brain (374151 gris · 4F46E5 indigo · 059669 vert), flat-square.
+  Placeholders : identiques au gabarit principal, plus :
+    {{EMPLACEMENT_CLONE}}   Où le dépôt est cloné (ex. ~/.agents)
+    {{EFFET_SUR_MACHINE}}   Ce que le dépôt change (liens, hooks, configuration lue par un outil)
+    {{CMD_MAJ}}             Mise à jour d’une machine (ex. git -C ~/.agents pull)
+    {{LIEN}} / {{CIBLE}}    Table des liens créés par l’installeur
+-->
+
+# {{NOM_PROJET}}
+
+![{{BADGE_1}}](https://img.shields.io/badge/{{BADGE_1}}-374151?style=flat-square) ![{{BADGE_2}}](https://img.shields.io/badge/{{BADGE_2}}-4F46E5?style=flat-square) ![{{BADGE_3}}](https://img.shields.io/badge/{{BADGE_3}}-059669?style=flat-square)
+
+{{NOM_PROJET}} est **{{PITCH}}**. Ce dépôt ne contient aucune application : {{CE_QU_IL_CONTIENT}}.
+
+Il est cloné dans `{{EMPLACEMENT_CLONE}}`. {{EFFET_SUR_MACHINE}}
+
+> {{CONTEXTE}} · {{LIEN_VOISIN}}
+
+---
+
+## 📖 Sommaire
+
+- [Contenu](#contenu)
+- [Prérequis](#prerequis)
+- [Installation](#installation)
+- [Fonctionnement](#fonctionnement)
+- [Structure du dépôt](#structure-du-depot)
+- [Vérifications](#verifications)
+- [Problèmes fréquents](#problemes-frequents)
+- [Dépôts liés](#depots-lies)
+- [Contribuer](#contribuer)
+- [Licence](#licence)
+
+<a id="contenu"></a>
+
+<!-- [OBLIGATOIRE] Une puce par dossier de premier niveau : **rôle** (`dossier/`) : ce qu’il apporte. -->
+## ✨ Contenu
+
+- **{{ELEMENT_1}}** (`{{DOSSIER_1}}`) : {{ROLE_1}}
+- **{{ELEMENT_2}}** (`{{DOSSIER_2}}`) : {{ROLE_2}}
+
+<a id="prerequis"></a>
+
+## 🧰 Prérequis
+
+- {{PREREQUIS_1}} ;
+- {{PREREQUIS_2}}.
+
+<a id="installation"></a>
+
+## 📦 Installation
+
+```bash
+git clone https://github.com/9Chrk/{{SLUG_DEPOT}}.git {{EMPLACEMENT_CLONE}}
+{{CMD_INSTALL}}
+```
+
+<!-- [OPTIONNELLE] Garder si l’installeur crée des liens ou fichiers. Toujours préciser qu’il ne remplace jamais un fichier présent (si c’est vrai). -->
+| Lien | Cible |
+| --- | --- |
+| `{{LIEN}}` | `{{CIBLE}}` |
+
+Mettre à jour une machine :
+
+```bash
+{{CMD_MAJ}}
+```
+
+<a id="fonctionnement"></a>
+
+## 🧬 Fonctionnement
+
+```text
+{{SCHEMA_FLUX}}
+```
+
+{{EXPLICATION_FLUX}}
+
+<a id="structure-du-depot"></a>
+
+## 📂 Structure du dépôt
+
+```text
+{{ARBORESCENCE}}
+```
+
+<a id="verifications"></a>
+
+## 🧪 Vérifications
+
+```bash
+{{CMD_CHECK}}
+```
+
+<a id="problemes-frequents"></a>
+
+## ❗ Problèmes fréquents
+
+### {{SYMPTOME}}
+
+{{CAUSE_ET_CORRECTIF}}
+
+<a id="depots-lies"></a>
+
+<!-- [OPTIONNELLE] Garder dès qu’un autre dépôt participe au fonctionnement. -->
+## 🔗 Dépôts liés
+
+| Dépôt | Rôle |
+| --- | --- |
+| [{{DEPOT_LIE}}](https://github.com/9Chrk/{{DEPOT_LIE}}) | {{ROLE_DEPOT_LIE}} |
+
+<a id="contribuer"></a>
+
+## 🤝 Contribuer
+
+Voir [`CONTRIBUTING.md`](CONTRIBUTING.md) et [`CHANGELOG.md`](CHANGELOG.md).
+
+<a id="licence"></a>
+
+## 📜 Licence
+
+Ce dépôt est distribué sous licence [{{LICENCE}}](LICENSE).
