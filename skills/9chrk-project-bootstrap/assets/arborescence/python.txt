@@ -1,0 +1,6 @@
+src/{{NOM_PAQUET}}/core/
+src/{{NOM_PAQUET}}/modules/
+src/{{NOM_PAQUET}}/infra/
+src/{{NOM_PAQUET}}/app/
+tests/
+docs/design/
