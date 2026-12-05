@@ -100,7 +100,20 @@ engines() {
   echo sed
 }
 
+# lint_scripts : shellcheck sur tous les scripts des hooks et install.sh, s'il est installé.
+lint_scripts() {
+  ENGINE=shellcheck
+  if ! command -v shellcheck >/dev/null 2>&1; then
+    echo "ℹ shellcheck absent : analyse statique sautée."
+    return 0
+  fi
+  _ls_out=$(cd "$HOOKS_DIR/.." && shellcheck hooks/*.sh hooks/lib/*.sh hooks/tests/*.sh hooks/tests/cases/*.sh install.sh 2>&1)
+  assert "shellcheck sans avertissement
+$(printf '%s' "$_ls_out" | head -n 20)" test -z "$_ls_out"
+}
+
 fake_secrets
+[ -n "$FILTER" ] || lint_scripts
 for ENGINE in $(engines); do
   export AB_JSON_ENGINE="$ENGINE"
   for case_file in "$TESTS_DIR"/cases/*.sh; do
