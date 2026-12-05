@@ -6,6 +6,30 @@
 
 # Arborescence — back-end Rust
 
+## Architecture
+
+```mermaid
+flowchart TB
+    app["app — composition"]
+    api["api — view HTTP (axum)"]
+    cli["cli — view terminal (clap)"]
+    subgraph engine["engine — le moteur"]
+        direction TB
+        ctrl["modules/‹feature›/controller"] --> model["modules/‹feature›/model"]
+    end
+    infra["infra — sqlx, reqwest, fs"]
+    core["core — sans I/O"]
+    app --> api & cli & infra
+    api --> ctrl
+    cli --> ctrl
+    model --> core
+    infra -. implémente les traits .-> model
+```
+
+## Fichiers
+
+L’arbre ci-dessous décrit les fichiers ; il ne remplace pas le diagramme d’architecture (decisions-v2 § K).
+
 ```text
 {{NOM_PROJET}}/
 ├── Cargo.toml                   # Workspace : membres, profils, lints partagés ([workspace.lints])
