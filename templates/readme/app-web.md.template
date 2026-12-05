@@ -1,0 +1,193 @@
+<!--
+  Variante README — application web (front React + TypeScript + Tailwind + shadcn/ui, back Rust).
+  Hérite des règles de templates/README.md.template (badges, typographie, marqueurs) et de rules/readme.md.
+  Placeholders : identiques au gabarit principal, plus :
+    {{URL_DEMO}}            URL de la démo / production (supprimer la ligne si aucune)
+    {{CMD_DEV}}             Lancement front + back en développement (ex. just dev)
+    {{PORT_FRONT}} / {{PORT_API}}  Ports locaux
+    {{CHEMIN_CONTRAT}}      Contrat d’API (ex. docs/api/openapi.yaml)
+    {{BASE_DE_DONNEES}}     Moteur de base (3e badge)
+-->
+
+<p align="center">
+  <img src="{{BANNIERE}}" alt="{{NOM_PROJET}}" width="100%">
+</p>
+
+# {{NOM_PROJET}}
+
+![TypeScript](https://img.shields.io/badge/TypeScript-React-blue?style=flat-square)
+![Rust](https://img.shields.io/badge/API-Rust-green?style=flat-square)
+![{{BASE_DE_DONNEES}}](https://img.shields.io/badge/Database-{{BASE_DE_DONNEES}}-orange?style=flat-square)
+
+{{NOM_PROJET}} est **{{PITCH}}**. {{PARAGRAPHE_DETAIL}}
+
+> {{CONTEXTE}}
+> Démo : [{{URL_DEMO}}]({{URL_DEMO}})
+
+<a id="captures-decran"></a>
+
+<!-- [OBLIGATOIRE] Captures desktop + mobile (docs/screenshots/, générées en headless aux 3 breakpoints). -->
+## 📸 Captures d’écran
+
+![{{LEGENDE_PRINCIPALE}}](docs/screenshots/{{CAPTURE_PRINCIPALE}})
+
+| {{LEGENDE_1}} | {{LEGENDE_2}} | Mobile |
+| --- | --- | --- |
+| ![{{LEGENDE_1}}](docs/screenshots/{{CAPTURE_1}}) | ![{{LEGENDE_2}}](docs/screenshots/{{CAPTURE_2}}) | ![Mobile](docs/screenshots/{{CAPTURE_MOBILE}}) |
+
+---
+
+## 📖 Sommaire
+
+- [Fonctionnalités](#fonctionnalites)
+- [Prérequis](#prerequis)
+- [Configuration](#configuration)
+- [Installation et lancement](#installation-et-lancement)
+- [API](#api)
+- [Données et persistance](#donnees-et-persistance)
+- [Architecture](#architecture)
+- [Flux général](#flux-general)
+- [Direction artistique](#direction-artistique)
+- [Structure du projet](#structure-du-projet)
+- [Vérifications](#verifications)
+- [Problèmes fréquents](#problemes-frequents)
+- [Documentation](#documentation)
+- [Contribuer](#contribuer)
+- [Licence](#licence)
+
+<a id="fonctionnalites"></a>
+
+## ✨ Fonctionnalités
+
+- **{{FONCTIONNALITE_1}}** : {{DESCRIPTION_1}}
+- **{{FONCTIONNALITE_2}}** : {{DESCRIPTION_2}}
+
+<a id="prerequis"></a>
+
+## 🧰 Prérequis
+
+- Node {{VERSION_NODE}} et {{GESTIONNAIRE_JS}} ;
+- Rust {{VERSION_RUST}} ;
+- {{BASE_DE_DONNEES}} (local ou conteneur).
+
+<a id="configuration"></a>
+
+## ⚙️ Configuration
+
+Copier `.env.example` en `.env`, puis renseigner :
+
+| Variable | Obligatoire | Rôle |
+| --- | --- | --- |
+| `{{VARIABLE}}` | {{OUI_NON}} | {{ROLE_VARIABLE}} |
+
+<a id="installation-et-lancement"></a>
+
+## ▶️ Installation et lancement
+
+```bash
+git clone https://github.com/9Chrk/{{SLUG_DEPOT}}.git
+cd {{SLUG_DEPOT}}
+{{CMD_INSTALL}}
+{{CMD_DEV}}   # front → http://localhost:{{PORT_FRONT}} · API → http://localhost:{{PORT_API}}
+```
+
+<a id="api"></a>
+
+<!-- [OPTIONNELLE] Garder si l’API est consommée hors du front (sinon, un lien vers le contrat suffit dans Architecture). -->
+## 🔌 API
+
+| Méthode | Route | Rôle |
+| --- | --- | --- |
+| `{{METHODE}}` | `{{ROUTE}}` | {{ROLE_ROUTE}} |
+
+Contrat complet : [`{{CHEMIN_CONTRAT}}`]({{CHEMIN_CONTRAT}}).
+
+<a id="donnees-et-persistance"></a>
+
+## 🗃️ Données et persistance
+
+| Emplacement | Format | Rôle |
+| --- | --- | --- |
+| `{{EMPLACEMENT}}` | {{FORMAT}} | {{ROLE_DONNEE}} |
+
+Migrations : `{{DOSSIER_MIGRATIONS}}` (chaque migration a son rollback).
+
+<a id="architecture"></a>
+
+## 🧱 Architecture
+
+Back-end Rust (`back/`) et front React (`front/`) séparés, chacun en modules verticaux (un module = une fonctionnalité) avec un MVC élargi. Le front ne connaît que le contrat d’API. {{DESCRIPTION_ARCHITECTURE}}
+
+Décisions : [`docs/adr/`](docs/adr/).
+
+<a id="flux-general"></a>
+
+## 🧬 Flux général
+
+```text
+Navigateur ──► front (view → controller/hooks → api client)
+                          │ HTTP (contrat typé)
+                          ▼
+               back (routes → controller → model) ──► infra ──► {{BASE_DE_DONNEES}}
+```
+
+<a id="direction-artistique"></a>
+
+## 🎨 Direction artistique
+
+{{INTENTION_DA}} — détail complet dans [`docs/design/DA.md`](docs/design/DA.md). Maquettes validées : [`docs/design/maquettes/`](docs/design/maquettes/).
+
+<!-- palette:debut — ne pas modifier sans mise à jour de docs/design/DA.md -->
+| Token | Hex | Usage |
+| --- | --- | --- |
+| `bg` | `{{HEX_BG}}` | Fond de l’application |
+| `surface` | `{{HEX_SURFACE}}` | Cartes, panneaux |
+| `text` | `{{HEX_TEXT}}` | Texte principal |
+| `text-muted` | `{{HEX_TEXT_MUTED}}` | Texte secondaire |
+| `accent` | `{{HEX_ACCENT}}` | Actions principales, liens |
+| `danger` | `{{HEX_DANGER}}` | Erreurs, actions destructives |
+<!-- palette:fin -->
+
+<a id="structure-du-projet"></a>
+
+## 📂 Structure du projet
+
+```text
+{{ARBORESCENCE}}
+```
+
+<!-- Partir de templates/arborescence/rust-back.md + react-front.md. -->
+
+<a id="verifications"></a>
+
+## 🧪 Vérifications
+
+```bash
+{{CMD_CHECK}}   # back : fmt, clippy, tests · front : lint, typecheck, tests, build
+```
+
+<a id="problemes-frequents"></a>
+
+## ❗ Problèmes fréquents
+
+### {{SYMPTOME}}
+
+{{CAUSE_ET_CORRECTIF}}
+
+<a id="documentation"></a>
+
+## 📄 Documentation
+
+- [Spécification](docs/spec.md) · [ADR](docs/adr/) · [Direction artistique](docs/design/DA.md) · [CHANGELOG](CHANGELOG.md)
+
+<a id="contribuer"></a>
+
+## 🤝 Contribuer
+
+Voir [`CONTRIBUTING.md`](CONTRIBUTING.md).
+
+<a id="licence"></a>
+
+## 📜 Licence
+
+Ce projet est distribué sous licence [{{LICENCE}}](LICENSE).
