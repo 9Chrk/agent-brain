@@ -19,7 +19,8 @@
     {{CMD_BUILD}}              Build de production
     {{CMD_COUVERTURE}}         Mesure de couverture du moteur (seuil 90 %)
     {{PHASE_COURANTE}}         Numéro et nom (recopié de docs/plan/phases.md à la création)
-    {{ARBORESCENCE}}           Arbre commenté des modules (partir de templates/arborescence/)
+    {{ARBORESCENCE}}           Arbre commenté des modules (partir de templates/arborescence/) ; il complète
+                               le diagramme Mermaid, il ne le remplace pas. Diagrammes : Mermaid uniquement.
     {{REGLES_TYPAGE_OU_LINT}}  Règles de typage / lint propres au projet
     {{MODULE_N}} / {{ROLE_N}}  Modules métier et leur responsabilité unique
 -->
@@ -57,6 +58,13 @@ La vérification se fait **en local** avec `{{CMD_CHECK}}` ; la CI appelle la m�
 ## Architecture
 
 Modules verticaux (un module = une fonctionnalité) et MVC élargi. Sens des dépendances : `view → controller → model` ; `model` ne dépend que de `core` ; `infra` implémente les ports de `model`. Un module n’en importe un autre que par son point d’entrée public. Détail : `rules/architecture.md`.
+
+```mermaid
+flowchart LR
+    app["app"] --> view["view"] --> controller["controller"] --> model["model"] --> core["core"]
+    infra["infra"] -. implémente les ports .-> model
+    app --> infra
+```
 
 ```text
 {{ARBORESCENCE}}
