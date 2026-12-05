@@ -38,7 +38,9 @@ stack et tu le fais valider.
    + Tailwind + shadcn/ui, `pyproject.toml` (pas `uv`). Ajouter les scripts `typecheck`, `lint`, `test`,
    `build` attendus par `scripts/check-ts-react.sh`.
 6. **ADR 0001 « Choix de la stack »** via la skill `9chrk-adr` (contexte, options, décision, conséquences).
-7. **README** via `9chrk-readme-writer` ; **premières tâches** dans `docs/plan/a-faire.md` via `9chrk-plan`.
+7. **Diagramme d'architecture** Mermaid (décision K, skill `9chrk-diagrams`) dans la section 🧬 du
+   README, à partir de la stack retenue : front, back, modules, core, infra. Jamais de schéma ASCII.
+   **README** via `9chrk-readme-writer` ; **premières tâches** dans `docs/plan/a-faire.md` via `9chrk-plan`.
 8. **Vérifier** : `sh scripts/check.sh` doit passer (même avec zéro test), puis premier commit sur une branche
    (`init/bootstrap`), push, PR.
 
@@ -62,6 +64,7 @@ existant dans `src/modules/` sans un plan validé.
 
 ## Critères de sortie
 - [ ] `sh scripts/check.sh` vert ; aucun `{{...}}` restant (`grep -rn '{{' --exclude-dir=.git .`).
+- [ ] Diagramme d'architecture Mermaid présent et valide (`mermaid-check.mjs README.md docs/`).
 - [ ] ADR 0001 écrite ; `docs/plan/a-faire.md` contient les premières tâches ; `phases.md` en phase 0.
 - [ ] Aucune attribution à une IA (auteur de la licence = l'utilisateur).
 

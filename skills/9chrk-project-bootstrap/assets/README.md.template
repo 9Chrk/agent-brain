@@ -14,6 +14,7 @@
 - [Prérequis](#prerequis)
 - [Installation](#installation)
 - [Utilisation](#utilisation)
+- [Architecture](#architecture)
 - [Structure du dépôt](#structure-du-depot)
 - [Vérifications](#verifications)
 - [Feuille de route](#feuille-de-route)
@@ -44,6 +45,22 @@
 ## 🚀 Utilisation
 
 {{UTILISATION}}
+
+<a id="architecture"></a>
+
+## 🧬 Architecture
+
+```mermaid
+flowchart LR
+  App[app : composition] --> Modules
+  subgraph Modules["modules (une fonctionnalité chacun)"]
+    M1[module exemple]
+  end
+  Modules --> Core[(core : types et règles pures)]
+  Infra[infra : base, HTTP, fichiers] -.implémente les ports.-> Modules
+```
+
+À compléter à chaque nouveau module (skill `9chrk-diagrams`).
 
 <a id="structure-du-depot"></a>
 

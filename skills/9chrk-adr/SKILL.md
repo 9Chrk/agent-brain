@@ -32,6 +32,9 @@ Doute ? Si un nouvel agent pourrait défaire la décision faute d'en connaître 
 2. `new "Titre"` (gabarit `templates/adr.md.template`, sinon `assets/adr.md`), puis remplir : contexte,
    **au moins deux options** réellement envisagées avec pour/contre, décision en une phrase + pourquoi,
    conséquences (y compris la dette acceptée et le signal qui ferait revoir la décision).
+   Décision structurelle (modules, flux, données) : ajouter le **diagramme Mermaid** de l'état retenu
+   (avant/après si utile) et mettre à jour le diagramme d'architecture du README dans le même commit
+   (`9chrk-diagrams`, jamais d'ASCII).
 3. Statut : `proposée` tant que l'utilisateur n'a pas tranché une décision qui lui revient ; `acceptée`
    quand elle est actée. Une décision technique courante que tu prends dans le cadre donné peut être
    écrite directement `--status acceptée`.
@@ -49,7 +52,7 @@ Pour une décision qui peut resservir ailleurs (pattern, choix d'outil), **propo
 ## Critères de sortie
 - [ ] ADR complète (contexte, ≥ 2 options, décision, conséquences), statut juste.
 - [ ] `docs/adr/README.md` à jour (automatique) ; ancienne ADR liée si remplacée.
-- [ ] Code et ADR cohérents dans le même commit.
+- [ ] Code, ADR et diagrammes concernés cohérents dans le même commit ; `mermaid-check.mjs docs/` vert.
 
 ## Exemples
 ✅ Passage de SQLite à PostgreSQL → `new "Persistance : PostgreSQL"` puis `supersede 2 5`.

@@ -15,3 +15,11 @@ Phase courante : 0 — Cadrage
 | 5 | Front-end | maquettes validées, captures dans `docs/screenshots/` |
 | 6 | Finition | vérification complète verte |
 | 7 | Livraison | README, LICENSE, CHANGELOG, CONTRIBUTING à jour |
+
+```mermaid
+timeline
+  title Ordre de construction
+  Moteur : 0 Cadrage : 1 Moteur : 2 Back-end : 3 Validation headless
+  Interface : 4 Direction artistique : 5 Front-end
+  Livraison : 6 Finition : 7 Livraison
+```

@@ -20,6 +20,10 @@ Le problème à résoudre, les contraintes (techniques, délais, utilisateurs) e
 ## Décision
 L'option retenue, en une phrase, puis pourquoi elle l'emporte sur les autres.
 
+## Diagramme
+Si la décision touche la structure, les flux ou les données : un diagramme Mermaid de l'état retenu
+(ou avant / après), choisi avec la skill `9chrk-diagrams`. Supprimer cette section sinon.
+
 ## Conséquences
 - Positives :
 - Négatives / dette acceptée :
