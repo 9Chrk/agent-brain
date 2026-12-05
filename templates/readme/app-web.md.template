@@ -118,17 +118,45 @@ Migrations : `{{DOSSIER_MIGRATIONS}}` (chaque migration a son rollback).
 
 Back-end Rust (`back/`) et front React (`front/`) séparés, chacun en modules verticaux (un module = une fonctionnalité) avec un MVC élargi. Le front ne connaît que le contrat d’API. {{DESCRIPTION_ARCHITECTURE}}
 
+```mermaid
+flowchart LR
+    browser(["Navigateur"])
+    subgraph front["front/ — React"]
+        fv["view"] --> fc["controller / hooks"] --> api["client API typé"]
+    end
+    subgraph back["back/ — Rust"]
+        routes["routes (view)"] --> bc["controller"] --> bm["model"]
+        binfra["infra"]
+    end
+    db[("{{BASE_DE_DONNEES}}")]
+    browser --> fv
+    api -- "HTTP · contrat" --> routes
+    bc --> binfra --> db
+```
+
 Décisions : [`docs/adr/`](docs/adr/).
 
 <a id="flux-general"></a>
 
 ## 🧬 Flux général
 
-```text
-Navigateur ──► front (view → controller/hooks → api client)
-                          │ HTTP (contrat typé)
-                          ▼
-               back (routes → controller → model) ──► infra ──► {{BASE_DE_DONNEES}}
+```mermaid
+sequenceDiagram
+    actor U as Utilisateur
+    participant F as Front
+    participant A as API (routes)
+    participant C as Controller
+    participant M as Model
+    participant D as {{BASE_DE_DONNEES}}
+    U->>F: action
+    F->>A: requête HTTP
+    A->>C: cas d’usage
+    C->>M: règles métier
+    C->>D: lecture / écriture
+    D-->>C: données
+    C-->>A: résultat
+    A-->>F: réponse JSON
+    F-->>U: écran « après » (données rechargées)
 ```
 
 <a id="direction-artistique"></a>
