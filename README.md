@@ -240,7 +240,9 @@ agent-brain/                       # cloné dans ~/.agents
 ├── docs/                          # Propositions et décisions de la v2
 ├── .skill-lock.json               # Sources, révisions et empreintes des skills
 ├── install.sh                     # Liens, coffres, hooks
-├── CHANGELOG.md · CONTRIBUTING.md · LICENSE
+├── CHANGELOG.md                   # Journal des modifications
+├── CONTRIBUTING.md                # Guide de contribution
+├── LICENSE                        # Licence MIT
 └── README.md
 ```
 
