@@ -1,0 +1,182 @@
+<!--
+  Variante README — application desktop (Tauri, ou natif Rust pour les projets exigeants en performance).
+  Hérite des règles de templates/README.md.template (badges, typographie, marqueurs) et de rules/readme.md.
+  Placeholders : identiques au gabarit principal, plus :
+    {{FRAMEWORK_DESKTOP}}   Tauri 2, egui, Slint… (2e badge)
+    {{OS_SUPPORTES}}        macOS · Linux · Windows
+    {{CMD_DEV}}             Lancement en développement (ex. pnpm tauri dev)
+    {{CMD_BUNDLE}}          Production des installeurs (ex. pnpm tauri build)
+    {{DOSSIER_BUNDLES}}     Où sortent les installeurs (ex. src-tauri/target/release/bundle/)
+    {{GIF_PARCOURS}}        GIF du parcours principal dans docs/screenshots/
+-->
+
+<p align="center">
+  <img src="{{BANNIERE}}" alt="{{NOM_PROJET}}" width="100%">
+</p>
+
+# {{NOM_PROJET}}
+
+![Rust](https://img.shields.io/badge/Rust-{{VERSION_RUST}}-blue?style=flat-square)
+![{{FRAMEWORK_DESKTOP}}](https://img.shields.io/badge/{{FRAMEWORK_DESKTOP}}-desktop-green?style=flat-square)
+![Licence](https://img.shields.io/badge/Licence-{{LICENCE}}-green?style=flat-square)
+
+{{NOM_PROJET}} est **{{PITCH}}**. {{PARAGRAPHE_DETAIL}}
+
+> {{CONTEXTE}}
+> Disponible sur {{OS_SUPPORTES}}.
+
+<a id="captures-decran"></a>
+
+<!-- [OBLIGATOIRE] Une app desktop se montre : capture principale + GIF du parcours + grille des écrans clés. -->
+## 📸 Captures d’écran
+
+![{{LEGENDE_PRINCIPALE}}](docs/screenshots/{{CAPTURE_PRINCIPALE}})
+
+![Parcours principal](docs/screenshots/{{GIF_PARCOURS}})
+
+| {{LEGENDE_1}} | {{LEGENDE_2}} | {{LEGENDE_3}} |
+| --- | --- | --- |
+| ![{{LEGENDE_1}}](docs/screenshots/{{CAPTURE_1}}) | ![{{LEGENDE_2}}](docs/screenshots/{{CAPTURE_2}}) | ![{{LEGENDE_3}}](docs/screenshots/{{CAPTURE_3}}) |
+
+---
+
+## 📖 Sommaire
+
+- [Fonctionnalités](#fonctionnalites)
+- [Prérequis](#prerequis)
+- [Installation et lancement](#installation-et-lancement)
+- [Utilisation](#utilisation)
+- [Données et persistance](#donnees-et-persistance)
+- [Architecture](#architecture)
+- [Flux général](#flux-general)
+- [Direction artistique](#direction-artistique)
+- [Structure du projet](#structure-du-projet)
+- [Vérifications](#verifications)
+- [Problèmes fréquents](#problemes-frequents)
+- [Documentation](#documentation)
+- [Contribuer](#contribuer)
+- [Licence](#licence)
+
+<a id="fonctionnalites"></a>
+
+## ✨ Fonctionnalités
+
+- **{{FONCTIONNALITE_1}}** : {{DESCRIPTION_1}}
+- **{{FONCTIONNALITE_2}}** : {{DESCRIPTION_2}}
+
+<a id="prerequis"></a>
+
+## 🧰 Prérequis
+
+- Rust {{VERSION_RUST}} (`rustup`) ;
+- {{PREREQUIS_FRONT}} (ex. Node 22 + pnpm, seulement si le front est web) ;
+- dépendances système de {{FRAMEWORK_DESKTOP}} pour votre OS.
+
+<a id="installation-et-lancement"></a>
+
+## ▶️ Installation et lancement
+
+```bash
+git clone https://github.com/9Chrk/{{SLUG_DEPOT}}.git
+cd {{SLUG_DEPOT}}
+{{CMD_INSTALL}}
+{{CMD_DEV}}      # mode développement
+{{CMD_BUNDLE}}   # installeurs → {{DOSSIER_BUNDLES}}
+```
+
+<a id="utilisation"></a>
+
+<!-- [OPTIONNELLE] Raccourcis clavier, glisser-déposer, menus. -->
+## 🚀 Utilisation
+
+| Action | Raccourci |
+| --- | --- |
+| {{ACTION}} | `{{RACCOURCI}}` |
+
+<a id="donnees-et-persistance"></a>
+
+<!-- [OPTIONNELLE] Où l’app écrit ses données selon l’OS (dossier de config, base locale). -->
+## 🗃️ Données et persistance
+
+| Emplacement | Format | Rôle |
+| --- | --- | --- |
+| `{{EMPLACEMENT}}` | {{FORMAT}} | {{ROLE_DONNEE}} |
+
+<a id="architecture"></a>
+
+## 🧱 Architecture
+
+Le **moteur** Rust (`{{DOSSIER_MOTEUR}}`) porte toute la logique métier et tourne sans interface ; le front n’appelle que ses commandes publiques. {{DESCRIPTION_ARCHITECTURE}}
+
+Décisions : [`docs/adr/`](docs/adr/).
+
+<a id="flux-general"></a>
+
+## 🧬 Flux général
+
+```text
+Interface (view) ── commande IPC ──► controller ──► model (moteur) ──► infra (disque, réseau)
+        ▲                                                   │
+        └──────────────────── événement ◄───────────────────┘
+```
+
+<a id="direction-artistique"></a>
+
+## 🎨 Direction artistique
+
+{{INTENTION_DA}} — détail complet dans [`docs/design/DA.md`](docs/design/DA.md).
+
+<!-- palette:debut — ne pas modifier sans mise à jour de docs/design/DA.md -->
+| Token | Hex | Usage |
+| --- | --- | --- |
+| `bg` | `{{HEX_BG}}` | Fond de l’application |
+| `surface` | `{{HEX_SURFACE}}` | Cartes, panneaux |
+| `text` | `{{HEX_TEXT}}` | Texte principal |
+| `text-muted` | `{{HEX_TEXT_MUTED}}` | Texte secondaire |
+| `accent` | `{{HEX_ACCENT}}` | Actions principales, liens |
+| `danger` | `{{HEX_DANGER}}` | Erreurs, actions destructives |
+<!-- palette:fin -->
+
+<a id="structure-du-projet"></a>
+
+## 📂 Structure du projet
+
+```text
+{{ARBORESCENCE}}
+```
+
+<!-- Partir de templates/arborescence/tauri.md (ou rust-back.md pour du natif). -->
+
+<a id="verifications"></a>
+
+## 🧪 Vérifications
+
+```bash
+{{CMD_CHECK}}   # fmt, clippy, tests moteur (couverture ≥ 90 %), typecheck et tests front, build
+```
+
+<a id="problemes-frequents"></a>
+
+## ❗ Problèmes fréquents
+
+### {{SYMPTOME}}
+
+{{CAUSE_ET_CORRECTIF}}
+
+<a id="documentation"></a>
+
+## 📄 Documentation
+
+- [Spécification](docs/spec.md) · [ADR](docs/adr/) · [Direction artistique](docs/design/DA.md) · [CHANGELOG](CHANGELOG.md)
+
+<a id="contribuer"></a>
+
+## 🤝 Contribuer
+
+Voir [`CONTRIBUTING.md`](CONTRIBUTING.md).
+
+<a id="licence"></a>
+
+## 📜 Licence
+
+Ce projet est distribué sous licence [{{LICENCE}}](LICENSE).
