@@ -47,7 +47,7 @@ has_mockups() {
 }
 
 FRONT=$(ab_tool_files | while IFS= read -r f; do
-  case "$f" in "" | "$AB_PROJECT"/docs/*) continue ;; esac
+  case "$f" in ("" | "$AB_PROJECT"/docs/*) continue ;; esac
   is_front "$f" && printf '%s' "$f" && break
 done)
 [ -n "$FRONT" ] || exit 0
