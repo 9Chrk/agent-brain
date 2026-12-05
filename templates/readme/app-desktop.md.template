@@ -108,16 +108,44 @@ cd {{SLUG_DEPOT}}
 
 Le **moteur** Rust (`{{DOSSIER_MOTEUR}}`) porte toute la logique métier et tourne sans interface ; le front n’appelle que ses commandes publiques. {{DESCRIPTION_ARCHITECTURE}}
 
+```mermaid
+flowchart LR
+    subgraph front["Front (view)"]
+        ui["Écrans"] --> hooks["controller / hooks"] --> ipc["client IPC"]
+    end
+    subgraph shell["src-tauri"]
+        cmd["commandes IPC"]
+    end
+    subgraph engine["Moteur Rust"]
+        ctrl["controller"] --> model["model"]
+    end
+    infra["infra (disque, réseau)"]
+    ipc --> cmd --> ctrl
+    infra -. implémente les ports .-> model
+```
+
 Décisions : [`docs/adr/`](docs/adr/).
 
 <a id="flux-general"></a>
 
 ## 🧬 Flux général
 
-```text
-Interface (view) ── commande IPC ──► controller ──► model (moteur) ──► infra (disque, réseau)
-        ▲                                                   │
-        └──────────────────── événement ◄───────────────────┘
+```mermaid
+sequenceDiagram
+    actor U as Utilisateur
+    participant V as Interface (view)
+    participant C as Commande IPC
+    participant M as Moteur
+    participant I as Infra
+    U->>V: action
+    V->>C: invoke(commande)
+    C->>M: cas d’usage
+    M->>I: lecture / écriture
+    I-->>M: résultat
+    M-->>C: résultat typé
+    C-->>V: réponse
+    M-)V: événement (progression)
+    V-->>U: écran « après »
 ```
 
 <a id="direction-artistique"></a>
