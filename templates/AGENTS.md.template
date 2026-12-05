@@ -49,7 +49,11 @@
 | Couverture moteur (≥ 90 %) | `{{CMD_COUVERTURE}}` |
 | Build | `{{CMD_BUILD}}` |
 
-La vérification se fait **en local** avec `{{CMD_CHECK}}` ; la CI appelle la même commande mais n’est pas l’outil de vérification de l’agent.
+CMD_CHECK: `{{CMD_CHECK}}`
+
+<!-- Ligne lue par le hook done-gate : garder « CMD_CHECK: » suivi de la commande entre backticks. -->
+
+La vérification se fait **en local** avec cette commande ; la CI appelle la même commande mais n’est pas l’outil de vérification de l’agent.
 
 ## Phase courante
 
