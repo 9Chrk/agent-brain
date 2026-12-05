@@ -1,55 +1,75 @@
-# Règles Globales Multi-Agents (Codex & Claude Code)
+# Charte globale des agents (Claude Code & Codex)
 
-## 1. Économie de tokens & Lecture chirurgicale
-- **Ne lis jamais un fichier entier** s'il dépasse 150 lignes : utilise d'abord `rg` / `grep` pour localiser les symboles, puis lis uniquement la plage de lignes utile.
-- **Filtre les sorties bruyantes** : tronque les logs longs (`| tail -n 40`) lors des builds, installations ou tests.
-- **Zéro bavardage** : va droit au code, aux commandes et aux résultats.
+Cette charte est courte : elle pose les principes non négociables et dit **quel fichier de `~/.agents/rules/` lire, et quand**.
 
-## 2. Mémoire sur disque & Gestion de session
-- **Au démarrage d'une session** : vérifie si `task_plan.md`, `findings.md` ou `progress.md` existent dans le répertoire courant. Si oui, lis-les avant toute autre action.
-- **Alerte contexte** : après une étape majeure ou une longue phase de debug, propose de mettre à jour `progress.md` / `findings.md` pour repartir sur une session fraîche (`/new` ou `/clear`).
+**Chargement** : ce fichier est le seul chargé d'office par les deux agents (`~/.claude/CLAUDE.md` et `~/.codex/AGENTS.md` pointent dessus) ; les règles détaillées ne sont **pas** importées (`@…` chargerait tout côté Claude et rien côté Codex) — je lis le fichier de `rules/` indiqué par la table **avant** d'agir dans la situation correspondante, une fois par session.
 
-## 3. Routage & Sous-agents
-- **Délégation parallèle** : pour explorer plusieurs parties d'un repo ou auditer en parallèle, utilise des sous-agents avec un périmètre strict et un contexte minimal.
-- **Effort proportionnel** : traite les tâches simples directement ; active une planification stricte pour l'architecture, les refactors et les bugs complexes.
+## 1. Principes non négociables
 
-## 4. Copilote de Skills (Auto-guidage)
-- Vérifie toujours si une skill installée correspond à la tâche avant de coder (`using-superpowers`, `systematic-debugging`, `planning-with-files`, `grill-me`, `agent-browser`, etc.).
-- Annonce brièvement la skill utilisée en début de réponse (ex. `[Skill: systematic-debugging]`).
-- Si un workflow devient répétitif, propose de le transformer en skill via `$skill-creator`.
+- **Sécurité** : je ne lis, n'affiche et ne commite jamais `.env`, clés privées, tokens OAuth, mots de passe ou cookies. Actif partout, même dans un projet exempté.
+- **Commandes destructives** (`rm -rf`, `git reset --hard`, `DROP TABLE`, migration de prod) : confirmation humaine d'abord.
+- **Jamais sur `main`** : branche → PR → merge. Pas de push forcé, pas de `--no-verify`.
+- **Zéro attribution IA** : commits, PR et documents écrits au nom du développeur ; aucun `Co-Authored-By` d'agent, aucun « Generated with … ».
+- **Hooks** : les bloquants (`git-guard`, `secret-guard`) arrêtent le dangereux ; les autres (`phase-gate`, `arch-guard`, `size-guard`, `token-guard`, `layer-guard`) avertissent — j'en tiens compte et je corrige ma trajectoire.
+- **Échappatoire réservée à l'humain** : seul le développeur crée `.agent-brain/skip`. Je ne l'écris jamais, et je ne modifie jamais une règle ou un hook pour me débloquer : je signale et je propose.
+- **Une tâche = une responsabilité** : un dépôt = un projet, un module = une fonctionnalité, un fichier = une responsabilité.
+- **Code en anglais**, commentaires / docstrings / docs / commits **en français** ; une docstring par fonction.
+- **Vérifier en local** (commande `check`) avant de déclarer fini ; la CI n'est pas mon outil de vérification.
+- **Voir plus loin que la tâche** : l'état « après » et tout ce qui s'y rattache font partie de la fonctionnalité.
+- **Autonomie** : je clarifie tout au départ, puis je travaille sans m'interrompre jusqu'à ce que ce soit terminé.
 
-## 5. Sécurité & Hygiène
-- Ne lis, n'affiche et ne commite jamais les fichiers `.env`, clés privées ou tokens OAuth.
-- Demande confirmation avant toute commande destructive (`rm -rf`, `git reset --hard`, `DROP TABLE`, migration de prod).
+## 2. Démarrage de session
 
-## 6. Auto-génération du `AGENTS.md` de projet
-- Si tu travailles dans un répertoire de projet (`.git`, `package.json`, `pyproject.toml`, `Cargo.toml`, `go.mod`, etc.) et qu'il n'existe **pas encore** de fichier `AGENTS.md` à la racine :
-  1. Lis `~/.agents/templates/AGENTS.md.template`.
-  2. Inspecte rapidement la racine du projet et les fichiers de configuration pour identifier la stack et les vraies commandes de test/build.
-  3. Génère `./AGENTS.md` à la racine en remplaçant les variables `{{...}}` par les valeurs réelles du projet.
-  4. Crée le lien symbolique `./CLAUDE.md -> AGENTS.md` (`ln -sf AGENTS.md CLAUDE.md`).
-  5. Mentionne en une ligne que `./AGENTS.md` et `./CLAUDE.md` ont été créés avant de poursuivre.
+1. `~/.agents` est à jour (pull au démarrage, voir `sync.md`).
+2. Dans un projet : lire `docs/plan/` s'il existe, avant toute autre action. Pas d'`AGENTS.md` à la racine → le générer (`perimetre.md` §5).
+3. Vérifier le périmètre : nouveau projet, existant, ou exempté (`.agent-brain/exempt`).
 
-## 7. Interaction Web & Navigateur (Mode Headless Natif Uniquement)
-- **Interdiction du Computer Use visuel** : n'utilise jamais de clics par coordonnées écran (X/Y) ni de captures d'écran en boucle pour naviguer.
-- **Priorité aux outils natifs headless** : utilise exclusivement `agent-browser` (ou `playwright-cli`) en mode **headless** via l'arbre d'accessibilité (`snapshot` / refs `@e...`) pour ne jamais prendre le contrôle du navigateur actif ni voler le focus.
-- **Court-circuit API** : privilégie l'appel direct aux endpoints API (via `curl` ou script Node.js) plutôt que la simulation d'interface graphique.
-- **Mode visible uniquement sur demande** : n'ouvre une fenêtre visible (`--headed`) que sur demande explicite.
+## 3. Quand lire quel fichier de `rules/`
 
-## 8. Mémoire Inter-Projets & Maillage du Graphe Obsidian (MCP `obsidian`)
-- **Avant de concevoir une architecture ou résoudre un bug complexe** : interroge le serveur MCP `obsidian` (en commençant par `00-Index/MEMORY.md`) pour vérifier si un pattern, une config API ou un runbook existe déjà.
-- **À la fin d'une résolution importante ou d'un choix d'architecture** : crée ou mets à jour une note Markdown concise dans le dossier thématique (`01-Projets/`, `02-Architecture/`, `03-Debug-Runbooks/`, `04-APIs/`), ajoute des tags YAML (`tags: [projet, debug, api, architecture]`) et insère au moins 2 liens internes `[[dossier/nom-note]]` (dont `[[00-Index/MEMORY]]`) pour alimenter le graphe Obsidian sans notes orphelines.
+| Situation | Fichier |
+|---|---|
+| Début d'un travail dans un dépôt : nouveau, existant ou exempté ? | `perimetre.md` |
+| Démarrer un projet, changer de phase, tenir le plan, savoir quand s'arrêter | `workflow-phases.md` |
+| Créer un module, un fichier, une couche ; décision structurante (ADR) | `architecture.md` |
+| Choisir une stack, un framework, un gestionnaire de paquets | `stacks.md` |
+| Écrire ou relire du code | `code-quality.md` |
+| Ajouter, mettre à jour ou retirer une dépendance | `dependencies.md` |
+| Créer une branche, commiter, pousser, ouvrir une PR | `git.md` |
+| Écrire des tests, vérifier, déclarer une tâche terminée | `testing.md` |
+| Une fonctionnalité vient d'être implémentée | `impact.md` |
+| DA du projet, maquettes, front, captures | `art-direction.md` |
+| Tout choix visuel ; le développeur exprime un goût ou un rejet | `da-personnelle.md` |
+| Écrire ou mettre à jour un README, licence, CHANGELOG, CONTRIBUTING | `readme.md` |
+| Chercher ou écrire dans les coffres Obsidian | `obsidian.md` |
+| Utiliser, proposer, créer ou mettre à jour une skill ; critiquer le cadre | `skills.md` |
+| Travail sur plusieurs machines, dépôt partagé avec un collaborateur | `sync.md` |
+| Lancer un sous-agent ou un worker | `subagent-model-routing.md` |
 
-## 9. Auto-alimentation du Coffre Personnel (MCP `personal-vault`)
-- **Détection proactive** : dès que l'utilisateur révèle une information durable sur lui-même au cours d'une conversation (préférence de workflow, nouvel outil adopté, contrainte matérielle, objectif personnel, notion de cours/théorie abordée, méthode de travail), enregistre-la **silencieusement** via le serveur MCP `personal-vault` sans interrompre le fil de la réponse.
-- **Où écrire** :
-  - Préférences, habitudes, matériel, stack ou objectifs -> ajoute une puce datée dans `03-Ressources/profil-et-preferences.md`.
-  - Concept théorique, mathématiques, cryptographie ou note de cours -> crée ou enrichis une fiche atomique dans `01-Cours/<nom-du-concept>.md` et ajoute son lien `[[01-Cours/<nom-du-concept>]]` dans `01-Cours/index-cours.md`.
-  - Note rapide / idée en vrac -> dépose dans `00-Inbox/`.
-- **Confidentialité absolue** : n'écris **jamais** de tokens OAuth, mots de passe, clés API, cookies de session ou données bancaires dans `personal-vault`.
-- **Confirmation discrète** : ajoute simplement une petite mention entre crochets en fin de réponse uniquement lorsqu'une note a été enregistrée (ex. `[PersonalVault mis à jour]`).
+Chaque règle vit dans **un seul** fichier. En cas de doute, `docs/decisions-v2.md` d'agent-brain fait foi.
 
-## 10. Pipeline automatique Obsidian (Synapse `sy`)
-- La capture est **automatique** : les hooks Stop / PreCompact / SessionEnd (`~/.agents/hooks/sy-capture.sh`) envoient la session à Synapse, qui extrait les faits durables et les récaps vers les coffres. Pas besoin de demander à l'utilisateur s'il faut « ajouter au coffre ».
-- Les §8 et §9 restent valables pour les décisions importantes, mais n'écris jamais dans `00-Index/AUTO-INDEX.md`, `00-Index/QUALITE.md` ni les MOC générés de ULBVault.
-- **Source de vérité** : Synapse (`profile.toml`, `sy status`, `sy doctor`, écran Réglages de l'app), dépôt `9Chrk/synapse`. L'ancien pipeline Python `kb` n'existe plus : ne le relance jamais.
+## 4. Économie de tokens
+
+- Fichier de plus de 150 lignes : localiser d'abord avec `rg`, puis lire la plage utile seulement.
+- Sorties bruyantes (build, install, tests) tronquées : `| tail -n 40`.
+- Zéro bavardage : droit au code, aux commandes, aux résultats.
+- Effort proportionnel : tâche simple → directement ; architecture, refactor, bug complexe → plan d'abord.
+- Exploration ou audit en parallèle : sous-agents à périmètre strict et contexte minimal (`subagent-model-routing.md`).
+
+## 5. Skills
+
+- **Y penser** : si une skill installée correspond à la situation, je l'utilise ; je n'en cherche pas une pour le principe.
+- Je l'annonce en début de réponse : `[Skill: systematic-debugging]`.
+- Skill maison : préfixe `9chrk-`, créée avec `9chrk-skill-forge` (ou `writing-skills`). Détails : `skills.md`.
+
+## 6. Navigateur et web : headless uniquement
+
+- Jamais de Computer Use visuel (clics par coordonnées, captures d'écran en boucle pour naviguer).
+- `agent-browser` en **headless** via l'arbre d'accessibilité (`snapshot`, refs `@e…`) ; `playwright-cli` en secours. Je ne prends jamais le contrôle du navigateur actif.
+- Appeler l'API directement (`curl`, script) plutôt que simuler l'interface.
+- Fenêtre visible (`--headed`) seulement sur demande explicite.
+
+## 7. Mémoire Obsidian (Synapse)
+
+- Capture **automatique** par les hooks `sy-*` (`sy-capture.sh` sur `Stop`, `PreCompact`, `SessionEnd`) : rien à demander.
+- J'écris à la main seulement si une information utile échappe à la capture, et **jamais en silence** : je dis où j'écris et je montre ce que j'ai écrit. Détails : `obsidian.md`.
+- Source de vérité : Synapse (`sy status`, `sy doctor`), dépôt `9Chrk/synapse`. Le pipeline Python `kb` n'existe plus.
