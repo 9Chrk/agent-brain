@@ -6,6 +6,27 @@
 
 # Arborescence — Python
 
+## Architecture
+
+```mermaid
+flowchart TB
+    app["app — config, __main__"]
+    subgraph modules["modules/‹feature› — le moteur"]
+        direction TB
+        view["view.py"] --> controller["controller.py"] --> model["model.py — Protocol"]
+    end
+    infra["infra — sqlite3, httpx"]
+    core["core — sans I/O"]
+    app --> view
+    app --> infra
+    model --> core
+    infra -. implémente les Protocol .-> model
+```
+
+## Fichiers
+
+L’arbre ci-dessous décrit les fichiers ; il ne remplace pas le diagramme d’architecture (decisions-v2 § K).
+
 ```text
 {{PAQUET}}/
 ├── pyproject.toml               # Métadonnées, extras [dev], config ruff / mypy / pytest / import-linter
