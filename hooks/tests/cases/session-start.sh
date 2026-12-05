@@ -12,7 +12,9 @@ SY_BIN="$SANDBOX/sy" t "fiche Synapse incluse" sy-session-start session-start.js
 mkdir -p "$REPO/.agent-brain" && : >"$REPO/.agent-brain/exempt"
 t "projet exempté signalé" sy-session-start session-start.json 0 "EXEMPTÉ"
 SY_CHILD=1 t_not "agent enfant : silence" sy-session-start session-start.json "Branche"
-unset AGENT_BRAIN_NO_PULL
+# Sous le sh de macOS (bash 3.2), une affectation placée devant un appel de fonction
+# persiste après l'appel : on remet donc à zéro les variables posées plus haut.
+unset AGENT_BRAIN_NO_PULL SY_CHILD SY_BIN
 git init -q --bare -b main "$SANDBOX/brain.git" && git clone -q "$SANDBOX/brain.git" "$SANDBOX/clone" 2>/dev/null
 git -C "$SANDBOX/clone" -c user.email=t@e -c user.name=t commit -q --allow-empty -m one && git -C "$SANDBOX/clone" push -q origin HEAD:main 2>/dev/null
 rm -rf "$AGENTS_HOME" && git clone -q -b main "$SANDBOX/brain.git" "$AGENTS_HOME" 2>/dev/null
