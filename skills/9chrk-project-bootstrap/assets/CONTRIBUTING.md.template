@@ -1,0 +1,17 @@
+# Contribuer à {{NOM_REPO}}
+
+## Avant de commencer
+- Lire `AGENTS.md` (stack, commandes, conventions) et `docs/plan/` (tâches en cours : ne pas reprendre une tâche déjà prise).
+- Une tâche = une branche = une pull request. Jamais de travail direct sur `main`.
+
+## Règles
+- Code en anglais ; commentaires, docstrings, documentation et commits en français.
+- Une docstring par fonction. Fichier ≤ 300 lignes, fonction ≤ 50 lignes.
+- Commits petits et fréquents, message d'une à deux phrases.
+- Toute décision structurante fait l'objet d'une ADR dans `docs/adr/`.
+
+## Vérifier localement
+```sh
+{{CMD_CHECK}}
+```
+La CI rejoue les mêmes vérifications, mais c'est la commande locale qui fait foi.

@@ -1,0 +1,9 @@
+# Journal des modifications
+
+Toutes les modifications notables de {{NOM_REPO}} sont consignées ici.
+Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions selon [SemVer](https://semver.org/lang/fr/).
+
+## [Non publié]
+
+### Ajouté
+- Initialisation du projet ({{DATE}}).

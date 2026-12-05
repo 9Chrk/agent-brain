@@ -1,0 +1,40 @@
+# {{NOM_REPO}}
+
+![Licence](https://img.shields.io/badge/licence-{{LICENCE}}-374151?style=flat-square)
+
+{{NOM_REPO}} est **{{PITCH_EN_UNE_PHRASE}}**.
+
+> Gabarit de secours : réécrire ce README avec la skill `9chrk-readme-writer`.
+
+---
+
+## 📖 Sommaire
+
+- [✨ Fonctionnalités](#fonctionnalites)
+- [📦 Installation](#installation)
+- [🧪 Vérifications](#verifications)
+- [📄 Licence](#licence)
+
+<a id="fonctionnalites"></a>
+## ✨ Fonctionnalités
+
+{{FONCTIONNALITES}}
+
+<a id="installation"></a>
+## 📦 Installation
+
+```sh
+{{CMD_INSTALL}}
+```
+
+<a id="verifications"></a>
+## 🧪 Vérifications
+
+```sh
+{{CMD_CHECK}}
+```
+
+<a id="licence"></a>
+## 📄 Licence
+
+{{LICENCE}} — voir [LICENSE](LICENSE). Historique : [CHANGELOG](CHANGELOG.md). Contribuer : [CONTRIBUTING](CONTRIBUTING.md).
