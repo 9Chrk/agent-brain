@@ -49,7 +49,7 @@
 - **Confidentialité absolue** : n'écris **jamais** de tokens OAuth, mots de passe, clés API, cookies de session ou données bancaires dans `personal-vault`.
 - **Confirmation discrète** : ajoute simplement une petite mention entre crochets en fin de réponse uniquement lorsqu'une note a été enregistrée (ex. `[PersonalVault mis à jour]`).
 
-## 10. Pipeline automatique Obsidian (Synapse `vk`)
-- La capture est **automatique** : les hooks Stop / PreCompact / SessionEnd (`~/.agents/hooks/vk-capture.sh`) envoient la session à Synapse, qui extrait les faits durables et les récaps vers les coffres. Pas besoin de demander à l'utilisateur s'il faut « ajouter au coffre ».
+## 10. Pipeline automatique Obsidian (Synapse `sy`)
+- La capture est **automatique** : les hooks Stop / PreCompact / SessionEnd (`~/.agents/hooks/sy-capture.sh`) envoient la session à Synapse, qui extrait les faits durables et les récaps vers les coffres. Pas besoin de demander à l'utilisateur s'il faut « ajouter au coffre ».
 - Les §8 et §9 restent valables pour les décisions importantes, mais n'écris jamais dans `00-Index/AUTO-INDEX.md`, `00-Index/QUALITE.md` ni les MOC générés de ULBVault.
-- **Source de vérité** : Synapse (`profile.toml`, `vk status`, `vk doctor`, écran Réglages de l'app), dépôt `9Chrk/synapse`. L'ancien pipeline Python `kb` n'existe plus : ne le relance jamais.
+- **Source de vérité** : Synapse (`profile.toml`, `sy status`, `sy doctor`, écran Réglages de l'app), dépôt `9Chrk/synapse`. L'ancien pipeline Python `kb` n'existe plus : ne le relance jamais.
