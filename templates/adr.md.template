@@ -1,0 +1,52 @@
+---
+id: ADR-{{NUMERO}}
+titre: {{TITRE}}
+statut: proposé            # proposé | accepté | remplacé par ADR-NNNN | abandonné
+date: {{DATE}}
+decideurs: {{DECIDEURS}}
+---
+
+<!--
+  Décision d’architecture → docs/adr/{{NUMERO}}-{{SLUG}}.md (ex. docs/adr/0003-stockage-sqlite.md).
+  Obligatoire pour toute décision structurante (stack, découpage en modules, persistance, contrat d’API,
+  dépendance majeure). Un ADR accepté ne se réécrit pas : on en crée un nouveau qui le remplace et on
+  met à jour le statut de l’ancien. Court : une page.
+
+  Placeholders :
+    {{NUMERO}}      Numéro sur 4 chiffres, suivant le plus grand de docs/adr/
+    {{SLUG}}        Titre en kebab-case, sans accents
+    {{TITRE}}       Décision formulée en une phrase nominale (« Stockage local en SQLite »)
+    {{DATE}}        AAAA-MM-JJ
+    {{DECIDEURS}}   Qui a tranché (moi, ou moi + collaborateur)
+  Les autres placeholders sont locaux à leur section.
+-->
+
+# ADR-{{NUMERO}} · {{TITRE}}
+
+## Contexte
+
+{{CONTEXTE}}
+<!-- Le problème, les contraintes (perf, plateformes, délais), ce qui force à décider maintenant. -->
+
+## Options envisagées
+
+| Option | Pour | Contre |
+| --- | --- | --- |
+| **{{OPTION_A}}** | {{POUR_A}} | {{CONTRE_A}} |
+| {{OPTION_B}} | {{POUR_B}} | {{CONTRE_B}} |
+| {{OPTION_C}} | {{POUR_C}} | {{CONTRE_C}} |
+
+## Décision
+
+Nous retenons **{{OPTION_A}}**, parce que {{RAISON_PRINCIPALE}}.
+
+## Conséquences
+
+- **Positives** : {{CONSEQUENCES_POSITIVES}}
+- **Négatives / dettes acceptées** : {{CONSEQUENCES_NEGATIVES}}
+- **À faire** : {{TACHES}} <!-- tâches T-NNN créées dans docs/plan/a-faire.md -->
+
+## Liens
+
+- Constat d’origine : {{C-NNN ou —}}
+- Remplace / remplacé par : {{ADR-NNNN ou —}}
