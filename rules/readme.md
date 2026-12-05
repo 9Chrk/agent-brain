@@ -33,14 +33,14 @@ Titres H2 préfixés d'un emoji, chacun précédé d'une ancre sans accents `<a 
 | `🧰 Prérequis` | versions exactes |
 | `📦 Installation` | commandes copiables |
 | `▶️ Lancement` / `🎮 Utilisation` | comment s'en servir |
-| `🧱 Architecture` | modules, couches MVC, rôle des fichiers clés |
-| `📂 Structure du projet` | arborescence `text` commentée, commentaires alignés |
+| `🧱 Architecture` | diagramme Mermaid (`diagrammes.md`) + modules, couches MVC, rôle des fichiers clés |
+| `📂 Structure du projet` | arborescence `text` commentée, commentaires alignés (ne remplace pas le diagramme) |
 | `🧪 Tests` / `Vérifications` | commandes locales exactes (`check`) |
 | `❗ Problèmes fréquents` | H3 = symptôme (souvent le message d'erreur en `code`), paragraphe = cause + correctif |
 | `🤝 Contribuer` | lien vers `CONTRIBUTING.md` et `CHANGELOG.md` |
 | `📜 Licence` | une phrase + lien vers `LICENSE` |
 
-**Optionnelles** (seulement si le projet en a besoin) : `⚙️ Configuration`, `🗃️ Données et persistance`, `🧬 Flux général` (schéma ASCII), `🔌 API` (seulement s'il y a une API), `🎨 Direction artistique` (projets avec front : palette au format figé de `art-direction.md` §11, lien vers `docs/design/DA.md`), `🗺️ Feuille de route`, `📄 Documentation`, `🔗 Dépôts liés`.
+**Optionnelles** (seulement si le projet en a besoin) : `⚙️ Configuration`, `🗃️ Données et persistance`, `🧬 Flux général` (`sequenceDiagram` ou `flowchart` Mermaid), `🔌 API` (seulement s'il y a une API), `🎨 Direction artistique` (projets avec front : palette au format figé de `art-direction.md` §11, lien vers `docs/design/DA.md`), `🗺️ Feuille de route`, `📄 Documentation`, `🔗 Dépôts liés`.
 
 ❌ Section « API » vide pour une app sans API · ❌ section « Captures » sans capture.
 
@@ -48,7 +48,7 @@ Titres H2 préfixés d'un emoji, chacun précédé d'une ancre sans accents `<a 
 
 - Typographie française : apostrophe `’`, guillemets « », tiret cadratin `—`, point médian `·`.
 - **Tableaux** pour toute liste à deux colonnes ou plus.
-- Schémas en ASCII dans un bloc ```` ```text ````.
+- Architecture et flux en **Mermaid**, jamais en ASCII (`diagrammes.md`).
 - Phrases courtes, concrètes, au présent ; on nomme les vrais fichiers et les vraies commandes.
 
 ## 5. Fichiers toujours présents
