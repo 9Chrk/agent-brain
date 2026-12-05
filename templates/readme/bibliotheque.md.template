@@ -80,6 +80,23 @@
 
 {{DESCRIPTION_ARCHITECTURE}} Seul `{{POINT_ENTREE_PUBLIC}}` est exporté ; tout le reste est privé au paquet.
 
+```mermaid
+classDiagram
+    class PublicApi {
+        +entry_point(input) Result
+    }
+    class Model {
+        -invariants
+        +apply(rule)
+    }
+    class Port {
+        <<interface>>
+        +load() Data
+    }
+    PublicApi --> Model : utilise
+    Model --> Port : dépend de
+```
+
 <a id="structure-du-projet"></a>
 
 ## 📂 Structure du projet
