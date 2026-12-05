@@ -43,7 +43,7 @@ flowchart LR
     model --> core
     infra -. implémente les ports .-> model
     infra --> core
-    subgraph feature["modules/&lt;feature&gt; (accès via index)"]
+    subgraph feature["modules/feature (accès via index)"]
         view
         controller
         model
