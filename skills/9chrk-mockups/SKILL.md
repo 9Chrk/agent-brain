@@ -19,8 +19,10 @@ d'abord.
 
 ## Procédure
 
-1. **Lister les parcours** à partir de la spec : pour chacun, les écrans dans l'ordre, et pour chaque écran
-   ses états (défaut, vide, chargement, erreur, **après action**). Le faire valider en une liste courte.
+1. **Cartographier les parcours** à partir de la spec, en **diagramme Mermaid** (`flowchart` écran →
+   écran avec les actions sur les flèches ; `stateDiagram-v2` pour les états d'un écran : défaut, vide,
+   chargement, erreur, **après action**), dans `docs/design/maquettes/README.md` (skill `9chrk-diagrams`).
+   Le faire valider ; chaque nœud deviendra une maquette.
 2. **Générer les variables CSS** : `node "$MOCKUPS/tokens-css.mjs"` → `docs/design/maquettes/tokens.css`.
 3. **Écrire une maquette HTML statique par écran** dans `docs/design/maquettes/<ecran>.html`, à partir de
    `assets/maquette-modele.html` :
@@ -48,6 +50,7 @@ d'abord.
 - Les données affichées dans les captures sont des données de démonstration.
 
 ## Critères de sortie
+- [ ] Carte des parcours en Mermaid (valide, `mermaid-check.mjs`) ; chaque nœud a sa maquette.
 - [ ] Chaque parcours de la spec a ses écrans et leurs états, en HTML utilisant les tokens.
 - [ ] Captures générées pour tous les breakpoints et thèmes, relues.
 - [ ] `docs/design/maquettes/README.md` en `status: validée` par l'utilisateur.

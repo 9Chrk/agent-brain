@@ -14,6 +14,15 @@ themes: [clair]
 - **Public et émotion visée** :
 - **À la première seconde, on comprend que** : (décision G5)
 
+## 1 bis. Parcours principaux
+Les parcours qui portent l'intention, en diagramme Mermaid (jamais en ASCII) :
+
+```mermaid
+flowchart LR
+  A[Arrivée] --> B[Action principale]
+  B --> C[Résultat visible]
+```
+
 ## 2. Références retenues
 | Référence | Lien | Ce qu'on prend | Ce qu'on rejette |
 |---|---|---|---|

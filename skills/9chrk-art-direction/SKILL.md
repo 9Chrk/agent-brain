@@ -19,7 +19,8 @@ ne jamais confondre :
    minimaliste, esprit Apple, touche futuriste ; sobriété et beauté ; jamais d'effets « sloppy » (points
    lumineux, gloss partout) ni de pages surchargées.
 2. **Cadrer l'intention** en un tour : à qui sert le produit, quelle émotion, 3 adjectifs proposés + 3
-   anti-adjectifs. Tu proposes, l'utilisateur corrige.
+   anti-adjectifs, et les **parcours principaux en diagramme Mermaid** (`flowchart` des écrans, skill
+   `9chrk-diagrams`) pour que la DA serve ces parcours. Tu proposes, l'utilisateur corrige.
 3. **Proposer 3 à 6 références réelles** (format et règles : `references/references-et-themes.md`), puis
    **attendre** sa sélection et ses propres références. Ne pas avancer sur la palette avant.
 4. **Thèmes** : appliquer la règle — logiciel pro pour clients/entreprises = **clair uniquement, pas de
