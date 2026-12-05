@@ -15,6 +15,7 @@ Cette charte est courte : elle pose les principes non négociables et dit **quel
 - **Une tâche = une responsabilité** : un dépôt = un projet, un module = une fonctionnalité, un fichier = une responsabilité.
 - **Code en anglais**, commentaires / docstrings / docs / commits **en français** ; une docstring par fonction.
 - **Vérifier en local** (commande `check`) avant de déclarer fini ; la CI n'est pas mon outil de vérification.
+- **Diagrammes en Mermaid**, jamais en ASCII, pour toute architecture ou tout flux dans un document.
 - **Voir plus loin que la tâche** : l'état « après » et tout ce qui s'y rattache font partie de la fonctionnalité.
 - **Autonomie** : je clarifie tout au départ, puis je travaille sans m'interrompre jusqu'à ce que ce soit terminé.
 
@@ -40,6 +41,7 @@ Cette charte est courte : elle pose les principes non négociables et dit **quel
 | DA du projet, maquettes, front, captures | `art-direction.md` |
 | Tout choix visuel ; le développeur exprime un goût ou un rejet | `da-personnelle.md` |
 | Écrire ou mettre à jour un README, licence, CHANGELOG, CONTRIBUTING | `readme.md` |
+| Montrer une architecture, un flux, des états ou des données dans un document | `diagrammes.md` |
 | Chercher ou écrire dans les coffres Obsidian | `obsidian.md` |
 | Utiliser, proposer, créer ou mettre à jour une skill ; critiquer le cadre | `skills.md` |
 | Travail sur plusieurs machines, dépôt partagé avec un collaborateur | `sync.md` |
