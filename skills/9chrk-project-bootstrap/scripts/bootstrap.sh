@@ -22,7 +22,7 @@ Usage : bootstrap.sh --stack STACK [options] [DOSSIER]
   --description TEXTE  pitch en une phrase (README)
   --author NOM         titulaire du copyright (défaut : git config user.name)
   --license ID         MIT par défaut ; autre ID : fournir --license-file
-  --license-file F     texte de licence à utiliser (placeholders {{ANNEE}}, {{AUTEUR}})
+  --license-file F     texte de licence à utiliser (placeholders {{ANNEE}}, {{AUTEUR}} ou {{TITULAIRE}})
   --migrate            audit seul : liste les écarts d'un projet existant, n'écrit rien
   --apply              applique sur un projet existant (après accord explicite)
   --dry-run            montre ce qui serait créé, sans rien écrire
@@ -69,6 +69,9 @@ write_map() {
     printf 'NOM_DU_PROJET\t%s\nNOM_REPO\t%s\nNOM_PROJET\t%s\n' "$NAME" "$NAME" "$NAME"
     printf 'NOM_PAQUET\t%s\nANNEE\t%s\nDATE\t%s\n' "$pkg" "$(date +%Y)" "$(date +%Y-%m-%d)"
     printf 'AUTEUR\t%s\nLICENCE\t%s\nSTACK\t%s\n' "$AUTHOR" "$LICENSE_ID" "$STACK"
+    # Noms utilisés par les gabarits de templates/ (LICENSE.MIT, CHANGELOG, CONTRIBUTING, AGENTS.md).
+    printf 'TITULAIRE\t%s\nSLUG_DEPOT\t%s\nVERSION\t%s\n' "$AUTHOR" "$NAME" "0.1.0"
+    printf 'PHASE_COURANTE\t%s\nSTATUT_CADRE\t%s\n' "0 · Cadrage" "cadre complet (non exempté)"
     [ -n "$DESCRIPTION" ] && printf 'PITCH_EN_UNE_PHRASE\t%s\nDESCRIPTION\t%s\n' "$DESCRIPTION" "$DESCRIPTION"
     printf 'LANGAGE_ET_VERSION\t%s\nCMD_INSTALL\t%s\nCMD_TEST\t%s\n' "$S_LANG" "$S_INSTALL" "$S_TEST"
     printf 'CMD_BUILD\t%s\nCMD_LINT\t%s\nCMD_CHECK\t%s\n' "$S_BUILD" "$S_LINT" "sh scripts/check.sh"
