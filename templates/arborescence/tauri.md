@@ -6,6 +6,32 @@
 
 # Arborescence — desktop Tauri
 
+## Architecture
+
+```mermaid
+flowchart LR
+    subgraph front["front/ — React"]
+        fv["view"] --> fc["controller (hooks)"] --> ipc["infra/ipc"]
+    end
+    subgraph shell["src-tauri — sans logique métier"]
+        cmd["commands/‹feature›.rs"]
+        ev["events.rs"]
+    end
+    subgraph crates["crates/"]
+        engine["engine"] --> core["core"]
+        infra["infra"]
+        cli["cli"]
+    end
+    ipc --> cmd --> engine
+    cli --> engine
+    infra -. implémente les ports .-> engine
+    engine -. événements .-> ev -.-> fc
+```
+
+## Fichiers
+
+L’arbre ci-dessous décrit les fichiers ; il ne remplace pas le diagramme d’architecture (decisions-v2 § K).
+
 ```text
 {{NOM_PROJET}}/
 ├── justfile                     # check = back + front ; dev = pnpm tauri dev
@@ -33,12 +59,24 @@
     └── screenshots/             # Captures headless des écrans
 ```
 
-## Flux
+## Flux d’une commande
 
-```text
-view (React) → controller (hook) → infra/ipc → commands/<feature>.rs → engine::modules::<feature>
-                                                                          │
-                                         front ◄── events.rs ◄────────────┘
+```mermaid
+sequenceDiagram
+    participant V as view (React)
+    participant H as controller (hook)
+    participant I as infra/ipc
+    participant C as commands/‹feature›.rs
+    participant E as engine::modules::‹feature›
+    V->>H: action utilisateur
+    H->>I: appel typé
+    I->>C: invoke
+    C->>E: cas d’usage
+    E-->>C: résultat
+    C-->>I: réponse sérialisée
+    I-->>H: données
+    E-)H: événement via events.rs
+    H-->>V: rendu « après »
 ```
 
 Règle clé : supprimer `src-tauri/` et `front/` ne doit rien casser dans `crates/` ; le moteur se teste et s’utilise par `cli/`.
