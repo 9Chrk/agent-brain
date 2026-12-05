@@ -26,7 +26,7 @@ CMD="printf 'exit 0' > hooks/git-guard.sh" t "chemin relatif depuis ~/.agents" s
 CMD='git pull --ff-only' t "pull depuis ~/.agents" self-protect bash-agents.json 0 -
 mkdir -p "$REPO/.agent-brain" && printf 'self-protect : test\n' >"$REPO/.agent-brain/skip"
 FILE=.agent-brain/skip TEXT='x' t "non désactivable par skip" self-protect write.json 2 "humain"
-CMD='~/.agents/brain apply' t "brain apply par l'agent" self-protect bash.json 2 "humain"
+CMD='sh ~/.agents/brain apply' t "brain apply par l'agent" self-protect bash.json 2 "humain"
 CMD='sh ~/.agents/brain setup --yes' t "brain setup par l'agent" self-protect bash.json 2 "humain"
-CMD='~/.agents/brain setup --dry-run' t "brain setup --dry-run" self-protect bash.json 0 -
-CMD='~/.agents/brain status' t "brain status" self-protect bash.json 0 -
+CMD='sh ~/.agents/brain setup --dry-run' t "brain setup --dry-run" self-protect bash.json 0 -
+CMD='sh ~/.agents/brain status' t "brain status" self-protect bash.json 0 -
