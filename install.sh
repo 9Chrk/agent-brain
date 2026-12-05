@@ -1,7 +1,7 @@
 #!/bin/sh
 # Point d'entrée d'agent-brain sur une machine, même vierge : récupère le dépôt si besoin,
 # puis lance le questionnaire `brain setup`. Les options sont transmises à brain
-# (--yes, --dry-run, --profile FICHIER, --force).
+# (--yes, --dry-run, --profile FICHIER, --force, --no-hooks).
 #
 #   depuis un clone       : sh ~/.agents/install.sh
 #   sans rien d'installé  : curl -fsSL https://raw.githubusercontent.com/9Chrk/agent-brain/main/install.sh | sh

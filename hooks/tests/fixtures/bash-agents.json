@@ -1,0 +1,1 @@
+{"session_id":"s1","transcript_path":null,"hook_event_name":"PreToolUse","cwd":"@AGENTS@","permission_mode":"default","tool_name":"Bash","tool_input":{"command":"@CMD@"},"tool_use_id":"t1"}

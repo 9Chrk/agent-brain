@@ -1,0 +1,98 @@
+# {{NOM_REPO}}
+
+![Licence](https://img.shields.io/badge/licence-{{LICENCE}}-374151?style=flat-square)
+
+{{NOM_REPO}} est **{{PITCH_EN_UNE_PHRASE}}**.
+
+> Gabarit de secours : réécrire ce README avec la skill `9chrk-readme-writer` (bannière, captures, DA).
+
+---
+
+## 📖 Sommaire
+
+- [Fonctionnalités](#fonctionnalites)
+- [Prérequis](#prerequis)
+- [Installation](#installation)
+- [Utilisation](#utilisation)
+- [Architecture](#architecture)
+- [Structure du dépôt](#structure-du-depot)
+- [Vérifications](#verifications)
+- [Feuille de route](#feuille-de-route)
+- [Licence](#licence)
+
+<a id="fonctionnalites"></a>
+
+## ✨ Fonctionnalités
+
+{{FONCTIONNALITES}}
+
+<a id="prerequis"></a>
+
+## 🧰 Prérequis
+
+{{LANGAGE_ET_VERSION}}
+
+<a id="installation"></a>
+
+## 📦 Installation
+
+```sh
+{{CMD_INSTALL}}
+```
+
+<a id="utilisation"></a>
+
+## 🚀 Utilisation
+
+{{UTILISATION}}
+
+<a id="architecture"></a>
+
+## 🧬 Architecture
+
+```mermaid
+flowchart LR
+  App[app : composition] --> Modules
+  subgraph Modules["modules (une fonctionnalité chacun)"]
+    M1[module exemple]
+  end
+  Modules --> Core[(core : types et règles pures)]
+  Infra[infra : base, HTTP, fichiers] -.implémente les ports.-> Modules
+```
+
+À compléter à chaque nouveau module (skill `9chrk-diagrams`).
+
+<a id="structure-du-depot"></a>
+
+## 📂 Structure du dépôt
+
+```text
+src/
+├── core/       # noyau partagé sans I/O
+├── modules/    # une fonctionnalité = un module (model / controller / view / tests / index)
+├── infra/      # adaptateurs (base, HTTP, fichiers)
+└── app/        # composition et point d'entrée
+docs/
+├── plan/       # plan multi-agents et phases
+└── adr/        # décisions d'architecture
+```
+
+<a id="verifications"></a>
+
+## 🧪 Vérifications
+
+```sh
+{{CMD_CHECK}}
+```
+
+<a id="feuille-de-route"></a>
+
+## 🗺️ Feuille de route
+
+Phases et critères de sortie : [docs/plan/phases.md](docs/plan/phases.md).
+
+<a id="licence"></a>
+
+## 📄 Licence
+
+{{LICENCE}} — voir [LICENSE](LICENSE). Historique : [CHANGELOG](CHANGELOG.md). Contribuer : [CONTRIBUTING](CONTRIBUTING.md).

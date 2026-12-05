@@ -14,10 +14,10 @@ jobs:
       - name: Syntaxe des scripts shell (POSIX sh)
         run: for f in brain install.sh hooks/*.sh tests/*.sh; do sh -n "$f"; done
       - name: JSON valide
-        run: jq empty .skill-lock.json
+        run: for f in hooks/*.json .skill-lock.json; do jq empty "$f"; done
       - name: Aucun chemin legacy dans la configuration
         run: |
-          if grep -rnE 'agent-config/|legacy/|lifecycle\.sh|python3 -m kb|install-vk-hooks|install-sy-hooks' charter hooks templates rules brain install.sh; then
+          if grep -rnE 'agent-config/|legacy/|lifecycle\.sh|python3 -m kb|install-vk-hooks' charter hooks templates rules brain install.sh; then
             echo "chemin obsolète trouvé" >&2; exit 1
           fi
       - name: Installation de bout en bout dans un HOME jetable

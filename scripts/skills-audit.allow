@@ -1,0 +1,8 @@
+# Liste blanche des constats de scripts/skills-audit.sh déjà relus et acceptés.
+# Format : un emplacement par ligne, "skill/chemin/relatif:ligne", suivi
+# éventuellement d'un espace et d'une justification en commentaire.
+# Les numéros de ligne sont stables tant que la skill reste épinglée : après
+# une mise à jour, chaque entrée doit être relue et réécrite si besoin.
+#
+# Exemple :
+# agent-browser/SKILL.md:42  # installation officielle documentée, non exécutée par l'agent

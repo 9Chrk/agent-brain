@@ -34,7 +34,7 @@ echo "── profil minimal, machine vierge"
 newhome 1
 brain apply --profile "$ROOT/profiles/minimal.conf" >"$T/out1" 2>&1 || { cat "$T/out1"; exit 1; }
 check "CLAUDE.md relié à la charte générée" '[ "$(readlink "$H/.claude/CLAUDE.md")" = "$ROOT/build/AGENTS.md" ]'
-check "charte de base : 6 sections numérotées" '[ "$(grep -c "^## [0-9]" "$ROOT/build/AGENTS.md")" = 6 ]'
+check "charte de base : 5 sections numérotées" '[ "$(grep -c "^## [0-9]" "$ROOT/build/AGENTS.md")" = 5 ]'
 check "aucune variable non rendue" '! grep -q "{{AGENTS_HOME}}\|{{AGENT_VAULT\|{{PERSONAL_VAULT\|{{CLIENTS" "$ROOT/build/AGENTS.md"'
 check "skills reliées au sous-ensemble choisi" '[ "$(readlink "$H/.claude/skills")" = "$ROOT/build/skills" ] && [ -f "$H/.claude/skills/systematic-debugging/SKILL.md" ] && [ ! -e "$H/.claude/skills/design" ]'
 check "Codex non touché" '[ ! -e "$H/.codex" ]'
@@ -43,13 +43,15 @@ check "pas de coffre créé" '[ ! -e "$H/Obsidian" ]'
 echo "── profil complet (Claude + Codex, coffres neufs, Synapse, MCP)"
 newhome 2
 brain apply --profile "$ROOT/profiles/complet.conf" >"$T/out2" 2>&1 || { cat "$T/out2"; exit 1; }
-check "charte complète : 11 sections" '[ "$(grep -c "^## [0-9]" "$ROOT/build/AGENTS.md")" = 11 ]'
+check "charte complète : 12 sections" '[ "$(grep -c "^## [0-9]" "$ROOT/build/AGENTS.md")" = 12 ]'
 check "chemin du coffre rendu dans la charte" 'grep -q "~/Obsidian/AgentVault" "$ROOT/build/AGENTS.md"'
 check "Codex : AGENTS.md et skills (toutes)" '[ -L "$H/.codex/AGENTS.md" ] && [ "$(readlink "$H/.codex/skills")" = "$ROOT/skills" ]'
 check "coffre technique créé depuis le gabarit" '[ -f "$H/Obsidian/AgentVault/00-Index/MEMORY.md" ] && [ -d "$H/Obsidian/AgentVault/03-Debug-Runbooks" ] && [ ! -e "$H/Obsidian/AgentVault/01-Projets/.gitkeep" ]'
 check "coffre personnel créé" '[ -f "$H/Obsidian/PersonalVault/01-Cours/index-cours.md" ]'
 check "hooks Claude : format + capture" 'jq -e ".hooks.PostToolUse and .hooks.Stop and .hooks.SessionEnd and .hooks.SessionStart" "$H/.claude/settings.json" >/dev/null'
-check "sans sy, pas de garde-fou bloquant" '! jq -e ".hooks.PreToolUse" "$H/.claude/settings.json" >/dev/null'
+check "sans sy, pas de garde-fou sy-guard" '! grep -q "sy-guard" "$H/.claude/settings.json" "$H/.codex/hooks.json"'
+check "garde-fous du gabarit branchés en place" 'jq -e "[.hooks.PreToolUse[].hooks[].command] | any(contains(\"$ROOT/hooks/git-guard.sh'\''\"))" "$H/.claude/settings.json" >/dev/null'
+check "Codex : garde-fous avec --client codex" 'grep -q "git-guard.sh'\'' --client codex" "$H/.codex/hooks.json"'
 check "hooks Codex" 'jq -e ".hooks.Stop[0].hooks[0].command | contains(\"--client codex\")" "$H/.codex/hooks.json" >/dev/null'
 check "MCP Codex ajouté" 'grep -q "^\[mcp_servers.obsidian\]" "$H/.codex/config.toml" && grep -q "^\[mcp_servers.personal-vault\]" "$H/.codex/config.toml"'
 check "avertissement sy affiché" 'grep -q "sy introuvable" "$T/out2"'
@@ -89,9 +91,9 @@ check "liens repointés vers la nouvelle charte" '[ "$(readlink "$H/.claude/CLAU
 
 echo "── questionnaire interactif (réponses au clavier simulées)"
 newhome 5
-# clients=Claude, règles=2 (browser), mémoire=2 (agent), dossier, nom, git, extras, MCP=2 (non), Synapse=1 (non),
-# packs=1 4, format=2 (non), confirmer=Entrée
-printf '1\n2\n2\n\n\n\n\n2\n1\n1 4\n2\n\n' >"$T/answers"
+# clients=Claude, règles=3 (browser), mémoire=2 (agent), dossier, nom, git, extras, MCP=2 (non), Synapse=1 (non),
+# packs=2 5 (method git), hooks=rien, confirmer=Entrée
+printf '1\n3\n2\n\n\n\n\n2\n1\n2 5\nrien\n\n' >"$T/answers"
 env -i HOME="$H" PATH="$BIN" TMPDIR="$T" NO_COLOR=1 AGENTS_HOME="$ROOT" BRAIN_TTY="$T/answers" sh "$ROOT/brain" setup >"$T/out6" 2>&1 </dev/null || { tail -n 30 "$T/out6"; fail "setup interactif"; }
 P="$H/.config/agent-brain/profile.conf"
 check "profil écrit" '[ -f "$P" ]'
@@ -112,8 +114,8 @@ printf 'CLIENTS="claude"\nCHARTER="core maison"\nSKILLS="other"\nHOOKS=""\nMEMOR
 env -i HOME="$H" PATH="$BIN" TMPDIR="$T" NO_COLOR=1 sh "$R2/brain" apply --profile "$T/p8" >"$T/out9" 2>&1 || cat "$T/out9"
 check "pack other installé" '[ -f "$H/.claude/skills/ma-nouvelle-skill/SKILL.md" ]'
 check "règle maison dans la charte, marqueurs retirés" 'grep -q "^## [0-9]*\. Règle maison" "$R2/build/AGENTS.md" && ! grep -q "brain:" "$R2/build/AGENTS.md"'
-# clients=Claude, règles=3 (maison), mémoire=aucune, packs=9 (other), format=non, confirmer
-printf '1\n3\n1\n9\n2\n\n' >"$T/answers2"
+# clients=Claude, règles=4 (maison), mémoire=aucune, packs=10 (other), hooks=rien, confirmer
+printf '1\n4\n1\n10\nrien\n\n' >"$T/answers2"
 newhome 8
 env -i HOME="$H" PATH="$BIN" TMPDIR="$T" NO_COLOR=1 BRAIN_TTY="$T/answers2" sh "$R2/brain" setup --dry-run >"$T/out10" 2>&1 || { tail -n 20 "$T/out10"; fail "setup avec nouveautés"; }
 check "questionnaire : règle maison et pack other proposés" 'grep -q "Règle maison" "$T/out10" && grep -q "Autres skills" "$T/out10"'

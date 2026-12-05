@@ -1,0 +1,35 @@
+name: Audit des skills
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'skills/**'
+      - '.skill-lock.json'
+      - '.gitattributes'
+      - 'scripts/skills-audit*'
+      - 'scripts/lib/skills-*'
+      - '.github/workflows/skills-audit.yml'
+  pull_request:
+    paths:
+      - 'skills/**'
+      - '.skill-lock.json'
+      - '.gitattributes'
+      - 'scripts/skills-audit*'
+      - 'scripts/lib/skills-*'
+      - '.github/workflows/skills-audit.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Syntaxe des scripts d'audit (POSIX sh)
+        run: for f in scripts/skills-audit.sh scripts/lib/skills-*.sh; do sh -n "$f"; done
+      - name: Verrou des skills (JSON valide)
+        run: jq empty .skill-lock.json
+      # Audit hors --check-updates : aucun accès réseau, sort en erreur sur les cas graves.
+      - name: Audit des skills
+        run: sh scripts/skills-audit.sh

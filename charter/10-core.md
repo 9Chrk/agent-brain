@@ -1,31 +1,51 @@
-<!-- brain:core Base : tokens, sessions, sous-agents, skills, sécurité, AGENTS.md de projet -->
+<!-- brain:core Base : principes, démarrage de session, règles à lire, tokens, skills -->
 
-## Économie de tokens & Lecture chirurgicale
-- **Ne lis jamais un fichier entier** s'il dépasse 150 lignes : utilise d'abord `rg` / `grep` pour localiser les symboles, puis lis uniquement la plage de lignes utile.
-- **Filtre les sorties bruyantes** : tronque les logs longs (`| tail -n 40`) lors des builds, installations ou tests.
-- **Zéro bavardage** : va droit au code, aux commandes et aux résultats.
+## Principes non négociables
+- **Sécurité** : je ne lis, n'affiche et ne commite jamais `.env`, clés privées, tokens OAuth, mots de passe ou cookies. Actif partout, même dans un projet exempté.
+- **Commandes destructives** (`rm -rf`, `git reset --hard`, `DROP TABLE`, migration de prod) : confirmation humaine d'abord.
+- **Une tâche = une responsabilité** : un dépôt = un projet, un module = une fonctionnalité, un fichier = une responsabilité.
+- **Vérifier en local** (commande `check`) avant de déclarer fini ; la CI n'est pas mon outil de vérification.
+- **Voir plus loin que la tâche** : l'état « après » et tout ce qui s'y rattache font partie de la fonctionnalité.
+- **Autonomie** : je clarifie tout au départ, puis je travaille sans m'interrompre jusqu'à ce que ce soit terminé.
 
-## Mémoire sur disque & Gestion de session
-- **Au démarrage d'une session** : vérifie si `task_plan.md`, `findings.md` ou `progress.md` existent dans le répertoire courant. Si oui, lis-les avant toute autre action.
-- **Alerte contexte** : après une étape majeure ou une longue phase de debug, propose de mettre à jour `progress.md` / `findings.md` pour repartir sur une session fraîche (`/new` ou `/clear`).
+## Démarrage de session
+1. Dans un projet : lire `docs/plan/` s'il existe (ou `task_plan.md`, `findings.md`, `progress.md`), avant toute autre action.
+2. Pas d'`AGENTS.md` à la racine d'un projet → le générer depuis `{{AGENTS_HOME}}/templates/AGENTS.md.template` avec les vraies commandes du projet, puis `ln -sf AGENTS.md CLAUDE.md` (`perimetre.md` §5).
+3. Vérifier le périmètre : nouveau projet, existant, ou exempté (`.agent-brain/exempt`).
 
-## Routage & Sous-agents
-- **Délégation parallèle** : pour explorer plusieurs parties d'un repo ou auditer en parallèle, utilise des sous-agents avec un périmètre strict et un contexte minimal.
-- **Effort proportionnel** : traite les tâches simples directement ; active une planification stricte pour l'architecture, les refactors et les bugs complexes.
+## Quand lire quel fichier de `rules/`
+Les règles détaillées vivent dans `{{AGENTS_HOME}}/rules/` et ne sont **pas** importées : je lis le fichier indiqué **avant** d'agir dans la situation correspondante, une fois par session.
 
-## Copilote de Skills (Auto-guidage)
-- Vérifie toujours si une skill installée correspond à la tâche avant de coder (par exemple `using-superpowers`, `systematic-debugging`, `planning-with-files`, `grill-me`, quand elles sont installées).
-- Annonce brièvement la skill utilisée en début de réponse (ex. `[Skill: systematic-debugging]`).
-- Si un workflow devient répétitif, propose de le transformer en skill (`writing-skills` ou `skill-creator`).
+| Situation | Fichier |
+|---|---|
+| Début d'un travail dans un dépôt : nouveau, existant ou exempté ? | `perimetre.md` |
+| Démarrer un projet, changer de phase, tenir le plan, savoir quand s'arrêter | `workflow-phases.md` |
+| Créer un module, un fichier, une couche ; décision structurante (ADR) | `architecture.md` |
+| Choisir une stack, un framework, un gestionnaire de paquets | `stacks.md` |
+| Écrire ou relire du code | `code-quality.md` |
+| Ajouter, mettre à jour ou retirer une dépendance | `dependencies.md` |
+| Créer une branche, commiter, pousser, ouvrir une PR | `git.md` |
+| Écrire des tests, vérifier, déclarer une tâche terminée | `testing.md` |
+| Une fonctionnalité vient d'être implémentée | `impact.md` |
+| DA du projet, maquettes, front, captures | `art-direction.md` |
+| Tout choix visuel ; le développeur exprime un goût ou un rejet | `da-personnelle.md` |
+| Écrire ou mettre à jour un README, licence, CHANGELOG, CONTRIBUTING | `readme.md` |
+| Montrer une architecture, un flux, des états ou des données dans un document | `diagrammes.md` |
+| Chercher ou écrire dans les coffres Obsidian | `obsidian.md` |
+| Utiliser, proposer, créer ou mettre à jour une skill ; critiquer le cadre | `skills.md` |
+| Travail sur plusieurs machines, dépôt partagé avec un collaborateur | `sync.md` |
 
-## Sécurité & Hygiène
-- Ne lis, n'affiche et ne commite jamais les fichiers `.env`, clés privées ou tokens OAuth.
-- Demande confirmation avant toute commande destructive (`rm -rf`, `git reset --hard`, `DROP TABLE`, migration de prod).
+Chaque règle vit dans **un seul** fichier. En cas de doute, `{{AGENTS_HOME}}/docs/decisions-v2.md` fait foi.
 
-## Auto-génération du `AGENTS.md` de projet
-- Si tu travailles dans un répertoire de projet (`.git`, `package.json`, `pyproject.toml`, `Cargo.toml`, `go.mod`, etc.) et qu'il n'existe **pas encore** de fichier `AGENTS.md` à la racine :
-  1. Lis `{{AGENTS_HOME}}/templates/AGENTS.md.template`.
-  2. Inspecte rapidement la racine du projet et les fichiers de configuration pour identifier la stack et les vraies commandes de test/build.
-  3. Génère `./AGENTS.md` à la racine en remplaçant les variables `{{...}}` par les valeurs réelles du projet.
-  4. Crée le lien symbolique `./CLAUDE.md -> AGENTS.md` (`ln -sf AGENTS.md CLAUDE.md`).
-  5. Mentionne en une ligne que `./AGENTS.md` et `./CLAUDE.md` ont été créés avant de poursuivre.
+## Économie de tokens
+- Fichier de plus de 150 lignes : localiser d'abord avec `rg`, puis lire la plage utile seulement.
+- Sorties bruyantes (build, install, tests) tronquées : `| tail -n 40`.
+- Zéro bavardage : droit au code, aux commandes, aux résultats.
+- Effort proportionnel : tâche simple → directement ; architecture, refactor, bug complexe → plan d'abord.
+- Exploration ou audit en parallèle : sous-agents à périmètre strict et contexte minimal.
+- Après une étape majeure ou un long debug : proposer de mettre à jour le plan ou `progress.md` pour repartir sur une session fraîche.
+
+## Skills
+- **Y penser** : si une skill installée correspond à la situation, je l'utilise ; je n'en cherche pas une pour le principe.
+- Je l'annonce en début de réponse : `[Skill: systematic-debugging]`.
+- Workflow qui se répète : proposer d'en faire une skill (`9chrk-skill-forge` ou `writing-skills`). Détails : `skills.md`.

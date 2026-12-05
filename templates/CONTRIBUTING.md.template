@@ -1,0 +1,85 @@
+<!--
+  Guide de contribution → CONTRIBUTING.md à la racine.
+  Placeholders :
+    {{NOM_PROJET}}     Nom du projet
+    {{SLUG_DEPOT}}     Nom du dépôt GitHub
+    {{CMD_INSTALL}}    Installation des dépendances
+    {{CMD_CHECK}}      Vérification locale unique (format, lint, typecheck, tests, build)
+    {{CMD_TEST_CIBLE}} Lancement d’un test ciblé
+    {{STYLE_DOCSTRING}} Convention de docstring du langage (/// rustdoc, TSDoc, docstring Google…)
+-->
+
+# Contribuer à {{NOM_PROJET}}
+
+Merci de prendre le temps de contribuer. Ce guide décrit comment travailler sur le dépôt sans casser ce qui existe.
+
+## Mise en place
+
+```bash
+git clone https://github.com/9Chrk/{{SLUG_DEPOT}}.git
+cd {{SLUG_DEPOT}}
+{{CMD_INSTALL}}
+{{CMD_CHECK}}   # doit être vert avant toute modification
+```
+
+Avant de commencer, lisez `docs/plan/` : la tâche que vous visez est peut-être déjà prise (`en cours` dans `a-faire.md`). Réservez-la en suivant `docs/plan/README.md`.
+
+## Branches et pull requests
+
+- **Jamais de travail direct sur `main`.** Une branche par tâche, nommée `<auteur>/<sujet-court>` (ex. `jawad/import-csv`).
+- Une PR par tâche, petite et relisible ; ouverte en brouillon tant qu’elle n’est pas prête.
+- La description de PR dit **quoi** et **pourquoi**, liste les vérifications faites et renvoie à la tâche (`T-NNN`).
+- On ne merge sur `main` que ce qui est sûr : `{{CMD_CHECK}}` vert, CI verte, relecture faite.
+- Pas de push forcé sur une branche partagée.
+
+## Commits
+
+- **Petits et fréquents** : une fonction ou une sous-partie modifiée = un commit, puis push. Jamais de commit de plusieurs centaines de lignes.
+- Message de **une à deux phrases en français**, courtes et claires, qui disent ce que le commit change :
+  - ✅ `Ajoute l’import CSV des plannings, avec validation des colonnes obligatoires.`
+  - ❌ `fix`, `wip`, `update files`
+- Seuls des co-auteurs humains réels apparaissent dans les commits (`Co-Authored-By`).
+- `git pull` souvent : d’autres personnes ou agents travaillent en parallèle.
+
+## Code
+
+- **Code en anglais** : variables, fonctions, types, fichiers. **Documentation en français** : commentaires, docstrings, docs, commits.
+- **Une docstring par fonction** ({{STYLE_DOCSTRING}}), et un commentaire dès qu’un passage n’est pas évident. Un commentaire explique le *pourquoi*, pas le *quoi*.
+- **Une responsabilité par fichier, une fonctionnalité par module.** Fichier ≤ 300 lignes, fonction ≤ 50 lignes.
+- Architecture en modules + MVC élargi : `view → controller → model`, un module n’en importe un autre que par son point d’entrée public.
+- Front : uniquement les tokens de `docs/design/tokens.json`, aucune valeur en dur.
+- Toute décision structurante fait l’objet d’un ADR dans `docs/adr/`.
+
+## Vérifications locales
+
+Avant chaque commit :
+
+```bash
+{{CMD_CHECK}}
+```
+
+Pendant le développement, lancez d’abord le test ciblé :
+
+```bash
+{{CMD_TEST_CIBLE}}
+```
+
+La CI GitHub exécute la même commande ; elle confirme, elle ne remplace pas la vérification locale.
+
+## Tests
+
+- Le moteur (`model/`) s’écrit en TDD, couverture ≥ 90 %.
+- Un bug corrigé = un test qui le reproduit.
+- Les tests sont déterministes : pas de dépendance au réseau, à l’heure ou à l’ordre d’exécution.
+
+## Documentation
+
+Dans la même PR que le changement :
+
+- `CHANGELOG.md` si le changement est visible pour l’utilisateur ;
+- `README.md` et `docs/screenshots/` si l’interface ou l’usage change ;
+- `docs/plan/` (tâche déplacée dans `fait.md`, entrée dans `progression.md`).
+
+## Sécurité
+
+Ne commitez jamais de `.env`, clé privée, token ou mot de passe. Les variables nécessaires sont documentées dans `.env.example`. Pour signaler une faille, ouvrez une issue sans détail exploitable et demandez un canal privé.

@@ -10,6 +10,7 @@
 #
 # Options : --profile FICHIER   --dry-run   --yes (setup sans question, valeurs par défaut)
 #           --force (sauvegarde un fichier existant en .bak-<date> puis le remplace par un lien)
+#           --no-hooks (ne touche pas aux réglages de hooks des agents)
 set -eu
 
 BRAIN_DIR=$(cd "$(dirname "$0")" && pwd)
@@ -21,7 +22,7 @@ BUILD="$AGENTS_HOME/build"
 PACKS_FILE="$AGENTS_HOME/modules/skill-packs.txt"
 STAMP=$(date +%Y%m%d-%H%M%S)
 
-DRY=0 YES=0 FORCE=0 CMD="" SKILLS_LIST=/dev/null
+DRY=0 YES=0 FORCE=0 NOHOOKS=0 CMD="" SKILLS_LIST=/dev/null
 WARNINGS=""
 
 # ───────────────────────────── affichage ─────────────────────────────
@@ -174,7 +175,7 @@ row() { printf '%s\033[K\n' "$*"; }
 repeat() { _r="" _n=$2; while [ "$_n" -gt 0 ]; do _r="$_r$1" _n=$((_n - 1)); done; printf '%s' "$_r"; }
 step_name() {
   case "$STEP" in 1) printf 'Agents' ;; 2) printf 'Charte' ;; 3) printf 'Mémoire' ;; 4) printf 'Synapse' ;;
-    5) printf 'Skills' ;; 6) printf 'Format' ;; 7) printf 'Confirmation' ;; esac
+    5) printf 'Skills' ;; 6) printf 'Hooks' ;; 7) printf 'Confirmation' ;; esac
 }
 
 # KEY ← up, down, left, right, enter, space, backspace, esc, all, quit, un chiffre, char
@@ -369,9 +370,9 @@ save_profile() {
 # Profil agent-brain : généré par \`brain setup\` le $(date '+%Y-%m-%d %H:%M').
 # Modifiable à la main, puis \`brain apply\`. Les listes sont séparées par des espaces.
 CLIENTS=$(q "$CLIENTS")                 # claude codex
-CHARTER=$(q "$CHARTER")                 # core routing browser (obsidian, personal, synapse : déduits de MEMORY)
+CHARTER=$(q "$CHARTER")                 # core conventions routing browser (obsidian, personal, synapse, guards : déduits)
 SKILLS=$(q "$SKILLS")                   # all, none, ou des packs : $(pack_ids | tr '\n' ' ')
-HOOKS=$(q "$HOOKS")                     # format synapse
+HOOKS=$(q "$HOOKS")                     # format guards synapse
 MEMORY=$(q "$MEMORY")                   # none | agent | agent+personal
 OBSIDIAN_HOME=$(q "$(tilde "$OBSIDIAN_HOME")")
 AGENT_VAULT=$(q "$AGENT_VAULT")
@@ -389,7 +390,7 @@ normalize() {
   OBSIDIAN_HOME=$(expand_path "$OBSIDIAN_HOME")
   CHARTER=$(add_word "$CHARTER" core)
   _c=""
-  for _m in $CHARTER; do case "$_m" in obsidian | personal | synapse) ;; *) _c=$(add_word "$_c" "$_m") ;; esac; done
+  for _m in $CHARTER; do case "$_m" in obsidian | personal | synapse | guards) ;; *) _c=$(add_word "$_c" "$_m") ;; esac; done
   CHARTER=$_c
   case "$MEMORY" in
     agent) CHARTER=$(add_word "$CHARTER" obsidian) ;;
@@ -401,6 +402,7 @@ normalize() {
     [ "$MEMORY" != none ] || die "le module synapse demande un coffre (MEMORY=agent ou agent+personal)"
     CHARTER=$(add_word "$CHARTER" synapse)
   fi
+  has_word "$HOOKS" guards && CHARTER=$(add_word "$CHARTER" guards)
   if has_word "$CHARTER" browser && [ "$SKILLS" != all ] && ! has_word "$SKILLS" web; then
     SKILLS=$(add_word "$(printf '%s' "$SKILLS" | sed 's/^none$//')" web)
     say "${D}ℹ module navigateur : pack de skills « web » ajouté${N}"
@@ -420,7 +422,14 @@ unpacked_skills() {
   if [ -z "$_p" ]; then all_skills; else all_skills | grep -vxF "$_p" || true; fi
 }
 pack_lines() { # id|libellé|skills, packs du fichier puis « other » s'il reste des skills non classées
-  grep -v '^#' "$PACKS_FILE" | grep -v '^$' || true
+  # Seules les skills réellement présentes dans skills/ sont gardées ; un pack vidé est masqué.
+  _all=" $(all_skills | tr '\n' ' ') "
+  grep -v '^#' "$PACKS_FILE" | grep -v '^$' | while IFS='|' read -r _id _lb _sk; do
+    _k=""
+    IFS=' ' # l'appelant peut avoir IFS=retour à la ligne (écran 5)
+    for _s in $_sk; do case "$_all" in *" $_s "*) _k="${_k:+$_k }$_s" ;; esac; done
+    [ -z "$_k" ] || printf '%s|%s|%s\n' "$_id" "$_lb" "$_k"
+  done
   _u=$(unpacked_skills | tr '\n' ' ' | sed 's/ $//')
   [ -z "$_u" ] || printf 'other|Autres skills (non classées dans un pack)|%s\n' "$_u"
 }
@@ -645,36 +654,41 @@ setup_mcp() {
 }
 
 # --- hooks ---
-hook_entry() { # hook_entry ÉVÉNEMENT MATCHER SCRIPT [ARGS]
-  _h="$AGENTS_HOME/hooks/$3"
-  _cmd="sh '$_h'${4:+ $4}"
-  if [ -n "$2" ]; then
-    printf '"%s":[{"matcher":"%s","hooks":[{"type":"command","command":"%s"}]}]' "$1" "$2" "$_cmd"
-  else
-    printf '"%s":[{"hooks":[{"type":"command","command":"%s"}]}]' "$1" "$_cmd"
-  fi
+# Les gabarits hooks/claude-settings.sy.json et hooks/codex-hooks.sy.json font foi : brain n'en garde
+# que les scripts des groupes choisis. Groupes : format (post-tool-format), synapse (sy-*), et guards
+# pour tous les autres — un hook ajouté demain au gabarit est proposé sans toucher au script.
+hook_group() { case "$1" in post-tool-format.sh) echo format ;; sy-*) echo synapse ;; *) echo guards ;; esac; }
+hook_group_label() {
+  case "$1" in
+    format) printf "Formatage du fichier écrit (ruff, prettier, rustfmt, shfmt…)" ;;
+    guards) printf "Garde-fous : git, secrets, auto-protection, phases, tailles, architecture, done-gate, notifications" ;;
+    synapse) printf "Synapse : contexte au démarrage, garde-fou sy, capture des sessions" ;;
+  esac
 }
+hook_template() { if [ "$1" = codex ]; then echo "$AGENTS_HOME/hooks/codex-hooks.sy.json"; else echo "$AGENTS_HOME/hooks/claude-settings.sy.json"; fi; }
+hook_scripts() { # hook_scripts [GROUPE] : scripts cités par les gabarits
+  cat "$(hook_template claude)" "$(hook_template codex)" 2>/dev/null | grep -o 'hooks/[A-Za-z0-9._-]*\.sh' | sed 's|^hooks/||' | sort -u |
+    while IFS= read -r _s; do [ -z "${1:-}" ] || [ "$(hook_group "$_s")" = "$1" ] && printf '%s\n' "$_s"; done
+  return 0
+}
+sy_present() { have "${SY_BIN:-sy}" || [ -x "$HOME/.local/bin/sy" ] || [ -x "$HOME/.cargo/bin/sy" ]; }
 
-hooks_json() { # hooks_json claude|codex : objet JSON des hooks retenus
-  _e=""
-  if [ "$1" = claude ]; then
-    has_word "$HOOKS" format && _e="$_e,$(hook_entry PostToolUse 'Write|Edit|MultiEdit' post-tool-format.sh)"
-    if has_word "$HOOKS" synapse; then
-      _e="$_e,$(hook_entry SessionStart '' sy-session-start.sh)"
-      if have "${SY_BIN:-sy}" || [ -x "$HOME/.local/bin/sy" ] || [ -x "$HOME/.cargo/bin/sy" ]; then
-        _e="$_e,$(hook_entry PreToolUse '*' sy-guard.sh)"
-      else
-        warn "sy introuvable : garde-fou PreToolUse non branché (il bloquerait tout sans sy). Installe Synapse puis relance brain apply."
-      fi
-      for _ev in Stop PreCompact SessionEnd; do _e="$_e,$(hook_entry "$_ev" '' sy-capture.sh "$_ev")"; done
-    fi
-  else
-    if has_word "$HOOKS" synapse; then
-      _e="$_e,$(hook_entry SessionStart '' sy-session-start.sh)"
-      _e="$_e,$(hook_entry Stop '' sy-capture.sh '--client codex Stop')"
-    fi
+hooks_json() { # hooks_json claude|codex : objet JSON des hooks retenus (jq requis)
+  _tpl=$(hook_template "$1")
+  [ -f "$_tpl" ] || { warn "gabarit de hooks absent : $(tilde "$_tpl")"; printf '{}'; return 0; }
+  _keep=""
+  for _s in $(hook_scripts); do has_word "$HOOKS" "$(hook_group "$_s")" && _keep="${_keep:+$_keep }$_s"; done
+  if has_word "$_keep" sy-guard.sh && ! sy_present; then
+    _keep=$(del_word "$_keep" sy-guard.sh)
+    [ "$1" = codex ] || warn "sy introuvable : garde-fou sy-guard non branché (il bloquerait tout sans sy). Installe Synapse puis relance brain apply."
   fi
-  printf '{%s}' "${_e#,}"
+  # Chemins en place, entre apostrophes (dossier avec espaces) ; seules les commandes retenues restent.
+  sed "s#~/\\.agents/hooks/\\([A-Za-z0-9._-]*\\.sh\\)#'$AGENTS_HOME/hooks/\\1'#g" "$_tpl" | jq -c --arg keep "$_keep" '
+    ($keep | split(" ") | map(select(. != ""))) as $k
+    | def kept: (.command // "") as $c | any($k[]; . as $s | $c | contains("/hooks/" + $s + "'"'"'"));
+    (.hooks // {})
+    | with_entries(.value |= map(.hooks |= map(select(kept)) | select((.hooks | length) > 0)))
+    | with_entries(select((.value | length) > 0))'
 }
 
 merge_hooks() { # merge_hooks FICHIER JSON_HOOKS
@@ -706,6 +720,11 @@ merge_hooks() { # merge_hooks FICHIER JSON_HOOKS
 
 setup_hooks() {
   title "Hooks"
+  if [ "$NOHOOKS" = 1 ]; then skip "hooks laissés tels quels (--no-hooks)"; return 0; fi
+  if [ -n "$HOOKS" ] && ! have jq; then
+    warn "jq absent : hooks non fusionnés. Installe jq puis relance brain apply, ou fusionne à la main les entrées ($HOOKS) de $(tilde "$(hook_template claude)") et $(tilde "$(hook_template codex)")."
+    return 0
+  fi
   if has_word "$CLIENTS" claude; then merge_hooks "$CLAUDE_HOME/settings.json" "$(hooks_json claude)"; else [ -f "$CLAUDE_HOME/settings.json" ] && merge_hooks "$CLAUDE_HOME/settings.json" '{}'; fi
   if has_word "$CLIENTS" codex; then merge_hooks "$CODEX_DIR/hooks.json" "$(hooks_json codex)"; else [ -f "$CODEX_DIR/hooks.json" ] && merge_hooks "$CODEX_DIR/hooks.json" '{}'; fi
   has_word "$HOOKS" format && ! have ruff && ! have prettier && warn "ni ruff ni prettier : le hook de formatage ne fera rien tant qu'ils manquent"
@@ -818,11 +837,11 @@ setup_screen() { # setup_screen N : pose la question N ; SHOWN=0 si elle ne s'ap
         [ "$(printf '%s\n' $SKILLS | sort | tr '\n' ' ')" = "$(pack_ids | sort | tr '\n' ' ')" ] && SKILLS=all
       fi ;;
     13) STEP=6
-      choose_one FMT "6/7 · Formater automatiquement les fichiers écrits par l'agent (ruff pour Python, prettier pour JS/TS/JSON/CSS) ?" "$FMT" \
-        "yes|Oui (hook PostToolUse, Claude Code)" "no|Non" ;;
+      choose_multi HK "6/7 · Quels hooks brancher dans les agents ?" "$HK" \
+        "format|$(hook_group_label format)|$(hook_scripts format | tr '\n' ' ')" \
+        "guards|$(hook_group_label guards)|bloquent le dangereux, avertissent sinon ; seuils dans hooks/hooks.conf" ;;
     14) STEP=7
-      HOOKS=""
-      [ "$FMT" = yes ] && HOOKS="format"
+      HOOKS=$HK
       [ "$SYN" = yes ] && HOOKS=$(add_word "$HOOKS" synapse)
       normalize >/dev/null
       if [ "$TUI" = 1 ]; then TUI_NOTE=$(B="" C="" N="" summary | sed 1,2d); else summary; fi
@@ -840,9 +859,9 @@ cmd_setup() {
     printf '%sagent-brain · configuration%s\n' "$B$C" "$N"
     say "$_intro (Entrée garde la valeur par défaut.)"
   fi
-  SYN=no FMT=no GO=yes
+  SYN=no GO=yes HK=""
   has_word "$HOOKS" synapse && SYN=yes
-  has_word "$HOOKS" format && FMT=yes
+  for _g in format guards; do has_word "$HOOKS" "$_g" && HK=$(add_word "$HK" "$_g"); done
 
   _scr=1 _dir=1 _last=14
   while [ "$_scr" -le "$_last" ]; do
@@ -896,16 +915,18 @@ cmd_list() {
     case "$(charter_kind "$_f")" in
       header) continue ;;
       core) _how="toujours" ;;
-      auto) case "$_id" in obsidian) _how="MEMORY=agent" ;; personal) _how="MEMORY=agent+personal" ;; synapse) _how="HOOKS=synapse" ;; *) _how="automatique" ;; esac ;;
+      auto) case "$_id" in obsidian) _how="MEMORY=agent" ;; personal) _how="MEMORY=agent+personal" ;; synapse) _how="HOOKS=synapse" ;; guards) _how="HOOKS=guards" ;; *) _how="automatique" ;; esac ;;
       *) _how="au choix, étape 2" ;;
     esac
     printf '  %s%-9s%s %s %s(%s)%s\n' "$B" "$_id" "$N" "$(charter_label "$_f")" "$D" "$_how" "$N"
   done
   title "Packs de skills (modules/skill-packs.txt, « other » = skills non classées)"
   pack_lines | while IFS='|' read -r _id _lb _sk; do printf '  %s%-8s%s %s\n  %s         %s%s\n' "$B" "$_id" "$N" "$_lb" "$D" "$_sk" "$N"; done
-  title "Hooks"
-  say "  format    PostToolUse : ruff / prettier sur le fichier écrit"
-  say "  synapse   SessionStart, PreToolUse (garde-fou), Stop / PreCompact / SessionEnd (capture)"
+  title "Hooks (hooks/*.sy.json)"
+  for _g in format guards synapse; do
+    printf '  %s%-8s%s %s\n' "$B" "$_g" "$N" "$(hook_group_label "$_g")"
+    say "  ${D}         $(hook_scripts "$_g" | sed 's/\.sh$//' | tr '\n' ' ')${N}"
+  done
 }
 
 cmd_uninstall() {
@@ -920,7 +941,7 @@ cmd_uninstall() {
   say "Serveurs MCP éventuels à retirer à la main : claude mcp remove -s user obsidian ; section [mcp_servers.obsidian] de ~/.codex/config.toml."
 }
 
-usage() { sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; }
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -930,6 +951,7 @@ while [ $# -gt 0 ]; do
     --dry-run | -n) DRY=1 ;;
     --yes | -y) YES=1 ;;
     --force) FORCE=1 ;;
+    --no-hooks) NOHOOKS=1 ;;
     -h | --help) CMD=help ;;
     *) die "argument inconnu : $1 (brain help)" ;;
   esac

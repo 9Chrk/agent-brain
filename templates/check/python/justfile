@@ -1,0 +1,43 @@
+# Vérification locale — projet Python (venv + pip, pas uv). À copier en ./justfile.
+# Placeholders :
+#   {{PAQUET}}  Nom du paquet sous src/ (le moteur est src/{{PAQUET}}/modules, seuil 90 %)
+# Prérequis : python3 ≥ 3.11 ; ruff, mypy, pytest, pytest-cov déclarés dans les extras « dev ».
+# Note : `{{py}}` (minuscules) est une variable just, pas un placeholder.
+# Usage : `just install` une fois, puis `just check` avant chaque commit ; la CI appelle la même recette.
+
+set shell := ["bash", "-euo", "pipefail", "-c"]
+
+py := ".venv/bin/python"
+
+# Liste les recettes.
+default:
+    @just --list
+
+# Crée le venv et installe le projet en mode éditable avec ses outils.
+install:
+    python3 -m venv .venv
+    {{py}} -m pip install --upgrade pip
+    {{py}} -m pip install -e ".[dev]"
+
+# Vérifie le formatage sans modifier les fichiers.
+fmt:
+    {{py}} -m ruff format --check .
+
+# Lint (inclut les règles d’imports et de complexité configurées dans pyproject.toml).
+lint:
+    {{py}} -m ruff check .
+
+# Vérification de types stricte.
+typecheck:
+    {{py}} -m mypy --strict src
+
+# Tests avec couverture du moteur ≥ 90 %.
+test:
+    {{py}} -m pytest --cov=src/{{PAQUET}}/modules --cov-fail-under=90
+
+# Construit les distributions (sdist + wheel).
+build:
+    {{py}} -m pip wheel --no-deps -w dist .
+
+# Vérification complète.
+check: fmt lint typecheck test build

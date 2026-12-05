@@ -1,0 +1,175 @@
+<!--
+  Variante README — outil en ligne de commande.
+  Hérite des règles de templates/README.md.template (badges, typographie, marqueurs) et de rules/readme.md.
+  Placeholders : identiques au gabarit principal, plus :
+    {{BINAIRE}}             Nom de la commande (ex. sy)
+    {{CMD_INSTALL_BIN}}     Installation du binaire (ex. cargo install --path crates/cli)
+    {{GIF_TERMINAL}}        Enregistrement terminal (vhs / asciinema → GIF) dans docs/screenshots/
+    {{SOUS_COMMANDE}} / {{ROLE_SOUS_COMMANDE}}  Table des sous-commandes
+-->
+
+<p align="center">
+  <img src="{{BANNIERE}}" alt="{{NOM_PROJET}}" width="100%">
+</p>
+
+# {{NOM_PROJET}}
+
+![Rust](https://img.shields.io/badge/Rust-{{VERSION_RUST}}-blue?style=flat-square)
+![CLI](https://img.shields.io/badge/CLI-{{BINAIRE}}-green?style=flat-square)
+![Licence](https://img.shields.io/badge/Licence-{{LICENCE}}-green?style=flat-square)
+
+{{NOM_PROJET}} est **{{PITCH}}**. {{PARAGRAPHE_DETAIL}}
+
+> {{CONTEXTE}}
+> {{LIEN_VOISIN}}
+
+<a id="demonstration"></a>
+
+<!-- [OBLIGATOIRE] Une CLI se montre aussi : GIF de terminal (vhs recommandé, rejouable depuis docs/screenshots/demo.tape). -->
+## 📸 Démonstration
+
+![Démonstration](docs/screenshots/{{GIF_TERMINAL}})
+
+---
+
+## 📖 Sommaire
+
+- [Fonctionnalités](#fonctionnalites)
+- [Prérequis](#prerequis)
+- [Installation](#installation)
+- [Utilisation](#utilisation)
+- [Configuration](#configuration)
+- [Architecture](#architecture)
+- [Flux général](#flux-general)
+- [Structure du projet](#structure-du-projet)
+- [Vérifications](#verifications)
+- [Problèmes fréquents](#problemes-frequents)
+- [Contribuer](#contribuer)
+- [Licence](#licence)
+
+<a id="fonctionnalites"></a>
+
+## ✨ Fonctionnalités
+
+- **{{FONCTIONNALITE_1}}** : {{DESCRIPTION_1}}
+- **{{FONCTIONNALITE_2}}** : {{DESCRIPTION_2}}
+
+<a id="prerequis"></a>
+
+## 🧰 Prérequis
+
+- {{PREREQUIS_1}} ;
+- {{PREREQUIS_2}}.
+
+<a id="installation"></a>
+
+## 📦 Installation
+
+```bash
+git clone https://github.com/9Chrk/{{SLUG_DEPOT}}.git
+cd {{SLUG_DEPOT}}
+{{CMD_INSTALL_BIN}}
+{{BINAIRE}} --version
+```
+
+<a id="utilisation"></a>
+
+<!-- [OBLIGATOIRE] Table complète des sous-commandes + 2 ou 3 exemples réels avec leur sortie. -->
+## 🚀 Utilisation
+
+| Commande | Rôle |
+| --- | --- |
+| `{{BINAIRE}} {{SOUS_COMMANDE}}` | {{ROLE_SOUS_COMMANDE}} |
+
+```console
+$ {{BINAIRE}} {{EXEMPLE}}
+{{SORTIE_EXEMPLE}}
+```
+
+Codes de sortie : `0` succès · `1` erreur d’usage · `2` {{CODE_2}}.
+
+<a id="configuration"></a>
+
+<!-- [OPTIONNELLE] Fichier de configuration, variables d’environnement, ordre de priorité (flag > env > fichier > défaut). -->
+## ⚙️ Configuration
+
+| Variable / clé | Défaut | Rôle |
+| --- | --- | --- |
+| `{{VARIABLE}}` | `{{DEFAUT}}` | {{ROLE_VARIABLE}} |
+
+<a id="architecture"></a>
+
+## 🧱 Architecture
+
+La CLI n’est qu’une **vue** : elle analyse les arguments et appelle le moteur (`{{DOSSIER_MOTEUR}}`), testable sans elle. {{DESCRIPTION_ARCHITECTURE}}
+
+```mermaid
+flowchart LR
+    cli["cli — parseur + rendu (view)"] --> engine
+    subgraph engine["Moteur"]
+        ctrl["controller"] --> model["model"]
+    end
+    model --> core["core — sans I/O"]
+    infra["infra"] -. implémente les ports .-> model
+```
+
+<a id="flux-general"></a>
+
+## 🧬 Flux général
+
+```mermaid
+sequenceDiagram
+    actor U as Terminal
+    participant P as Parseur (view)
+    participant C as Controller
+    participant M as Model
+    participant I as Infra
+    participant R as Rendu (view)
+    U->>P: argv
+    P->>C: commande validée
+    C->>M: règles métier
+    C->>I: lecture / écriture
+    I-->>C: résultat
+    C->>R: résultat typé
+    R-->>U: stdout / stderr + code de sortie
+```
+
+<a id="structure-du-projet"></a>
+
+## 📂 Structure du projet
+
+```text
+{{ARBORESCENCE}}
+```
+
+<a id="verifications"></a>
+
+## 🧪 Vérifications
+
+```bash
+{{CMD_CHECK}}
+```
+
+<a id="problemes-frequents"></a>
+
+## ❗ Problèmes fréquents
+
+### `{{BINAIRE}}: command not found`
+
+Le dossier d’installation n’est pas dans le `PATH` : ajoutez `{{DOSSIER_BIN}}` à votre `PATH`, puis rouvrez le terminal.
+
+### {{SYMPTOME}}
+
+{{CAUSE_ET_CORRECTIF}}
+
+<a id="contribuer"></a>
+
+## 🤝 Contribuer
+
+Voir [`CONTRIBUTING.md`](CONTRIBUTING.md) et [`CHANGELOG.md`](CHANGELOG.md).
+
+<a id="licence"></a>
+
+## 📜 Licence
+
+Ce projet est distribué sous licence [{{LICENCE}}](LICENSE).

@@ -1,10 +1,12 @@
 # Packs de skills proposés par `brain setup`. Format : id|libellé|skills séparées par des espaces.
 # Une skill absente de tous les packs reste proposée dans le pack automatique « other » (Autres skills) ; ne la mettre que dans un seul pack.
-method|Méthode : brainstorming, plans, exécution, passation|brainstorming writing-plans executing-plans planning-with-files grill-me handoff
+# Un nom de skill absent de skills/ est ignoré (pack vide = masqué).
+projet|Projet de A à Z (maison 9chrk) : bootstrap, plan, phases, DA, maquettes, modules, README, ADR, diagrammes|9chrk-project-bootstrap 9chrk-plan 9chrk-phase-gate 9chrk-art-direction 9chrk-mockups 9chrk-module-scaffold 9chrk-readme-writer 9chrk-adr 9chrk-impact-review 9chrk-diagrams
+method|Méthode : brainstorming, interrogatoire, plans, exécution|brainstorming grill-me grilling writing-plans executing-plans
 quality|Qualité : debug systématique, TDD, vérification, revue de code|systematic-debugging test-driven-development verification-before-completion requesting-code-review receiving-code-review
-agents|Orchestration d'agents et économie de tokens|using-superpowers dispatching-parallel-agents subagent-driven-development codex-better-subagents token-saver-codex diagnosing-superpowers
+agents|Orchestration de sous-agents|dispatching-parallel-agents subagent-driven-development
 git|Git : worktrees, fin de branche|using-git-worktrees finishing-a-development-branch
-web|Web et navigateur headless (agent-browser, Playwright)|agent-browser playwright-cli webapp-testing
-design|Design et UI : maquettes, design system, marque, slides|design design-system ui-ux-pro-max ui-styling brand banner-design slides stageshow
-content|Contenus : vidéo motion design, CV|9chrk-motion-design cv-builder
-tooling|Outillage : trouver ou écrire des skills, MCP, dev|find-skills writing-skills mcp-builder dev ascii-terminal-animation-pack
+web|Web et navigateur headless (agent-browser, Playwright)|agent-browser playwright-cli
+design|Design et UI : design system, styles, marque|design design-system ui-ux-pro-max ui-styling brand
+content|Contenus : vidéo motion design|9chrk-motion-design
+tooling|Outillage : trouver ou écrire des skills, MCP|find-skills writing-skills 9chrk-skill-forge mcp-builder ascii-terminal-animation-pack

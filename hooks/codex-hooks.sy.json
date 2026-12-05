@@ -1,0 +1,162 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh ~/.agents/hooks/sy-session-start.sh --client codex"
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh ~/.agents/hooks/prompt-router.sh --client codex"
+          },
+          {
+            "type": "command",
+            "command": "sh ~/.agents/hooks/done-gate.sh --baseline --client codex"
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh ~/.agents/hooks/sy-guard.sh"
+          }
+        ]
+      },
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh ~/.agents/hooks/git-guard.sh --client codex"
+          },
+          {
+            "type": "command",
+            "command": "sh ~/.agents/hooks/secret-guard.sh --client codex"
+          },
+          {
+            "type": "command",
+            "command": "sh ~/.agents/hooks/self-protect.sh --client codex"
+          },
+          {
+            "type": "command",
+            "command": "sh ~/.agents/hooks/phase-gate.sh --client codex"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh ~/.agents/hooks/post-tool-format.sh --client codex"
+          },
+          {
+            "type": "command",
+            "command": "sh ~/.agents/hooks/post-tool-lint.sh --client codex",
+            "timeout": 120
+          },
+          {
+            "type": "command",
+            "command": "sh ~/.agents/hooks/size-guard.sh --client codex"
+          },
+          {
+            "type": "command",
+            "command": "sh ~/.agents/hooks/arch-guard.sh --client codex"
+          },
+          {
+            "type": "command",
+            "command": "sh ~/.agents/hooks/layer-guard.sh --client codex"
+          },
+          {
+            "type": "command",
+            "command": "sh ~/.agents/hooks/token-guard.sh --client codex"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh ~/.agents/hooks/done-gate.sh --client codex",
+            "timeout": 600
+          },
+          {
+            "type": "command",
+            "command": "sh ~/.agents/hooks/readme-drift.sh --client codex"
+          },
+          {
+            "type": "command",
+            "command": "sh ~/.agents/hooks/sy-capture.sh --client codex Stop"
+          }
+        ]
+      }
+    ],
+    "PreCompact": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh ~/.agents/hooks/sy-capture.sh --client codex PreCompact"
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh ~/.agents/hooks/sy-capture.sh --client codex SessionEnd"
+          }
+        ]
+      }
+    ],
+    "PermissionRequest": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh ~/.agents/hooks/notify.sh --client codex"
+          }
+        ]
+      }
+    ],
+    "SubagentStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh ~/.agents/hooks/subagent-log.sh --start --client codex"
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh ~/.agents/hooks/subagent-log.sh --client codex"
+          }
+        ]
+      }
+    ]
+  }
+}

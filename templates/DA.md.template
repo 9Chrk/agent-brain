@@ -1,0 +1,227 @@
+---
+status: brouillon            # brouillon | validée — seul moi passe à « validée »
+projet: {{NOM_PROJET}}
+version: 1
+mis_a_jour: {{DATE}}
+---
+
+<!--
+  Direction artistique de projet, de A à Z → à copier dans docs/design/DA.md.
+  Règles : rules/art-direction.md (DA de projet) et rules/da-personnelle.md (goûts globaux).
+  Tant que status = brouillon : aucune ligne de front. Les maquettes (docs/design/maquettes/) se font
+  APRÈS cette DA et AVANT le code.
+  Toute valeur ici a son token dans docs/design/tokens.json ; aucun token sans ligne ici, et inversement.
+
+  Placeholders :
+    {{NOM_PROJET}} {{DATE}}            Nom du projet, date AAAA-MM-JJ
+    {{ADJECTIF_1..3}}                  Ce que le produit EST
+    {{ANTI_ADJECTIF_1..3}}             Ce qu’il n’est PAS
+    {{PUBLIC}} {{EMOTION}}             Public visé, émotion recherchée
+    {{TYPE_OUTIL}}                     « logiciel pro pour entreprises » | « outil interne / geek » | « grand public »
+    {{REF_N_NOM}} {{REF_N_URL}}        Références réelles proposées par l’agent
+    {{HEX_*}}                          Valeurs de couleur (#RRGGBB)
+    {{POLICE_*}}                       Familles typographiques
+  Les autres placeholders sont locaux à leur tableau ou diagramme.
+  Parcours et états d’écran en Mermaid (stateDiagram-v2), jamais en schéma ASCII.
+-->
+
+# Direction artistique — {{NOM_PROJET}}
+
+## 1. Intention
+
+| | |
+| --- | --- |
+| **C’est** | {{ADJECTIF_1}} · {{ADJECTIF_2}} · {{ADJECTIF_3}} |
+| **Ce n’est pas** | {{ANTI_ADJECTIF_1}} · {{ANTI_ADJECTIF_2}} · {{ANTI_ADJECTIF_3}} |
+| **Public** | {{PUBLIC}} |
+| **Émotion visée** | {{EMOTION}} |
+| **Type d’outil** | {{TYPE_OUTIL}} |
+
+Phrase de cap : « {{PHRASE_DE_CAP}} »
+
+<!-- Rappel DA personnelle : minimaliste, esprit Apple, touche futuriste ; sobriété et beauté. Un « je n’aime pas » de rules/da-personnelle.md s’applique ici d’office ; un « pas ici » de ce fichier ne vaut que pour ce projet. -->
+
+## 2. Références
+
+<!-- L’agent PROPOSE 3 références réelles (sites ou apps existants) ; je valide, je retire, j’ajoute les miennes. Capture de chacune dans docs/design/refs/. -->
+
+| # | Référence | Ce qu’on prend | Ce qu’on rejette | Capture |
+| --- | --- | --- | --- | --- |
+| 1 | [{{REF_1_NOM}}]({{REF_1_URL}}) | {{REF_1_PREND}} | {{REF_1_REJETTE}} | `refs/{{REF_1_FICHIER}}` |
+| 2 | [{{REF_2_NOM}}]({{REF_2_URL}}) | {{REF_2_PREND}} | {{REF_2_REJETTE}} | `refs/{{REF_2_FICHIER}}` |
+| 3 | [{{REF_3_NOM}}]({{REF_3_URL}}) | {{REF_3_PREND}} | {{REF_3_REJETTE}} | `refs/{{REF_3_FICHIER}}` |
+
+Statut des références : ☐ proposées par l’agent · ☐ validées par moi
+
+## 3. Moodboard
+
+Dossier : `docs/design/moodboard/` (captures, textures, photos, compositions). Une ligne par planche :
+
+| Planche | Ce qu’elle fixe |
+| --- | --- |
+| `{{PLANCHE}}` | {{CE_QU_ELLE_FIXE}} |
+
+## 4. Couleurs
+
+### 4.1 Primitives
+
+Échelles 50 → 950. Seules les primitives portent des hex ; le code n’utilise **jamais** une primitive directement.
+
+| Échelle | 50 | 100 | 200 | 300 | 400 | 500 | 600 | 700 | 800 | 900 | 950 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `neutral` | {{N50}} | {{N100}} | {{N200}} | {{N300}} | {{N400}} | {{N500}} | {{N600}} | {{N700}} | {{N800}} | {{N900}} | {{N950}} |
+| `accent` | {{A50}} | {{A100}} | {{A200}} | {{A300}} | {{A400}} | {{A500}} | {{A600}} | {{A700}} | {{A800}} | {{A900}} | {{A950}} |
+| `secondary` | {{S50}} | … | | | | {{S500}} | | | | | {{S950}} |
+
+Couleurs d’état : `green` {{HEX_SUCCESS}} · `amber` {{HEX_WARNING}} · `red` {{HEX_DANGER}}.
+
+### 4.2 Tokens sémantiques
+
+| Token | Clair | Sombre | Usage |
+| --- | --- | --- | --- |
+| `bg` | `neutral.50` | `neutral.950` | Fond de page |
+| `surface` | `neutral.0` | `neutral.900` | Cartes, panneaux |
+| `surface-raised` | `neutral.0` | `neutral.800` | Menus, modales |
+| `border` | `neutral.200` | `neutral.800` | Séparateurs, contours |
+| `text` | `neutral.900` | `neutral.50` | Texte principal |
+| `text-muted` | `neutral.600` | `neutral.400` | Texte secondaire |
+| `accent` | `accent.600` | `accent.400` | Action principale, liens |
+| `accent-contrast` | `neutral.0` | `neutral.950` | Texte sur `accent` |
+| `success` / `warning` / `danger` | | | États |
+| `focus` | `accent.500` | `accent.400` | Anneau de focus |
+
+Répartition : **{{REPARTITION}}** (ex. 60 % neutres · 30 % surfaces · 10 % accent). L’accent est rare : il désigne l’action, il ne décore pas.
+
+### 4.3 Thèmes
+
+<!-- Règle : logiciel professionnel destiné à des clients / entreprises → PAS de dark mode (thème clair seul). Outil interne / geek → dark mode possible, voire par défaut. L’agent propose, je tranche. -->
+
+| Thème | Retenu | Justification |
+| --- | --- | --- |
+| Clair | {{OUI_NON}} | {{JUSTIFICATION}} |
+| Sombre | {{OUI_NON}} | {{JUSTIFICATION}} |
+
+### 4.4 Contrastes (WCAG 2.2)
+
+Seuils : texte ≥ 4,5:1 · grand texte et éléments d’interface ≥ 3:1. Chaque paire est mesurée, pas estimée.
+
+| Paire | Thème | Ratio | OK |
+| --- | --- | --- | --- |
+| `text` / `bg` | {{THEME}} | {{RATIO}} | ☐ |
+| `text-muted` / `surface` | {{THEME}} | {{RATIO}} | ☐ |
+| `accent-contrast` / `accent` | {{THEME}} | {{RATIO}} | ☐ |
+| `focus` / `bg` | {{THEME}} | {{RATIO}} | ☐ |
+
+## 5. Typographie
+
+<!-- Pas de police sur-utilisée par les IA sans raison (Inter, Poppins, Montserrat par défaut…). 1 à 2 familles, justifiées. -->
+
+| Rôle | Famille | Pourquoi | Source / licence |
+| --- | --- | --- | --- |
+| Titres | {{POLICE_TITRES}} | {{POURQUOI_TITRES}} | {{SOURCE_TITRES}} |
+| Texte | {{POLICE_TEXTE}} | {{POURQUOI_TEXTE}} | {{SOURCE_TEXTE}} |
+| Code / données | {{POLICE_MONO}} | Chiffres tabulaires | {{SOURCE_MONO}} |
+
+Échelle modulaire, ratio **{{RATIO_TYPO}}** (ex. 1,25), base 16 px :
+
+| Token | Taille | Interlignage | Graisse | Usage |
+| --- | --- | --- | --- | --- |
+| `text-xs` | {{T}} | {{L}} | 400 | Légendes |
+| `text-sm` | {{T}} | {{L}} | 400 | Texte secondaire |
+| `text-base` | 16 px | 1,5 | 400 | Texte courant |
+| `text-lg` … `text-3xl` | {{T}} | {{L}} | {{G}} | Titres |
+
+## 6. Espacements, grille et mise en page
+
+- Base : **{{BASE_ESPACEMENT}} px** ; échelle `space-1…space-12` = {{ECHELLE}}.
+- Breakpoints : `sm` {{BP_SM}} · `md` {{BP_MD}} · `lg` {{BP_LG}} · `xl` {{BP_XL}}.
+- Largeur de lecture max : {{LARGEUR_MAX}} ; grille : {{GRILLE}} colonnes, gouttière {{GOUTTIERE}}.
+
+## 7. Formes et profondeur
+
+| Token | Valeur | Usage |
+| --- | --- | --- |
+| `radius-sm` / `md` / `lg` / `full` | {{RAYONS}} | Champs, cartes, modales, pastilles |
+| `border-width` | {{BORDURE}} | Contours |
+| `shadow-1` / `shadow-2` | {{OMBRES}} | Élévation (2 niveaux max, ombres nettes et rares) |
+| `z-dropdown` / `z-modal` / `z-toast` | {{Z_INDEX}} | Empilement |
+
+## 8. Iconographie et illustration
+
+- Jeu d’icônes : **{{JEU_ICONES}}** (un seul pour tout le projet ; aucune bibliothèque imposée).
+- Style : {{STYLE_ICONES}} (trait {{EPAISSEUR}}, coins {{COINS}}). Tailles : 16 · 20 · 24 px uniquement.
+- Illustrations : {{ILLUSTRATIONS}}. Jamais d’emoji à la place d’une icône dans l’interface.
+
+## 9. Motion
+
+Sobre et cinématique : un effet « waouh » maîtrisé par écran au plus, jamais de bruit visuel.
+
+| Token | Durée | Courbe | Usage |
+| --- | --- | --- | --- |
+| `motion-fast` | {{DUREE}} | {{COURBE}} | Survol, focus |
+| `motion-base` | {{DUREE}} | {{COURBE}} | Ouverture de menus, transitions d’état |
+| `motion-slow` | {{DUREE}} | {{COURBE}} | Entrée d’écran, moment signature |
+
+Chorégraphie : {{CHOREGRAPHIE}}. `prefers-reduced-motion` : animations remplacées par des fondus ≤ 100 ms ou supprimées.
+
+## 10. Composants et états
+
+Chaque composant est dessiné puis implémenté dans **tous** ses états avant tout écran.
+
+| Composant | Défaut | Survol | Focus | Actif | Désactivé | Chargement | Vide | Erreur |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Bouton (principal, secondaire, danger) | ☐ | ☐ | ☐ | ☐ | ☐ | ☐ | — | — |
+| Champ de saisie | ☐ | ☐ | ☐ | — | ☐ | — | ☐ | ☐ |
+| Liste / tableau | ☐ | ☐ | ☐ | ☐ | — | ☐ | ☐ | ☐ |
+| {{COMPOSANT}} | ☐ | ☐ | ☐ | ☐ | ☐ | ☐ | ☐ | ☐ |
+
+## 11. Voix et microcopy
+
+- Adresse : **{{TU_VOUS}}** · ton : {{TON}}.
+- Boutons : verbe d’action à l’infinitif (« Enregistrer », pas « OK »).
+- Erreurs : ce qui s’est passé + quoi faire, sans jargon ni excuse vague. Exemple : « {{EXEMPLE_ERREUR}} ».
+- États vides : expliquer à quoi sert l’écran et proposer la première action.
+
+## 12. Compréhension implicite de chaque page
+
+<!-- En arrivant sur une page, on comprend à quoi elle sert sans explication. Une ligne par écran, vérifiée sur maquette puis sur capture. -->
+
+| Page | À quoi elle sert (en 1 phrase) | Ce que l’œil voit en premier | Action principale |
+| --- | --- | --- | --- |
+| {{PAGE}} | {{BUT}} | {{POINT_FOCAL}} | {{ACTION_PRINCIPALE}} |
+
+Parcours entre les écrans (Mermaid, tenu à jour avec les maquettes) :
+
+```mermaid
+stateDiagram-v2
+    [*] --> {{ECRAN_ENTREE}}
+    {{ECRAN_ENTREE}} --> {{ECRAN_2}} : {{ACTION_PRINCIPALE}}
+    {{ECRAN_2}} --> {{ECRAN_ENTREE}} : retour
+    {{ECRAN_2}} --> [*]
+```
+
+## 13. Anti-patterns interdits
+
+Globaux (rules/da-personnelle.md) : dégradé violet / indigo par défaut · police générique sans raison · look shadcn par défaut non retravaillé · emojis en guise d’icônes · glassmorphism systématique · points lumineux et gloss partout · tout centré · grille de 3 cartes identiques · ombres floues partout · hero générique « titre + sous-titre + 2 boutons » · lorem ipsum · tailles d’icônes incohérentes · pages surchargées.
+
+Propres à ce projet (« pas ici ») :
+
+- {{ANTI_PATTERN_PROJET}}
+
+## 14. Définition de terminé visuelle
+
+Un écran est terminé quand :
+
+- [ ] il respecte sa maquette validée (`docs/design/maquettes/`) ;
+- [ ] il n’utilise que des tokens (aucune valeur en dur, aucune valeur Tailwind arbitraire) ;
+- [ ] tous les états de ses composants existent (chargement, vide, erreur compris) ;
+- [ ] captures headless à 3 breakpoints × chaque thème retenu dans `docs/screenshots/` ;
+- [ ] navigation clavier complète, focus visible, labels, contrastes du § 4.4 vérifiés ;
+- [ ] `prefers-reduced-motion` respecté ;
+- [ ] sa ligne du § 12 est vraie sur la capture.
+
+## 15. Historique
+
+| Date | Version | Changement | Validé par |
+| --- | --- | --- | --- |
+| {{DATE}} | 1 | Création | — |

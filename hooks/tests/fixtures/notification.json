@@ -1,0 +1,1 @@
+{"session_id":"s1","transcript_path":null,"hook_event_name":"Notification","cwd":"@REPO@","message":"Claude needs your permission to use Bash","title":"Permission","notification_type":"@TEXT@"}
