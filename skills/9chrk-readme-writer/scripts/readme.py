@@ -150,6 +150,7 @@ def cmd_check(root: Path) -> int:
 
 def cmd_palette(tokens: Path) -> int:
     """Imprime le bloc de palette figé (rôles sémantiques × thèmes) depuis tokens.json."""
+    sys.dont_write_bytecode = True  # pas de __pycache__ dans le clone ~/.agents
     sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "9chrk-art-direction/scripts"))
     try:
         import contrast  # type: ignore  # même lecteur de tokens que la skill de DA

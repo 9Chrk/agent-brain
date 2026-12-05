@@ -22,9 +22,11 @@ EOF
 # die MESSAGE : affiche une erreur et quitte.
 die() { echo "✗ $*" >&2; exit 1; }
 
-# to_snake / to_kebab / to_pascal NOM : conversions de casse (time-slot → time_slot / time-slot / TimeSlot).
+# to_snake NOM : time-slot → time_slot.
 to_snake() { printf '%s' "$1" | tr 'A-Z-' 'a-z_'; }
+# to_kebab NOM : time_slot → time-slot.
 to_kebab() { printf '%s' "$1" | tr 'A-Z_' 'a-z-'; }
+# to_pascal NOM : time-slot → TimeSlot.
 to_pascal() {
   printf '%s' "$1" | tr '_' '-' | awk -F- '{ for (i = 1; i <= NF; i++) printf "%s%s", toupper(substr($i,1,1)), substr($i,2) }'
 }
