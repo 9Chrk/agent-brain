@@ -1,4 +1,4 @@
-# shellcheck shell=sh
+# shellcheck shell=sh disable=SC2034
 # Cas de test de git-guard (sourcé par run.sh).
 git -C "$REPO" switch -q -c feat
 CMD='git status' t "commande anodine" git-guard bash.json 0 -
@@ -33,5 +33,4 @@ CMD='git push' t "push implicite depuis main" git-guard bash.json 2 "main"
 printf 'git-guard : migration exceptionnelle validée par moi\n' >"$REPO/.agent-brain-skip.tmp"
 mkdir -p "$REPO/.agent-brain" && mv "$REPO/.agent-brain-skip.tmp" "$REPO/.agent-brain/skip"
 CMD='git commit -m x' t "skip humain" git-guard bash.json 0 -
-[ -s "$AB_STATE_DIR/skip.log" ] && PASS=$((PASS + 1)) || { FAIL=$((FAIL + 1)); FAILED="$FAILED
-  ✗ [$ENGINE] git-guard : skip non journalisé"; }
+assert "git-guard : skip journalisé" test -s "$AB_STATE_DIR/skip.log"
