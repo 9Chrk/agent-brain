@@ -20,6 +20,22 @@ depuis: {{DATE}}
 
 # Phases — {{NOM_PROJET}}
 
+<!-- Vue d’ensemble, tenue à jour au passage de phase (dates réelles, pas d’estimation figée). Les hooks lisent
+     le front matter et les cases à cocher, pas ce diagramme. -->
+
+```mermaid
+timeline
+    title {{NOM_PROJET}}
+    {{DATE}} : Phase 0 — Cadrage
+    à venir : Phase 1 — Moteur
+            : Phase 2 — Back-end
+            : Phase 3 — Validation headless
+            : Phase 4 — DA et maquettes
+            : Phase 5 — Front-end
+            : Phase 6 — Finition
+            : Phase 7 — Livraison
+```
+
 ## Phase 0 — Cadrage
 
 - [ ] Brainstorming et séance de questions (grill-me) menés, réponses consignées
