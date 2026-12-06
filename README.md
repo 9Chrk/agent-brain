@@ -98,20 +98,27 @@ Pour voir ce qui serait fait sans rien toucher : `~/.agents/brain setup --dry-ru
 | Commande | Rôle |
 |---|---|
 | `brain setup` | Questionnaire → profil → application. Relancé, il repart des réponses précédentes. |
-| `brain apply` | Réapplique le profil sans question (après un `git pull` à la main, ou après avoir modifié le profil). Le pull automatique du démarrage de session le relance seul, sans toucher aux hooks. |
+| `brain apply` | Réapplique le profil sans question (après avoir modifié le profil). Inutile après un merge : la mise à jour automatique le relance seule. |
+| `brain update` | Mise à jour automatique, lancée en arrière-plan au démarrage de chaque session : voir plus bas. |
 | `brain status` | Profil, liens, hooks posés et outils présents ou absents. |
 | `brain list` | Modules, packs de skills et hooks disponibles. |
 | `brain uninstall` | Retire les liens et hooks posés par `brain`. Les coffres et le profil sont conservés. |
 
 Options : `--dry-run` (affiche sans écrire), `--yes` (setup avec les valeurs par défaut, sans question), `--profile FICHIER`, `--force` (sauvegarde un fichier existant en `.bak-<date>` puis le remplace par un lien), `--no-hooks` (ne touche pas aux réglages de hooks).
 
-`brain setup`, `apply` et `uninstall` réécrivent les hooks des agents : ce sont des actions humaines, que le hook `self-protect` refuse à un agent (sauf `--dry-run` / `--no-hooks`).
+`brain setup`, `apply`, `uninstall` et `update` réécrivent les hooks des agents : un agent ne peut pas les lancer, le hook `self-protect` le refuse (sauf `--dry-run` / `--no-hooks`).
 
-Mettre à jour une machine :
+### Mise à jour automatique
 
-```bash
-git -C ~/.agents pull && ~/.agents/brain apply
-```
+Rien à lancer après un merge. À chaque démarrage de session, le hook `sy-session-start` lance `brain update` en arrière-plan :
+
+1. **agent-brain** : `git pull --ff-only` de `~/.agents` (seulement s’il est sur `main` et sans modification, et sans jamais demander d’identifiants). Ensuite, `brain apply` si le commit en place n’a pas encore été appliqué : charte, skills **et hooks**.
+2. **Synapse** (si `SYNAPSE_SRC` pointe vers un clone) : pull, puis `cargo build --release -p sy-cli` et remplacement du binaire `sy` quand le code a changé.
+3. Ce qui a changé est dit une fois au début de la session suivante. Le journal complet est dans `~/.local/state/agent-brain/update.log`, et `brain status` montre le dernier événement.
+
+Les hooks étant exécutés depuis `~/.agents`, un correctif de hook agit dès le pull. Seul du code relu et mergé sur `main` arrive ainsi ; une copie modifiée à la main n’est jamais écrasée.
+
+Réglage dans le profil : `AUTO_UPDATE='all'` (défaut), `'charter'` (sans toucher aux hooks) ou `'off'`, et `SYNAPSE_SRC='~/chemin/du/clone'` (vide : Synapse non suivi).
 
 <a id="profil"></a>
 
@@ -252,7 +259,7 @@ Ce qui est dangereux est **bloqué** (code 2) ; le reste **avertit** l’agent p
 
 | Événement | Hook | Groupe | Rôle | Effet |
 |---|---|---|---|---|
-| `SessionStart` | `sy-session-start.sh` | `guards` | pull de `~/.agents` puis `brain apply --no-hooks` s’il a ramené des commits, fiche Synapse si `sy` est là, branche, phase, statut de la DA | contexte |
+| `SessionStart` | `sy-session-start.sh` | `guards` | `brain update` en arrière-plan (pull, apply, Synapse) et notes de la mise à jour précédente, fiche Synapse si `sy` est là, branche, phase, statut de la DA | contexte |
 | `UserPromptSubmit` | `prompt-router.sh` | `guards` | rappel adapté à l’intention (front, fonctionnalité, bug…), secret collé | contexte |
 | `PreToolUse` | `sy-guard.sh` | `synapse` | `.env`, clés privées, commandes destructives ; branché seulement si `sy` est installé | **bloquant** |
 | `PreToolUse` | `git-guard.sh` | `guards` | `main`, push forcé, `--no-verify`, toute attribution IA | **bloquant** |
@@ -321,7 +328,7 @@ Une skill ajoutée dans `skills/` apparaît toute seule dans `brain setup` et `b
 ```text
 agent-brain/                       # cloné dans ~/.agents (ou ailleurs)
 ├── brain                          # CLI : setup, apply, status, list, uninstall
-├── lib/brain/                     # Modules sourcés par brain (affichage, questionnaire, étapes, hooks)
+├── lib/                           # brain/ : modules sourcés par brain (questionnaire, étapes, hooks, mise à jour)
 ├── install.sh                     # Point d’entrée machine vierge : clone si besoin, puis brain setup
 ├── charter/                       # Fragments de la charte globale, avec variables {{...}}
 ├── modules/                       # skill-packs.txt : packs de skills du questionnaire

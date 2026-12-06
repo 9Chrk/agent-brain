@@ -29,20 +29,24 @@ while [ "$(git -C "$AGENTS_HOME" log --oneline 2>/dev/null | wc -l | tr -d ' ')"
   sleep 1
 done
 assert "sy-session-start : ~/.agents mis à jour (ff-only)" test "$(git -C "$AGENTS_HOME" log --oneline | wc -l | tr -d ' ')" = 2
-# Pull qui ramène des commits + profil présent : brain apply --no-hooks est relancé.
+# Le pull a ramené le CLI brain : le hook délègue désormais à `brain update`, en arrière-plan.
 printf "#!/bin/sh\nprintf '%%s\\n' \"\$*\" >'%s/brain-called'\n" "$SANDBOX" >"$SANDBOX/clone/brain"
-: >"$SANDBOX/profile.conf"
 git -C "$SANDBOX/clone" add brain && git -C "$SANDBOX/clone" -c user.email=t@e -c user.name=t commit -q -m three && git -C "$SANDBOX/clone" push -q origin HEAD:main 2>/dev/null
-BRAIN_PROFILE="$SANDBOX/profile.conf" t "pull puis apply" sy-session-start session-start.json 0 -
+t "pull du CLI brain" sy-session-start session-start.json 0 -
+i=0
+while [ ! -f "$AGENTS_HOME/brain" ] && [ $i -lt 20 ]; do
+  i=$((i + 1))
+  sleep 1
+done
+t "délégation à brain update" sy-session-start session-start.json 0 -
 i=0
 while [ ! -f "$SANDBOX/brain-called" ] && [ $i -lt 20 ]; do
   i=$((i + 1))
   sleep 1
 done
-assert "sy-session-start : brain apply --no-hooks relancé après un pull" grep -qx "apply --no-hooks" "$SANDBOX/brain-called"
-# Rien de nouveau : pas de second apply.
-rm -f "$SANDBOX/brain-called"
-BRAIN_PROFILE="$SANDBOX/profile.conf" t "pull sans nouveauté" sy-session-start session-start.json 0 -
-sleep 2
-assert "sy-session-start : pas d'apply sans nouveau commit" test ! -f "$SANDBOX/brain-called"
-unset BRAIN_PROFILE
+assert "sy-session-start : brain update lancé" grep -qx "update" "$SANDBOX/brain-called"
+# Notes de la mise à jour précédente : dites une fois dans le contexte, puis effacées.
+printf -- '- agent-brain à jour (abc1234) et réappliqué\n' >"$AB_STATE_DIR/update-note"
+AGENT_BRAIN_NO_PULL=1 t "note de mise à jour signalée" sy-session-start session-start.json 0 "Mises à jour automatiques.*abc1234"
+AGENT_BRAIN_NO_PULL=1 t_not "note dite une seule fois" sy-session-start session-start.json "abc1234"
+unset AGENT_BRAIN_NO_PULL

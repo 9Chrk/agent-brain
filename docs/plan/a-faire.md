@@ -3,7 +3,7 @@
 ## En cours
 
 ### T-005 · Mettre agent-brain à jour automatiquement
-- statut : en cours
+- statut : en revue
 - propriétaire : Jawad @ feat/auto-update
 - dépend de : —
 - phase : 6

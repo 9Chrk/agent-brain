@@ -1,7 +1,7 @@
 #!/bin/sh
 # Hook SessionStart (Claude Code et Codex) — contexte, jamais bloquant.
-# 1. Synchronise le cerveau partagé en arrière-plan (git pull --ff-only, sans commit), puis
-#    recompose charte et skills (`brain apply --no-hooks`) si des commits sont arrivés.
+# 1. Met agent-brain à jour en arrière-plan (`brain update` : pull --ff-only de main, brain apply,
+#    recompilation de Synapse si suivi) et signale ce que la mise à jour précédente a changé.
 # 2. Injecte un court contexte : fiche Synapse (`sy context`), branche et état git,
 #    phase courante, statut de la DA, présence de docs/plan/, projet exempté ou non.
 . "$(dirname "$0")/lib/common.sh"
@@ -10,24 +10,27 @@ AB_EVENT=${AB_EVENT:-SessionStart}
 [ -n "${SY_CHILD:-}${KB_CAPTURE_CHILD:-}" ] && exit 0
 ab_skipped && exit 0
 
-# pull_and_apply : avance rapide de ~/.agents ; si des commits sont arrivés et qu'un profil brain
-# existe, recompose la charte et les skills avec `brain apply --no-hooks`. La fusion des hooks
-# reste une action humaine (self-protect) : un changement de gabarit de hooks attend `brain apply`.
-pull_and_apply() {
-  _sb_before=$(git -C "$AGENTS_HOME" rev-parse HEAD 2>/dev/null) || return 0
-  ab_timeout 20 git -C "$AGENTS_HOME" pull --ff-only --quiet || return 0
-  [ "$(git -C "$AGENTS_HOME" rev-parse HEAD 2>/dev/null)" != "$_sb_before" ] || return 0
-  [ -f "$AGENTS_HOME/brain" ] || return 0
-  [ -f "${BRAIN_PROFILE:-${XDG_CONFIG_HOME:-$HOME/.config}/agent-brain/profile.conf}" ] || return 0
-  export AGENTS_HOME # sous-shell d'arrière-plan : n'affecte pas le hook
-  ab_timeout 60 sh "$AGENTS_HOME/brain" apply --no-hooks
-}
-
-# sync_brain : lance pull_and_apply en arrière-plan, silencieusement, sans retarder la session.
+# sync_brain : lance `brain update` en arrière-plan, sans retarder la session ni rien demander
+# (pull de ~/.agents depuis main, réapplication du profil, recompilation de Synapse si suivi).
+# Sans le CLI brain (clone partiel), on se contente d'une avance rapide.
 sync_brain() {
   [ "${AGENT_BRAIN_NO_PULL:-0}" = 1 ] && return 0
   git -C "$AGENTS_HOME" rev-parse --git-dir >/dev/null 2>&1 || return 0
-  (pull_and_apply >/dev/null 2>&1 &) >/dev/null 2>&1
+  export AGENTS_HOME GIT_TERMINAL_PROMPT=0 # sous-shell d'arrière-plan : n'affecte pas le hook
+  if [ -f "$AGENTS_HOME/brain" ]; then
+    (sh "$AGENTS_HOME/brain" update >/dev/null 2>&1 &) >/dev/null 2>&1
+  else
+    (ab_timeout 20 git -C "$AGENTS_HOME" pull --ff-only --quiet >/dev/null 2>&1 &) >/dev/null 2>&1
+  fi
+}
+
+# update_notes : ce que la dernière mise à jour automatique a changé, dit une seule fois.
+update_notes() {
+  _un="$AB_STATE/update-note"
+  [ -s "$_un" ] || return 0
+  echo "## Mises à jour automatiques d'agent-brain (signale-les à l'utilisateur en une ligne)"
+  head -n 10 "$_un"
+  rm -f "$_un"
 }
 
 # sy_context : fiche projet fournie par Synapse, si le binaire est installé.
@@ -79,11 +82,13 @@ project_status() {
   [ -f "$AB_PROJECT/AGENTS.md" ] || echo "- AGENTS.md de projet absent : propose de le générer (CMD_CHECK compris)."
 }
 
-sync_brain
+# Les notes de la mise à jour précédente sont lues avant d'en lancer une nouvelle.
 CONTEXT=$(
+  update_notes
   sy_context
   project_status
 )
+sync_brain
 [ -n "$CONTEXT" ] || exit 0
 ab_context "$CONTEXT"
 exit 0

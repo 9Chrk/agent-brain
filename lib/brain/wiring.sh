@@ -148,6 +148,7 @@ summary() {
     say "  MCP         : $MCP"
   fi
   [ -n "$EXTRA_VAULTS" ] && say "  Coffres +   : $EXTRA_VAULTS"
+  say "  Mise à jour : $AUTO_UPDATE${SYNAPSE_SRC:+ ; Synapse suivi dans $(tilde "$SYNAPSE_SRC")}"
   return 0
 }
 

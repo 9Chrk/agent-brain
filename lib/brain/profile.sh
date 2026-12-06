@@ -22,6 +22,8 @@ defaults() {
   PERSONAL_VAULT="PersonalVault" PERSONAL_VAULT_GIT=""
   EXTRA_VAULTS=""
   MCP="no"
+  AUTO_UPDATE="all"
+  SYNAPSE_SRC=""
 }
 
 load_profile() {
@@ -53,6 +55,8 @@ PERSONAL_VAULT=$(q "$PERSONAL_VAULT")
 PERSONAL_VAULT_GIT=$(q "$PERSONAL_VAULT_GIT")
 EXTRA_VAULTS=$(q "$EXTRA_VAULTS")       # coffres vides supplémentaires
 MCP=$(q "$MCP")                         # yes : branche les coffres aux agents via mcp-obsidian
+AUTO_UPDATE=$(q "$AUTO_UPDATE")         # all : au démarrage d'une session, pull + apply complet · charter : sans les hooks · off
+SYNAPSE_SRC=$(q "$(tilde "$SYNAPSE_SRC")")  # clone Synapse à tenir à jour (pull + recompilation de sy) ; vide = non suivi
 EOF
   ok "profil écrit : $(tilde "$PROFILE")"
 }
@@ -70,6 +74,8 @@ normalize() {
     none) MCP="no" ;;
     *) die "MEMORY inconnu : $MEMORY (none, agent ou agent+personal)" ;;
   esac
+  case "$AUTO_UPDATE" in all | charter | off) ;; *) die "AUTO_UPDATE inconnu : $AUTO_UPDATE (all, charter ou off)" ;; esac
+  [ "$SYNAPSE_SRC" != "-" ] || SYNAPSE_SRC=""
   if has_word "$HOOKS" synapse; then
     [ "$MEMORY" != none ] || die "le module synapse demande un coffre (MEMORY=agent ou agent+personal)"
     CHARTER=$(add_word "$CHARTER" synapse)
