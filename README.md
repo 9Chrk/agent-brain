@@ -321,6 +321,7 @@ Une skill ajoutée dans `skills/` apparaît toute seule dans `brain setup` et `b
 ```text
 agent-brain/                       # cloné dans ~/.agents (ou ailleurs)
 ├── brain                          # CLI : setup, apply, status, list, uninstall
+├── lib/brain/                     # Modules sourcés par brain (affichage, questionnaire, étapes, hooks)
 ├── install.sh                     # Point d’entrée machine vierge : clone si besoin, puis brain setup
 ├── charter/                       # Fragments de la charte globale, avec variables {{...}}
 ├── modules/                       # skill-packs.txt : packs de skills du questionnaire
@@ -331,9 +332,10 @@ agent-brain/                       # cloné dans ~/.agents (ou ailleurs)
 ├── hooks/                         # Hooks shell, gabarits *.sy.json, hooks.conf, lib/, tests/
 ├── scripts/                       # skills-audit.sh : audit des skills
 ├── skills/                        # Skills (tierces épinglées + maison 9chrk-*)
-├── docs/                          # Propositions et décisions de la v2
+├── docs/                          # Plan du dépôt (plan/), propositions et décisions de la v2
 ├── tests/                         # smoke.sh : test de bout en bout de brain dans un HOME jetable
 ├── AGENTS.md                      # Instructions pour travailler DANS ce dépôt (pas la charte globale)
+├── CLAUDE.md                      # Lien vers AGENTS.md
 ├── CHANGELOG.md                   # Journal des modifications
 ├── CONTRIBUTING.md                # Guide de contribution
 ├── LICENSE                        # Licence MIT
