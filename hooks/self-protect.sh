@@ -57,6 +57,17 @@ check_files() {
   done
 }
 
+# run_pattern : motif ERE qui reconnaît le script $1 en position d'exécution — en tête de
+# commande ou après ; & | ( $( `, éventuellement précédé de sudo / env / sh / bash / source
+# et d'un chemin, ou en tête d'une chaîne passée à sh -c. Un simple argument (wc, grep, cat,
+# git log…) ne correspond pas.
+run_pattern() {
+  _rp_path='([^[:space:];&|()`]*/)?'
+  _rp_shell='(sh|bash|zsh|dash|ksh|source|\.)[[:space:]]+(-[A-Za-z]+[[:space:]]+)*'
+  _rp_start='(^|[;&|(`]|\$\()[[:space:]]*((sudo|exec|env|command|nohup|time)[[:space:]]+)*'
+  printf '(%s(%s)?%s|["'"'"'][[:space:]]*%s%s)%s' "$_rp_start" "$_rp_shell" "$_rp_path" "$_rp_shell" "$_rp_path" "$1"
+}
+
 # check_command : contrôle heuristique d'une commande shell visant un chemin protégé.
 check_command() {
   _cc=$(ab_command)
@@ -81,10 +92,11 @@ check_command() {
   fi
   # Fusion des hooks dans les réglages : action humaine (install.sh l'applique par défaut).
   printf '%s' "$_cc" | grep -Eq 'install-sy-hooks\.sh[^;&|]*--apply' && echo "block commande"
-  printf '%s' "$_cc" | grep -Eq '(^|[/[:space:]])install\.sh' &&
+  # Seule l'exécution compte : lire, chercher ou compter install.sh / brain reste permis.
+  printf '%s' "$_cc" | grep -Eq "$(run_pattern 'install\.sh([[:space:];&|)`"'"'"']|$)')" &&
     ! printf '%s' "$_cc" | grep -Eq 'install\.sh[^;&|]*(--dry-run|--no-hooks)' && echo "block commande"
   # Même chose pour le CLI brain : setup / apply / uninstall réécrivent les hooks des agents.
-  printf '%s' "$_cc" | grep -Eq '(^|[/[:space:]])brain[[:space:]]+(setup|apply|uninstall)' &&
+  printf '%s' "$_cc" | grep -Eq "$(run_pattern 'brain[[:space:]]+(setup|apply|uninstall)')" &&
     ! printf '%s' "$_cc" | grep -Eq 'brain[[:space:]][^;&|]*(--dry-run|--no-hooks)' && echo "block commande"
   printf '%s' "$_cc_w" | grep -Eq '\.agent-brain/exempt' && echo "exempt commande"
   return 0
