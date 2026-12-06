@@ -352,7 +352,7 @@ Tout se vérifie en local ; la CI GitHub (`ci.yml`, `hooks-tests.yml`, `skills-a
 for f in brain install.sh hooks/*.sh tests/*.sh; do sh -n "$f"; done
 for f in hooks/*.json .skill-lock.json; do jq empty "$f"; done
 sh tests/smoke.sh                        # brain de bout en bout dans un HOME jetable
-sh hooks/tests/run.sh                    # shellcheck + tests de tous les hooks
+sh hooks/tests/run.sh                    # shellcheck (obligatoire) + tests de tous les hooks
 sh scripts/skills-audit.sh               # frontmatter, doublons, verrou, motifs dangereux
 ```
 

@@ -100,11 +100,16 @@ engines() {
   echo sed
 }
 
-# lint_scripts : shellcheck sur tous les scripts des hooks et install.sh, s'il est installé.
+# lint_scripts : shellcheck sur tous les scripts des hooks et install.sh. Obligatoire : son
+# absence est un échec (la CI, elle, le lance toujours), sauf dérogation ALLOW_NO_SHELLCHECK=1.
 lint_scripts() {
   ENGINE=shellcheck
   if ! command -v shellcheck >/dev/null 2>&1; then
-    echo "ℹ shellcheck absent : analyse statique sautée."
+    if [ "${ALLOW_NO_SHELLCHECK:-0}" = 1 ]; then
+      echo "⚠ shellcheck absent, analyse sautée (ALLOW_NO_SHELLCHECK=1) : la CI peut encore échouer."
+      return 0
+    fi
+    assert "shellcheck installé (brew install shellcheck · apt-get install shellcheck · ou ALLOW_NO_SHELLCHECK=1 pour passer en connaissance de cause)" false
     return 0
   fi
   _ls_out=$(cd "$HOOKS_DIR/.." && shellcheck hooks/*.sh hooks/lib/*.sh hooks/tests/*.sh hooks/tests/cases/*.sh install.sh 2>&1)
