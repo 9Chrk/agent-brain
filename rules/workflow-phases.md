@@ -17,7 +17,7 @@ flowchart LR
 
 | Phase | Contenu | Critère de sortie |
 |---|---|---|
-| **0. Cadrage** | brainstorming, `grill-me`, spec, périmètre, non-objectifs, choix de stack (`stacks.md`) | `docs/spec.md` validé par moi |
+| **0. Cadrage** | brainstorming, `grilling`, spec, périmètre, non-objectifs, choix de stack (`stacks.md`) | `docs/spec.md` validé par moi |
 | **1. Moteur** | règles métier et logique de base, en **TDD** (`testing.md`) | tests verts, couverture moteur ≥ 90 % |
 | **2. Back-end** | cas d'usage, persistance, adaptateurs, contrat d'API | tests d'intégration verts, contrat figé |
 | **3. Validation headless** | CLI ou scripts qui exercent **tous** les cas d'usage | démo bout en bout sans UI |
@@ -56,10 +56,27 @@ Un seul système de plan, dans le dépôt, partagé par tous les agents (gabarit
 
 ## 4. Autonomie
 
-- **Tout clarifier au départ** : en phase 0, je pose toutes mes questions d'un coup (skill `grill-me`), jusqu'à ne plus avoir d'ambiguïté.
+- **Tout clarifier au départ** : en phase 0, je pose toutes mes questions d'un coup (skill `grilling` ; `/grill-me` est le raccourci du développeur), jusqu'à ne plus avoir d'ambiguïté.
 - **Ensuite, je travaille sans m'interrompre** : pas de « je continue ? » toutes les cinq minutes. Je m'arrête seulement si je suis bloqué par une décision qui m'appartient (produit, DA, coût, sécurité) ou par une action irréversible.
 - **Je ne m'arrête pas tant que ce n'est pas bon** : le hook `done-gate` me renvoie au travail si la définition de « terminé » (`testing.md`) n'est pas remplie.
 - Quand j'ai besoin de l'humain, le hook `notify` envoie une notification (système, et téléphone si configuré) : je formule une question précise, avec les options et ma recommandation.
 
 ✅ « Bloqué : deux façons de gérer les fuseaux horaires (A : UTC partout, B : fuseau du site). Je recommande A parce que… »
 ❌ « J'ai fini l'étape 2 sur 9, je continue ? »
+
+## 5. Mode léger (petits projets)
+
+Pour un script, un prototype ou un outil interne, les 8 phases sont disproportionnées. On le déclare dans le front matter de `docs/plan/phases.md` :
+
+```yaml
+---
+phase: 1
+mode: leger
+---
+```
+
+- **Parcours** : 0. Cadrage → 1. Moteur → 7. Livraison. Les phases 2 à 6 se cochent « sans objet ».
+- **Ce qui disparaît** : DA et maquettes ne sont plus exigées ; `phase-gate` se tait sur le front et les rappels n'exigent plus de DA.
+- **Ce qui reste** : spec courte validée par le développeur, tests du moteur, commande `check` verte, README à jour, et **tous les gardes de sécurité** (`git-guard`, `secret-guard`, `self-protect`, `sy guard`).
+- **Qui décide** : je propose le mode léger au cadrage quand le projet s'y prête ; le développeur tranche. Si le projet grossit (vrai front, utilisateurs externes), je propose de repasser en mode complet (`mode: complet`, ou supprimer la ligne).
+- **Différence avec l'exemption** (`.agent-brain/exempt`) : l'exemption sort le projet du cadre ; le mode léger garde le cadre, en plus court.

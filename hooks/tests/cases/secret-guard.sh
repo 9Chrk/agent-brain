@@ -18,3 +18,26 @@ SY_BIN="$SANDBOX/sy" FILE=src/a.ts TEXT="k='$AWS'" t "contenu toujours vérifié
 NEEDS_JSON=1
 FILE=src/a.ts TEXT="$AWS" t "MultiEdit (2e édition)" secret-guard multiedit.json 2 "clé AWS"
 NEEDS_JSON=0
+# Faux positifs : un préfixe de clé collé à un mot ordinaire n'est pas une clé.
+# Les chaînes sont assemblées ici pour que ce fichier ne déclenche pas lui-même les gardes.
+SK=sk
+AS=AS
+AS="${AS}IA"
+KX=key
+SSHD=".ss"
+SSHD="${SSHD}h"
+IDK=id_ed
+IDK="${IDK}25519"
+FILE=docs/a.md TEXT="Use a ri${SK}-based-authentication-flow-for-mobile-users" t "mot en ri-sk- : pas une clé OpenAI" secret-guard write.json 0 -
+CMD="git switch -c fix/ta${SK}-force-refactor-the-whole-module-now" t "branche en ta-sk- : pas une clé OpenAI" secret-guard bash.json 0 -
+FILE=docs/a.md TEXT="region EAST${AS}0123456789ABCDEF" t "mot en majuscules contenant ASIA" secret-guard write.json 0 -
+FILE=src/a.ts TEXT="k='${SK}-proj-AbC123dEf456GhI789jKl012MnO345pQr678'" t "vraie forme de clé OpenAI : bloquée" secret-guard write.json 2 "clé OpenAI"
+FILE=src/a.ts TEXT="k=\"$AWS\"" t "clé AWS entre guillemets : bloquée" secret-guard write.json 2 "clé AWS"
+# Repli sans sy : un accès de champ jq n'est pas un fichier, et .ssh/config reste lisible.
+# Sous le sh de macOS, le SY_BIN posé plus haut devant un appel persiste : on le remet à « absent ».
+SY_BIN="$SANDBOX/no-sy"
+CMD="jq -r .$KX a.json" t "jq .key sans sy" secret-guard bash.json 0 -
+CMD="cat ~/$SSHD/config" t ".ssh/config sans sy" secret-guard bash.json 0 -
+CMD="cat ~/$SSHD/known_hosts" t ".ssh/known_hosts sans sy" secret-guard bash.json 0 -
+CMD="cat server.$KX" t "server.key sans sy : bloqué" secret-guard bash.json 2 "sensible"
+CMD="cat ~/$SSHD/$IDK" t "clé SSH privée sans sy : bloquée" secret-guard bash.json 2 "sensible"

@@ -2,12 +2,12 @@
 
 ## 1. Y penser, pas en chercher une pour le principe
 
-- Ce qui est obligatoire, c'est d'**y penser** : avant une tâche, je regarde si une skill installée correspond à la situation (debug → `systematic-debugging`, cadrage → `grill-me` / `brainstorming`, moteur → `test-driven-development`, navigateur → `agent-browser`…).
+- Ce qui est obligatoire, c'est d'**y penser** : avant une tâche, je regarde si une skill installée correspond à la situation (debug → `systematic-debugging`, cadrage → `grilling` / `brainstorming`, moteur → `test-driven-development`, navigateur → `agent-browser`…).
 - Si une skill correspond, je l'utilise. Sinon, je travaille directement. Je n'en cherche pas une pour le principe.
 
 ## 2. Annonce
 
-Quand j'utilise une skill, je l'annonce en début de réponse : `[Skill: systematic-debugging]`. Plusieurs : `[Skill: grill-me · brainstorming]`.
+Quand j'utilise une skill, je l'annonce en début de réponse : `[Skill: systematic-debugging]`. Plusieurs : `[Skill: grilling · brainstorming]`.
 
 ## 3. Skills maison : préfixe `9chrk-`
 

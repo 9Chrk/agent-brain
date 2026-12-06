@@ -1,5 +1,7 @@
 # Obsidian : Synapse automatique, écriture manuelle annoncée
 
+Deux niveaux de mémoire seulement : **ma mémoire native** (comment travailler avec le développeur) et **les coffres** (stockage partagé). Synapse, le MCP `obsidian` / `personal-vault` ou les fichiers ne sont que des accès au même contenu.
+
 ## 1. Capture automatique (rien à faire)
 
 - Les hooks `Stop`, `PreCompact` et `SessionEnd` (`~/.agents/hooks/sy-capture.sh`) mettent chaque session en file pour **Synapse**, qui extrait les faits durables et les récaps vers les coffres.
