@@ -98,7 +98,9 @@ check_command() {
   # Même chose pour le CLI brain : setup / apply / uninstall réécrivent les hooks des agents.
   printf '%s' "$_cc" | grep -Eq "$(run_pattern 'brain[[:space:]]+(setup|apply|uninstall)')" &&
     ! printf '%s' "$_cc" | grep -Eq 'brain[[:space:]][^;&|]*(--dry-run|--no-hooks)' && echo "block commande"
-  printf '%s' "$_cc_w" | grep -Eq '\.agent-brain/exempt' && echo "exempt commande"
+  # Le marqueur n'est signalé que s'il est écrit : le citer (grep, cat, texte d'un doc) ne compte pas.
+  printf '%s' "$_cc_w" | grep -Eq '\.agent-brain/exempt' && printf '%s' "$_cc_w" | grep -Eq "$_cc_mut" &&
+    echo "exempt commande"
   return 0
 }
 

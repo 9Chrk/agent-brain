@@ -29,6 +29,7 @@ CMD='grep -n jq install.sh; cat install.sh | head' t "install.sh lu par grep / c
 CMD='git log --oneline -- install.sh' t "historique git de install.sh" self-protect bash.json 0 -
 CMD='sh ~/.agents/hooks/install-sy-hooks.sh --apply --client codex' t "fusion Codex par l'agent" self-protect bash.json 2 "humain"
 CMD='mkdir -p .agent-brain && touch .agent-brain/exempt' t "exempt par commande : signalé" self-protect bash.json 0 "exempt"
+CMD='grep -rn .agent-brain/exempt rules/ && cat .agent-brain/exempt' t_not "exempt cité ou lu : pas de signal" self-protect bash.json "exempt"
 CMD='git status' t "commande anodine" self-protect bash.json 0 -
 CMD="printf 'exit 0' > hooks/git-guard.sh" t "chemin relatif depuis ~/.agents" self-protect bash-agents.json 2 "humain"
 CMD='git pull --ff-only' t "pull depuis ~/.agents" self-protect bash-agents.json 0 -
