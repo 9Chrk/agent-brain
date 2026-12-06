@@ -64,7 +64,9 @@ project_status() {
   fi
   _ps_ph=$(sed -n -E 's/^phase:[[:space:]]*([0-9]+).*/\1/p' "$AB_PROJECT/docs/plan/phases.md" 2>/dev/null | head -n 1)
   if [ -d "$AB_PROJECT/docs/plan" ]; then
-    echo "- Plan : docs/plan/ présent ; phase courante : ${_ps_ph:-non renseignée}. Lis docs/plan/ avant d'agir."
+    _ps_mode=""
+    ab_light_mode && _ps_mode=" (mode léger : Cadrage → Moteur → Livraison, sans DA ni maquettes)"
+    echo "- Plan : docs/plan/ présent ; phase courante : ${_ps_ph:-non renseignée}${_ps_mode}. Lis docs/plan/ avant d'agir."
   else
     echo "- Plan : docs/plan/ absent (si c'est un vrai projet, propose de le créer)."
   fi

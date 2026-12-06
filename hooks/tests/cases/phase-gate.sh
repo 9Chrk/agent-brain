@@ -12,5 +12,12 @@ FILE=src/app/Home.tsx TEXT='x' t_not "tout est prêt : silence" phase-gate write
 printf -- '---\nphase: 1\n---\n' >"$REPO/docs/plan/phases.md"
 FILE=src/app/Home.tsx TEXT='x' t "phase 1 : moteur pas fini" phase-gate edit.json 0 "phase moteur"
 FILE=src/ui/x.vue TEXT='x' t "Codex apply_patch" phase-gate codex-patch.json 0 "additionalContext" --client codex
+rm -rf "$REPO/docs/design"
+printf -- '---\nphase: 1\nmode: leger\n---\n' >"$REPO/docs/plan/phases.md"
+FILE=src/app/Home.tsx TEXT='x' t_not "mode léger : ni DA ni maquettes exigées" phase-gate write.json "avertissement"
+printf -- '---\nphase: 1\nmode: léger\n---\n' >"$REPO/docs/plan/phases.md"
+FILE=src/ui/x.vue TEXT='x' t_not "mode léger accentué" phase-gate write.json "avertissement"
+printf -- '---\nphase: 1\nmode: complet\n---\n' >"$REPO/docs/plan/phases.md"
+FILE=src/app/Home.tsx TEXT='x' t "mode complet explicite : avertit" phase-gate write.json 0 "phase moteur"
 mkdir -p "$REPO/.agent-brain" && : >"$REPO/.agent-brain/exempt"
 FILE=src/app/Home.tsx TEXT='x' t_not "projet exempté" phase-gate write.json "avertissement"
