@@ -1,6 +1,7 @@
-# shellcheck shell=sh
+# shellcheck shell=sh disable=SC2034,SC2119,SC2120
 # Branchements des agents : serveurs MCP des coffres et hooks.
-# Module de brain : sourcé par le script brain, pas exécuté seul.
+# Module de brain : sourcé par le script brain, pas exécuté seul. Les variables et fonctions
+# sont partagées entre modules, d'où les avertissements SC2034 / SC2119 / SC2120 désactivés.
 
 # --- MCP : branche les coffres via mcp-obsidian ---
 mcp_claude() { # mcp_claude NOM CHEMIN
@@ -84,6 +85,7 @@ hooks_json() { # hooks_json claude|codex : objet JSON des hooks retenus (jq requ
 
 merge_hooks() { # merge_hooks FICHIER JSON_HOOKS
   _f=$1 _ours=$2
+  # shellcheck disable=SC2088 # « ~ » littéral voulu : chemin affiché ou motif à reconnaître
   _tilde_home="~/$(printf '%s' "$AGENTS_HOME" | sed "s|^$HOME/||")/hooks/"
   if ! have jq; then
     if [ "$_ours" != "{}" ]; then
@@ -95,6 +97,7 @@ merge_hooks() { # merge_hooks FICHIER JSON_HOOKS
   [ -f "$_f" ] || [ "$_ours" != "{}" ] || return 0
   _src=$_f
   [ -f "$_f" ] || _src=/dev/null
+  # shellcheck disable=SC2088 # « ~ » littéral voulu : chemin affiché ou motif à reconnaître
   _new=$( { [ "$_src" = /dev/null ] && echo '{}' || cat "$_src"; } | jq --argjson ours "$_ours" \
     --arg m1 "$AGENTS_HOME/hooks/" --arg m2 "$_tilde_home" --arg m3 "~/.agents/hooks/" '
     def mine: [.hooks[]?.command // ""] | any(contains($m1) or contains($m2) or contains($m3));

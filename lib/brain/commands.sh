@@ -1,6 +1,7 @@
-# shellcheck shell=sh
+# shellcheck shell=sh disable=SC2034,SC2119,SC2120
 # Commandes de brain : apply, setup, status, list, uninstall.
-# Module de brain : sourcé par le script brain, pas exécuté seul.
+# Module de brain : sourcé par le script brain, pas exécuté seul. Les variables et fonctions
+# sont partagées entre modules, d'où les avertissements SC2034 / SC2119 / SC2120 désactivés.
 
 # ───────────────────────────── commandes ─────────────────────────────
 cmd_apply() {
@@ -55,6 +56,7 @@ screen_skills() {
   choose_multi _sk "5/7 · Quels packs de skills installer ? ($(all_skills | wc -l | tr -d ' ') skills au total)" "$_def" "$@"
   [ "$NAV" != back ] || return 0
   SKILLS=${_sk:-none}
+  # shellcheck disable=SC2086 # découpage voulu : un pack par ligne
   [ "$(printf '%s\n' $SKILLS | sort | tr '\n' ' ')" = "$(pack_ids | sort | tr '\n' ' ')" ] && SKILLS=all
   return 0
 }

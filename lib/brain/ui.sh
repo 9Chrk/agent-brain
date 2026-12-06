@@ -1,6 +1,7 @@
-# shellcheck shell=sh
+# shellcheck shell=sh disable=SC2034,SC2119,SC2120
 # Affichage (couleurs, messages) et questions au clavier en mode ligne.
-# Module de brain : sourcé par le script brain, pas exécuté seul.
+# Module de brain : sourcé par le script brain, pas exécuté seul. Les variables et fonctions
+# sont partagées entre modules, d'où les avertissements SC2034 / SC2119 / SC2120 désactivés.
 
 # ───────────────────────────── affichage ─────────────────────────────
 # C : accent mauve · G : bleu (coché, réussi, progression). Couleurs exactes en 24 bits si le
@@ -30,7 +31,9 @@ run() {
 
 has_word() { case " $1 " in *" $2 "*) return 0 ;; *) return 1 ;; esac; }
 add_word() { if has_word "$1" "$2"; then printf '%s' "$1"; else printf '%s' "${1:+$1 }$2"; fi; }
+# shellcheck disable=SC2088 # « ~ » littéral voulu : chemin affiché ou motif à reconnaître
 tilde() { case "$1" in "$HOME"/*) printf '~/%s' "${1#"$HOME"/}" ;; "$HOME") printf '~' ;; *) printf '%s' "$1" ;; esac; }
+# shellcheck disable=SC2088 # « ~ » littéral voulu : chemin affiché ou motif à reconnaître
 expand_path() { case "$1" in "~") printf '%s' "$HOME" ;; "~/"*) printf '%s/%s' "$HOME" "${1#\~/}" ;; *) printf '%s' "$1" ;; esac; }
 have() { command -v "$1" >/dev/null 2>&1; }
 

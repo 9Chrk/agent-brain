@@ -64,9 +64,9 @@ timeline
 
 ## Phase 6 — Finition
 
-- [ ] Fichiers sous 300 lignes et fonctions sous 50 lignes dans brain (T-001)
-- [ ] Faux positifs connus des gardes corrigés et couverts par des tests (T-002)
-- [ ] shellcheck vérifié en local, pas seulement en CI (T-003)
+- [x] Fichiers sous 300 lignes et fonctions sous 50 lignes dans brain (T-001)
+- [x] Faux positifs connus des gardes corrigés et couverts par des tests (T-002)
+- [x] shellcheck vérifié en local, pas seulement en CI (T-003)
 - [ ] Aucun constat bloquant ouvert dans `constats.md`
 
 ## Phase 7 — Livraison

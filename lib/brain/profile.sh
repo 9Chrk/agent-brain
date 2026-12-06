@@ -1,6 +1,7 @@
-# shellcheck shell=sh
+# shellcheck shell=sh disable=SC2034,SC2119,SC2120
 # Profil de la machine, packs de skills et fragments de charte proposés.
-# Module de brain : sourcé par le script brain, pas exécuté seul.
+# Module de brain : sourcé par le script brain, pas exécuté seul. Les variables et fonctions
+# sont partagées entre modules, d'où les avertissements SC2034 / SC2119 / SC2120 désactivés.
 
 # ───────────────────────────── profil ─────────────────────────────
 detect_clients() {
@@ -113,6 +114,7 @@ pack_skills() { pack_lines | grep "^$1|" | cut -d'|' -f3; }
 #   <!-- brain:auto -->            ajouté par brain selon les autres choix (mémoire, Synapse)
 #   <!-- brain:option Libellé -->  proposé à l'étape 2 avec ce libellé
 # Sans marqueur, le fragment est proposé à l'étape 2 sous son premier titre « ## ».
+# shellcheck disable=SC2012 # noms maîtrisés NN-id.md, tri voulu
 charter_files() { ls "$AGENTS_HOME"/charter/[0-9][0-9]-*.md 2>/dev/null | sort; }
 charter_id() { _b=$(basename "$1" .md); printf '%s' "${_b#[0-9][0-9]-}"; }
 charter_kind() {
