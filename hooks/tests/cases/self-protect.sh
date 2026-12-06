@@ -19,8 +19,17 @@ CMD='cat ~/.agents/hooks/git-guard.sh 2>/dev/null' t "lecture d'un hook" self-pr
 CMD='sh ~/.agents/hooks/install-sy-hooks.sh --dry-run' t "aperçu de l'installation" self-protect bash.json 0 -
 CMD='sh ~/.agents/install.sh' t "install.sh (fusion par défaut) par l'agent" self-protect bash.json 2 "humain"
 CMD='sh ~/.agents/install.sh --dry-run' t "install.sh --dry-run" self-protect bash.json 0 -
+# Tilde littéral voulu : c'est le texte de la commande testée.
+# shellcheck disable=SC2088
+CMD='~/.agents/install.sh' t "install.sh lancé par son chemin" self-protect bash.json 2 "humain"
+CMD='cd ~/.agents && ./install.sh' t "install.sh après cd" self-protect bash.json 2 "humain"
+CMD='bash -c "sh ~/.agents/install.sh"' t "install.sh dans bash -c" self-protect bash.json 2 "humain"
+CMD='wc -l brain install.sh README.md' t "install.sh lu par wc (pas exécuté)" self-protect bash.json 0 -
+CMD='grep -n jq install.sh; cat install.sh | head' t "install.sh lu par grep / cat" self-protect bash.json 0 -
+CMD='git log --oneline -- install.sh' t "historique git de install.sh" self-protect bash.json 0 -
 CMD='sh ~/.agents/hooks/install-sy-hooks.sh --apply --client codex' t "fusion Codex par l'agent" self-protect bash.json 2 "humain"
 CMD='mkdir -p .agent-brain && touch .agent-brain/exempt' t "exempt par commande : signalé" self-protect bash.json 0 "exempt"
+CMD='grep -rn .agent-brain/exempt rules/ && cat .agent-brain/exempt' t_not "exempt cité ou lu : pas de signal" self-protect bash.json "exempt"
 CMD='git status' t "commande anodine" self-protect bash.json 0 -
 CMD="printf 'exit 0' > hooks/git-guard.sh" t "chemin relatif depuis ~/.agents" self-protect bash-agents.json 2 "humain"
 CMD='git pull --ff-only' t "pull depuis ~/.agents" self-protect bash-agents.json 0 -
@@ -30,3 +39,7 @@ CMD='sh ~/.agents/brain apply' t "brain apply par l'agent" self-protect bash.jso
 CMD='sh ~/.agents/brain setup --yes' t "brain setup par l'agent" self-protect bash.json 2 "humain"
 CMD='sh ~/.agents/brain setup --dry-run' t "brain setup --dry-run" self-protect bash.json 0 -
 CMD='sh ~/.agents/brain status' t "brain status" self-protect bash.json 0 -
+# Tilde littéral voulu : c'est le texte de la commande testée.
+# shellcheck disable=SC2088
+CMD='~/.agents/brain uninstall' t "brain uninstall par son chemin" self-protect bash.json 2 "humain"
+CMD='grep -n "cmd_apply" brain apply.log' t "brain lu par grep (pas exécuté)" self-protect bash.json 0 -
