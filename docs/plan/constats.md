@@ -2,13 +2,6 @@
 
 ## Ouverts
 
-### C-001 · brain n'est pas vérifié par shellcheck
-- type : dette
-- date : 2026-12-06 · par : Jawad
-- constat : lint_scripts (hooks/tests/run.sh) ne couvre que les hooks et le script d'installation ; brain et lib/brain/*.sh n'ont que la vérification de syntaxe `sh -n`.
-- impact : un défaut de portabilité dans brain ne serait vu qu'à l'usage.
-- suite : T-004
-
 ### C-002 · Les hooks installés gardent l'ancienne version jusqu'au prochain `brain apply`
 - type : piège
 - date : 2026-12-06 · par : Jawad
@@ -17,5 +10,8 @@
 - suite : le rappeler dans la description de chaque PR qui touche hooks/.
 
 ## Résolus
+
+### C-001 · brain n'est pas vérifié par shellcheck
+- résolu par : T-004 (shellcheck -x brain et lib/brain dans lint_scripts)
 
 <!-- Déplacer ici les constats résolus, avec une ligne « résolu par : … ». -->

@@ -1,6 +1,7 @@
-# shellcheck shell=sh
+# shellcheck shell=sh disable=SC2034,SC2119,SC2120
 # Interface plein écran du questionnaire (écrans, flèches, cases à cocher).
-# Module de brain : sourcé par le script brain, pas exécuté seul.
+# Module de brain : sourcé par le script brain, pas exécuté seul. Les variables et fonctions
+# sont partagées entre modules, d'où les avertissements SC2034 / SC2119 / SC2120 désactivés.
 
 # ───────────────────────────── interface plein écran ─────────────────────────────
 # Dans un vrai terminal, setup s'affiche comme une application : écran alternatif, flèches,
@@ -15,6 +16,7 @@ tui_start() {
   TTY_STATE=$(stty -g </dev/tty) || return 0
   TUI=1
   if [ -n "${NO_COLOR:-}" ]; then HL=$(printf '\033[7m'); else HL="${B}${C}"; fi
+  # shellcheck disable=SC2154 # _rc est affecté dans le trap lui-même
   trap '_rc=$?; tui_end; exit $_rc' EXIT
   trap 'tui_end; say "Interrompu : rien n'"'"'a été modifié."; exit 130' INT TERM
   TUI_ERR=$(mktemp "${TMPDIR:-/tmp}/brain-err.XXXXXX") && exec 4>&2 2>"$TUI_ERR"

@@ -1,6 +1,7 @@
-# shellcheck shell=sh
+# shellcheck shell=sh disable=SC2034,SC2119,SC2120
 # Étapes d'application : liens, charte, skills, gabarits, coffres.
-# Module de brain : sourcé par le script brain, pas exécuté seul.
+# Module de brain : sourcé par le script brain, pas exécuté seul. Les variables et fonctions
+# sont partagées entre modules, d'où les avertissements SC2034 / SC2119 / SC2120 désactivés.
 
 # ───────────────────────────── liens ─────────────────────────────
 owned() { # le lien $1 pointe-t-il dans AGENTS_HOME (donc posé par nous) ?

@@ -100,7 +100,7 @@ engines() {
   echo sed
 }
 
-# lint_scripts : shellcheck sur tous les scripts des hooks et install.sh. Obligatoire : son
+# lint_scripts : shellcheck sur les scripts des hooks, brain, ses modules et install.sh. Obligatoire : son
 # absence est un échec (la CI, elle, le lance toujours), sauf dérogation ALLOW_NO_SHELLCHECK=1.
 lint_scripts() {
   ENGINE=shellcheck
@@ -112,7 +112,11 @@ lint_scripts() {
     assert "shellcheck installé (brew install shellcheck · apt-get install shellcheck · ou ALLOW_NO_SHELLCHECK=1 pour passer en connaissance de cause)" false
     return 0
   fi
-  _ls_out=$(cd "$HOOKS_DIR/.." && shellcheck hooks/*.sh hooks/lib/*.sh hooks/tests/*.sh hooks/tests/cases/*.sh install.sh 2>&1)
+  # brain est vérifié avec -x (il suit ses modules), puis chaque module de lib/brain à part.
+  _ls_out=$(cd "$HOOKS_DIR/.." && {
+    shellcheck hooks/*.sh hooks/lib/*.sh hooks/tests/*.sh hooks/tests/cases/*.sh install.sh lib/brain/*.sh
+    shellcheck -x brain
+  } 2>&1)
   assert "shellcheck sans avertissement
 $(printf '%s' "$_ls_out" | head -n 20)" test -z "$_ls_out"
 }

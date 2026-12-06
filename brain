@@ -26,10 +26,19 @@ DRY=0 YES=0 FORCE=0 NOHOOKS=0 CMD="" SKILLS_LIST=/dev/null
 WARNINGS=""
 
 BRAIN_LIB="$BRAIN_DIR/lib/brain"
-for _m in ui tui profile steps wiring commands; do
-  # shellcheck source=/dev/null
-  . "$BRAIN_LIB/$_m.sh"
-done
+# Sources explicites : shellcheck -x suit chaque module et vérifie le script comme un tout.
+# shellcheck source=lib/brain/ui.sh
+. "$BRAIN_LIB/ui.sh"
+# shellcheck source=lib/brain/tui.sh
+. "$BRAIN_LIB/tui.sh"
+# shellcheck source=lib/brain/profile.sh
+. "$BRAIN_LIB/profile.sh"
+# shellcheck source=lib/brain/steps.sh
+. "$BRAIN_LIB/steps.sh"
+# shellcheck source=lib/brain/wiring.sh
+. "$BRAIN_LIB/wiring.sh"
+# shellcheck source=lib/brain/commands.sh
+. "$BRAIN_LIB/commands.sh"
 
 usage() { sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; }
 
