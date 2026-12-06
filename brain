@@ -7,6 +7,7 @@
 #   brain status     montre ce qui est branché et ce qui manque
 #   brain list       liste les modules et les packs de skills
 #   brain uninstall  retire les liens et hooks posés par brain (ne touche pas aux coffres)
+#   brain update     pull + apply (et recompilation de Synapse) ; lancé seul au démarrage des sessions
 #
 # Options : --profile FICHIER   --dry-run   --yes (setup sans question, valeurs par défaut)
 #           --force (sauvegarde un fichier existant en .bak-<date> puis le remplace par un lien)
@@ -39,12 +40,14 @@ BRAIN_LIB="$BRAIN_DIR/lib/brain"
 . "$BRAIN_LIB/wiring.sh"
 # shellcheck source=lib/brain/commands.sh
 . "$BRAIN_LIB/commands.sh"
+# shellcheck source=lib/brain/update.sh
+. "$BRAIN_LIB/update.sh"
 
-usage() { sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; }
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    setup | apply | status | list | uninstall | help) CMD=$1 ;;
+    setup | apply | status | list | uninstall | update | help) CMD=$1 ;;
     --profile) [ $# -ge 2 ] || die "--profile attend un fichier"; PROFILE=$2; shift ;;
     --profile=*) PROFILE=${1#--profile=} ;;
     --dry-run | -n) DRY=1 ;;
@@ -63,5 +66,6 @@ case "${CMD:-setup}" in
   status) cmd_status ;;
   list) cmd_list ;;
   uninstall) cmd_uninstall ;;
+  update) cmd_update ;;
   help) usage ;;
 esac

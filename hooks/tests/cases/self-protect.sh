@@ -38,6 +38,7 @@ FILE=.agent-brain/skip TEXT='x' t "non désactivable par skip" self-protect writ
 CMD='sh ~/.agents/brain apply' t "brain apply par l'agent" self-protect bash.json 2 "humain"
 CMD='sh ~/.agents/brain setup --yes' t "brain setup par l'agent" self-protect bash.json 2 "humain"
 CMD='sh ~/.agents/brain setup --dry-run' t "brain setup --dry-run" self-protect bash.json 0 -
+CMD='sh ~/.agents/brain update' t "brain update par l'agent" self-protect bash.json 2 "humain"
 CMD='sh ~/.agents/brain status' t "brain status" self-protect bash.json 0 -
 # Tilde littéral voulu : c'est le texte de la commande testée.
 # shellcheck disable=SC2088

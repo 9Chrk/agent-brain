@@ -14,7 +14,7 @@ check() { if eval "$2"; then pass "$1"; else fail "$1"; fi; }
 # PATH réduit : ni claude, ni codex, ni sy, pour ne rien toucher de réel.
 BIN="$T/bin"
 mkdir -p "$BIN"
-for t in jq git sed awk grep find sort tr wc cut date mktemp readlink dirname basename cat cp mv rm ln mkdir ls head tail touch printf sh env; do
+for t in jq git sed awk grep find sort tr wc cut date mktemp readlink dirname basename cat cp mv rm ln mkdir rmdir ls head tail touch printf sh env nice chmod; do
   p=$(command -v "$t" 2>/dev/null || true)
   [ -n "$p" ] && [ -x "$p" ] && ln -sf "$p" "$BIN/$t"
 done
@@ -134,6 +134,46 @@ printf "CLIENTS='claude'\nCHARTER='core'\nSKILLS='method'\nHOOKS='guards'\nMEMOR
 brain apply --profile "$T/guards.conf" >"$T/out9" 2>&1 || { cat "$T/out9"; exit 1; }
 check "sy-session-start branché sans le groupe synapse" 'jq -e "[.hooks.SessionStart[].hooks[].command] | any(contains(\"sy-session-start.sh\"))" "$H/.claude/settings.json" >/dev/null'
 check "capture Synapse absente sans le groupe synapse" '! grep -q "sy-capture" "$H/.claude/settings.json"'
+
+echo "── brain update : mise à jour automatique (clone, pull, apply, Synapse)"
+newhome 11
+# Un « origin » local fait du commit courant du dépôt, et un clone qui joue ~/.agents.
+git init -q --bare -b main "$T/origin.git"
+git -C "$ROOT" push -q "$T/origin.git" HEAD:refs/heads/main 2>/dev/null
+git clone -q "$T/origin.git" "$H/.agents"
+printf "CLIENTS='claude'\nCHARTER='core'\nSKILLS='method'\nHOOKS='guards'\nMEMORY='none'\n" >"$T/up.conf"
+up() { env -i HOME="$H" PATH="$BIN" TMPDIR="$T" NO_COLOR=1 AGENTS_HOME="$H/.agents" BRAIN_PROFILE="$T/up.conf" sh "$H/.agents/brain" update >>"$T/out11" 2>&1; }
+ST="$H/.local/state/agent-brain"
+up
+check "premier update : profil appliqué, commit noté" '[ -L "$H/.claude/CLAUDE.md" ] && [ "$(cat "$ST/brain-applied")" = "$(git -C "$H/.agents" rev-parse HEAD)" ]'
+check "premier update : note pour la prochaine session" 'grep -q "agent-brain à jour" "$ST/update-note"'
+rm -f "$ST/update-note"
+up
+check "rien de nouveau : pas de second apply" '[ ! -f "$ST/update-note" ]'
+git clone -q "$T/origin.git" "$T/dev"
+printf -- '- Règle tombée du ciel : toujours relire.\n' >>"$T/dev/charter/10-core.md"
+git -C "$T/dev" add charter && git -C "$T/dev" -c user.email=t@e -c user.name=t commit -q -m ciel
+git -C "$T/dev" push -q origin HEAD 2>/dev/null
+up
+check "commit arrivé sur main : pull + apply sans intervention" 'grep -q "Règle tombée du ciel" "$H/.agents/build/AGENTS.md" && grep -q "agent-brain à jour" "$ST/update-note"'
+printf 'x\n' >>"$H/.agents/README.md"
+up
+check "clone modifié à la main : mise à jour sautée, journalisée" 'grep -q "mise à jour sautée" "$ST/update.log"'
+git -C "$H/.agents" checkout -q README.md
+# Synapse : clone suivi, cargo factice qui « compile » un binaire sy.
+git init -q -b main "$T/syn-origin" && git -C "$T/syn-origin" -c user.email=t@e -c user.name=t commit -q --allow-empty -m v1
+git clone -q "$T/syn-origin" "$T/syn"
+printf '#!/bin/sh\nmkdir -p target/release && printf "#!/bin/sh\\necho sy-neuf\\n" >target/release/sy && chmod +x target/release/sy\n' >"$BIN/cargo"
+chmod +x "$BIN/cargo"
+printf "SYNAPSE_SRC='%s'\n" "$T/syn" >>"$T/up.conf"
+up
+check "Synapse suivi : sy recompilé et installé" '[ "$("$H/.local/bin/sy")" = sy-neuf ] && grep -q "Synapse recompilé" "$ST/update-note"'
+rm -f "$H/.local/bin/sy"
+up
+check "Synapse inchangé : pas de recompilation" '[ ! -e "$H/.local/bin/sy" ]'
+printf "AUTO_UPDATE='off'\n" >>"$T/up.conf"
+up
+check "AUTO_UPDATE=off : rien" 'tail -n 1 "$T/out11" | grep -q "désactivée"'
 
 echo
 if [ "$fails" = 0 ]; then echo "tous les tests passent"; else echo "$fails échec(s)" >&2; exit 1; fi

@@ -14,6 +14,7 @@ cmd_apply() {
   setup_vaults
   setup_mcp
   setup_hooks
+  record_applied
   next_steps
 }
 
@@ -100,12 +101,14 @@ setup_screen() { # setup_screen N : pose la question N ; SHOWN=0 si elle ne s'ap
     11) STEP=4; [ "$MEMORY" != none ] || { SYN=no SHOWN=0; return 0; }
       choose_one SYN "4/7 · Capturer automatiquement les sessions vers les coffres avec Synapse (sy) ?" "$SYN" \
         "no|Non" "yes|Oui : hooks de capture, contexte au démarrage et garde-fou sy" ;;
-    12) STEP=5; screen_skills ;;
-    13) STEP=6
+    12) STEP=4; [ "$SYN" = yes ] || { SHOWN=0; return 0; }
+      ask_text SYNAPSE_SRC "   Clone Synapse à tenir à jour (pull + recompilation de sy au démarrage ; Entrée : aucun, « - » pour vider)" "$(tilde "$SYNAPSE_SRC")" ;;
+    13) STEP=5; screen_skills ;;
+    14) STEP=6
       choose_multi HK "6/7 · Quels hooks brancher dans les agents ?" "$HK" \
         "format|$(hook_group_label format)|$(hook_scripts format | tr '\n' ' ')" \
         "guards|$(hook_group_label guards)|bloquent le dangereux, avertissent sinon ; seuils dans hooks/hooks.conf" ;;
-    14) STEP=7; screen_confirm ;;
+    15) STEP=7; screen_confirm ;;
   esac
   return 0
 }
@@ -122,7 +125,7 @@ cmd_setup() {
   has_word "$HOOKS" synapse && SYN=yes
   for _g in format guards; do has_word "$HOOKS" "$_g" && HK=$(add_word "$HK" "$_g"); done
 
-  _scr=1 _dir=1 _last=14
+  _scr=1 _dir=1 _last=15
   while [ "$_scr" -le "$_last" ]; do
     NAV=next
     if [ "$_scr" -gt 1 ]; then CAN_BACK=1; else CAN_BACK=0; fi
@@ -161,6 +164,7 @@ cmd_status() {
     _n=$(grep -c "$AGENTS_HOME/hooks/\|/\.agents/hooks/" "$_f" 2>/dev/null || true)
     say "  hooks brain dans $(tilde "$_f") : ${_n:-0}"
   done
+  update_status
   title "Outils"
   for _t in git jq claude codex sy npx ruff prettier agent-browser; do
     if have "$_t"; then ok "$_t"; else skip "$_t absent"; fi

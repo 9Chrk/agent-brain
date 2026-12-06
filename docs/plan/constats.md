@@ -2,14 +2,13 @@
 
 ## Ouverts
 
-### C-002 · Les hooks installés gardent l'ancienne version jusqu'au prochain `brain apply`
-- type : piège
-- date : 2026-12-06 · par : Jawad
-- constat : un correctif de hook mergé ne s'applique sur une machine qu'après `brain apply` ; d'ici là, les anciens faux positifs persistent (sy guard demande en plus de reconstruire le binaire).
-- impact : on peut croire un correctif inefficace alors qu'il n'est pas encore installé.
-- suite : le rappeler dans la description de chaque PR qui touche hooks/.
+<!-- Aucun constat ouvert. -->
 
 ## Résolus
+
+### C-002 · Les hooks installés gardent l'ancienne version jusqu'au prochain `brain apply`
+- constat : un correctif mergé n'arrivait sur une machine qu'après un pull et un `brain apply` à la main (et une recompilation de sy pour Synapse).
+- résolu par : T-005 (`brain update` lancé au démarrage de chaque session : pull, apply complet, recompilation de Synapse)
 
 ### C-001 · brain n'est pas vérifié par shellcheck
 - résolu par : T-004 (shellcheck -x brain et lib/brain dans lint_scripts)
