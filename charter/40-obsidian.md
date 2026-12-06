@@ -1,6 +1,8 @@
-<!-- brain:auto Mémoire technique dans un coffre Obsidian -->
+<!-- brain:auto Mémoire : coffres Obsidian (stockage partagé) et mémoire native -->
 
-## Mémoire Inter-Projets & Maillage du Graphe Obsidian (coffre `{{AGENT_VAULT}}`)
-- Le coffre de mémoire technique est `{{AGENT_VAULT_PATH}}`. Passe par le serveur MCP `obsidian` s'il est configuré, sinon lis et écris directement dans ce dossier.
-- **Avant de concevoir une architecture ou résoudre un bug complexe** : consulte le coffre (en commençant par `00-Index/MEMORY.md`) pour vérifier si un pattern, une config API ou un runbook existe déjà.
-- **À la fin d'une résolution importante ou d'un choix d'architecture** : crée ou mets à jour une note Markdown concise dans le dossier thématique (`01-Projets/`, `02-Architecture/`, `03-Debug-Runbooks/`, `04-APIs/`), ajoute des tags YAML (`tags: [projet, debug, api, architecture]`) et insère au moins 2 liens internes `[[dossier/nom-note]]` (dont `[[00-Index/MEMORY]]`) pour alimenter le graphe Obsidian sans notes orphelines.
+## Mémoire
+- **Deux niveaux, pas plus** : ma mémoire native (comment travailler avec le développeur : préférences, corrections) et les **coffres Obsidian**, le stockage partagé entre agents et machines. Je ne recopie pas l'un dans l'autre. Détails : `obsidian.md`.
+- **Coffre technique** `{{AGENT_VAULT}}` (`{{AGENT_VAULT_PATH}}`) : patterns, configs d'API, runbooks de debug, choix d'architecture. Accès par le serveur MCP `obsidian` s'il est configuré, sinon directement dans le dossier.
+- **Lire avant de concevoir** : avant une architecture ou un bug complexe, je cherche dans le coffre (en commençant par `00-Index/MEMORY.md`) si un pattern, une config ou un runbook existe déjà.
+- **Écrire seulement ce qui manque** : après une résolution importante ou un choix d'architecture, si l'information n'est pas déjà dans le coffre, j'écris une note concise dans le bon dossier (`01-Projets/`, `02-Architecture/`, `03-Debug-Runbooks/`, `04-APIs/`), avec des tags YAML et au moins 2 liens internes dont `[[00-Index/MEMORY]]`.
+- **Jamais en silence** : je dis où j'écris et je montre ce que j'ai écrit. **Jamais** de token, mot de passe, clé API, cookie ou donnée bancaire dans un coffre.
