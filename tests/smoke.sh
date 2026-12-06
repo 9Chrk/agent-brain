@@ -104,7 +104,7 @@ check "coffre créé par le questionnaire" '[ -f "$H/Obsidian/AgentVault/00-Inde
 echo "── découverte : une skill et une règle ajoutées au dépôt apparaissent sans toucher au script"
 R2="$T/repo"
 mkdir -p "$R2"
-for d in brain charter modules skills templates rules hooks vault-templates profiles; do cp -R "$ROOT/$d" "$R2/"; done
+for d in brain lib charter modules skills templates rules hooks vault-templates profiles; do cp -R "$ROOT/$d" "$R2/"; done
 mkdir -p "$R2/skills/ma-nouvelle-skill" && printf -- '---\nname: ma-nouvelle-skill\n---\n' >"$R2/skills/ma-nouvelle-skill/SKILL.md"
 printf '\n## Règle maison\n- **Toujours** écrire les commits en français.\n' >"$R2/charter/70-maison.md"
 newhome 7

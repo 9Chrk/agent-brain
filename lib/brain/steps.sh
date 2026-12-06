@@ -1,0 +1,141 @@
+# shellcheck shell=sh
+# Étapes d'application : liens, charte, skills, gabarits, coffres.
+# Module de brain : sourcé par le script brain, pas exécuté seul.
+
+# ───────────────────────────── liens ─────────────────────────────
+owned() { # le lien $1 pointe-t-il dans AGENTS_HOME (donc posé par nous) ?
+  [ -L "$1" ] || return 1
+  _t=$(readlink "$1")
+  for _h in "$AGENTS_HOME" "$(cd "$AGENTS_HOME" && pwd -P)" "$HOME/.agents"; do
+    case "$_t" in "$_h" | "$_h"/*) return 0 ;; esac
+  done
+  return 1
+}
+
+link() { # link CIBLE LIEN
+  if [ -L "$2" ] && [ "$(readlink "$2")" = "$1" ]; then skip "$(tilde "$2") déjà relié"; return; fi
+  if owned "$2"; then
+    run ln -sfn "$1" "$2" && ok "$(tilde "$2") → $(tilde "$1") (mis à jour)"
+  elif [ -e "$2" ] || [ -L "$2" ]; then
+    if [ "$FORCE" = 1 ]; then
+      run mv "$2" "$2.bak-$STAMP" && run ln -s "$1" "$2" && ok "$(tilde "$2") → $(tilde "$1") (ancien : .bak-$STAMP)"
+    else
+      warn "$(tilde "$2") existe déjà et n'est pas géré par brain : laissé tel quel (relancer avec --force pour le sauvegarder et le remplacer)"
+    fi
+  else
+    run mkdir -p "$(dirname "$2")" && run ln -s "$1" "$2" && ok "$(tilde "$2") → $(tilde "$1")"
+  fi
+}
+
+unlink_owned() { if owned "$1"; then run rm "$1" && ok "retiré : $(tilde "$1")"; fi; }
+
+# ───────────────────────────── étapes ─────────────────────────────
+render() { # remplace les variables de la charte
+  sed -e "s|{{AGENTS_HOME}}|$(tilde "$AGENTS_HOME")|g" \
+    -e "s|{{AGENT_VAULT}}|$AGENT_VAULT|g" -e "s|{{AGENT_VAULT_PATH}}|$(tilde "$OBSIDIAN_HOME/$AGENT_VAULT")|g" \
+    -e "s|{{PERSONAL_VAULT}}|$PERSONAL_VAULT|g" -e "s|{{PERSONAL_VAULT_PATH}}|$(tilde "$OBSIDIAN_HOME/$PERSONAL_VAULT")|g" \
+    -e "s|{{CLIENTS_LABEL}}|$CLIENTS_LABEL|g" -e '/^<!-- brain:/d'
+}
+
+build_charter() {
+  title "Charte"
+  CLIENTS_LABEL=""
+  for _cl in $CLIENTS; do
+    case "$_cl" in claude) _lb="Claude Code" ;; *) _lb="Codex" ;; esac
+    CLIENTS_LABEL="${CLIENTS_LABEL:+$CLIENTS_LABEL · }$_lb"
+  done
+  _out="$BUILD/AGENTS.md"
+  for _m in $CHARTER; do
+    [ "$_m" = core ] || charter_files | grep -q "/[0-9][0-9]-$_m\.md$" || warn "module de charte inconnu ignoré : $_m"
+  done
+  if [ "$DRY" = 1 ]; then say "${D}[dry-run] composerait $(tilde "$_out") : $CHARTER${N}"; else
+    mkdir -p "$BUILD"
+    charter_files | while IFS= read -r _f; do
+      case "$(charter_kind "$_f")" in
+        header | core) cat "$_f" ;;
+        *) if has_word "$CHARTER" "$(charter_id "$_f")"; then cat "$_f"; fi ;;
+      esac
+    done | render | awk '/^## /{n++; sub(/^## /, "## " n ". ")} {print}' >"$_out"
+    skip "charte composée ($CHARTER) : $(tilde "$_out")"
+  fi
+  has_word "$CLIENTS" claude && link "$_out" "$CLAUDE_HOME/CLAUDE.md"
+  has_word "$CLIENTS" codex && link "$_out" "$CODEX_DIR/AGENTS.md"
+  has_word "$CLIENTS" claude || unlink_owned "$CLAUDE_HOME/CLAUDE.md"
+  has_word "$CLIENTS" codex || unlink_owned "$CODEX_DIR/AGENTS.md"
+}
+
+# Relie les skills choisies dans le dossier skills d'un client.
+sync_skills_for() { # sync_skills_for DOSSIER_SKILLS_DU_CLIENT
+  _dst=$1
+  if [ "$SKILLS" = none ] || [ -z "$SKILLS" ]; then
+    unlink_owned "$_dst"
+    if [ -d "$_dst" ] && [ ! -L "$_dst" ]; then for _l in "$_dst"/*; do unlink_owned "$_l"; done; fi
+    return
+  fi
+  if [ -d "$_dst" ] && [ ! -L "$_dst" ]; then
+    # Dossier réel (skills perso, plugins…) : on ajoute un lien par skill, sans toucher au reste.
+    for _l in "$_dst"/*; do
+      owned "$_l" || continue
+      grep -qx "$(basename "$_l")" "$SKILLS_LIST" 2>/dev/null || unlink_owned "$_l"
+    done
+    while IFS= read -r _s; do link "$AGENTS_HOME/skills/$_s" "$_dst/$_s"; done <"$SKILLS_LIST"
+  elif [ "$SKILLS" = all ]; then
+    link "$AGENTS_HOME/skills" "$_dst"
+  else
+    link "$BUILD/skills" "$_dst"
+  fi
+}
+
+build_skills() {
+  title "Skills"
+  if [ "$DRY" = 1 ]; then
+    SKILLS_LIST=$(mktemp "${TMPDIR:-/tmp}/brain-skills.XXXXXX")
+    selected_skills >"$SKILLS_LIST"
+    say "${D}[dry-run] $(wc -l <"$SKILLS_LIST" | tr -d ' ') skills retenues ($SKILLS)${N}"
+  else
+    SKILLS_LIST="$BUILD/skills.list"
+    mkdir -p "$BUILD"
+    selected_skills >"$BUILD/skills.list"
+    rm -rf "$BUILD/skills" && mkdir -p "$BUILD/skills"
+    while IFS= read -r _s; do
+      if [ -f "$AGENTS_HOME/skills/$_s/SKILL.md" ]; then ln -s "$AGENTS_HOME/skills/$_s" "$BUILD/skills/$_s"; else warn "skill absente du dépôt : $_s"; fi
+    done <"$BUILD/skills.list"
+    skip "$(wc -l <"$BUILD/skills.list" | tr -d ' ') skills retenues ($SKILLS)"
+  fi
+  for _cl in claude codex; do
+    if [ "$_cl" = claude ]; then _d="$CLAUDE_HOME/skills"; else _d="$CODEX_DIR/skills"; fi
+    if has_word "$CLIENTS" "$_cl"; then sync_skills_for "$_d"; else SKILLS_SAVE=$SKILLS SKILLS=none; sync_skills_for "$_d"; SKILLS=$SKILLS_SAVE; fi
+  done
+}
+
+copy_template() { # copy_template SRC DST : copie sans écraser
+  (cd "$1" && find . -type f ! -name .gitkeep) | while IFS= read -r _f; do
+    [ -e "$2/$_f" ] && continue
+    mkdir -p "$(dirname "$2/$_f")" && cp "$1/$_f" "$2/$_f"
+  done
+  (cd "$1" && find . -type d) | while IFS= read -r _d; do mkdir -p "$2/$_d"; done
+}
+
+ensure_vault() { # ensure_vault NOM URL_GIT GABARIT
+  _p="$OBSIDIAN_HOME/$1"
+  if [ -d "$_p" ]; then skip "coffre $1 déjà présent ($(tilde "$_p"))"; return; fi
+  if [ -n "$2" ]; then
+    have git || die "git est nécessaire pour cloner $2"
+    run git clone "$2" "$_p" && ok "coffre $1 cloné depuis $2"
+  elif [ "$DRY" = 1 ]; then
+    say "${D}[dry-run] créerait le coffre $1 depuis le gabarit $3${N}"
+  else
+    mkdir -p "$_p"
+    [ -n "$3" ] && copy_template "$AGENTS_HOME/vault-templates/$3" "$_p"
+    ok "coffre $1 créé ($(tilde "$_p"))"
+  fi
+}
+
+setup_vaults() {
+  [ "$MEMORY" != none ] || [ -n "$EXTRA_VAULTS" ] || return 0
+  title "Coffres Obsidian"
+  [ "$MEMORY" != none ] && ensure_vault "$AGENT_VAULT" "$AGENT_VAULT_GIT" agent
+  [ "$MEMORY" = agent+personal ] && ensure_vault "$PERSONAL_VAULT" "$PERSONAL_VAULT_GIT" personal
+  for _v in $EXTRA_VAULTS; do ensure_vault "$_v" "" ""; done
+}
+
