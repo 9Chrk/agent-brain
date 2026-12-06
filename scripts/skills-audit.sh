@@ -99,6 +99,24 @@ check_nested() {
   done
 }
 
+# Signale les règles, la charte et les gabarits qui envoient l'agent vers une skill
+# réservée au développeur (disable-model-invocation: true) : l'agent ne peut pas
+# l'invoquer. La forme « /nom » (raccourci du développeur) reste permise.
+check_user_only_refs() {
+  section "Skills réservées au développeur citées pour l'agent"
+  for uo_dir in "$SKILLS_DIR"/*/; do
+    uo_skill=$(basename "$uo_dir")
+    [ -f "$uo_dir/SKILL.md" ] || continue
+    frontmatter "$uo_dir/SKILL.md" | grep -Eq '^disable-model-invocation:[[:space:]]*true' || continue
+    grep -rnE "(^|[^/a-z0-9-])$uo_skill([^a-z0-9-]|$)" \
+      "$ROOT_DIR/rules" "$ROOT_DIR/charter" "$ROOT_DIR/templates" >"$AUDIT_TMP/user-only" 2>/dev/null
+    # Lecture sans tube : err doit incrémenter le compteur du shell courant.
+    while IFS= read -r uo_hit; do
+      err "$uo_skill est réservée au développeur (disable-model-invocation) : ${uo_hit#"$ROOT_DIR"/}"
+    done <"$AUDIT_TMP/user-only"
+  done
+}
+
 # Détecte les fichiers identiques (même SHA-256) présents dans plusieurs
 # skills ; les fichiers vides et les licences sont ignorés.
 check_duplicates() {
@@ -200,6 +218,7 @@ run_audit() {
   printf 'Audit des skills : %s\n' "$SKILLS_DIR"
   check_frontmatter
   check_nested
+  check_user_only_refs
   check_duplicates
   check_lock_coherence
   check_pins

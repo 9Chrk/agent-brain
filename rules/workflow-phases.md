@@ -17,7 +17,7 @@ flowchart LR
 
 | Phase | Contenu | Critère de sortie |
 |---|---|---|
-| **0. Cadrage** | brainstorming, `grill-me`, spec, périmètre, non-objectifs, choix de stack (`stacks.md`) | `docs/spec.md` validé par moi |
+| **0. Cadrage** | brainstorming, `grilling`, spec, périmètre, non-objectifs, choix de stack (`stacks.md`) | `docs/spec.md` validé par moi |
 | **1. Moteur** | règles métier et logique de base, en **TDD** (`testing.md`) | tests verts, couverture moteur ≥ 90 % |
 | **2. Back-end** | cas d'usage, persistance, adaptateurs, contrat d'API | tests d'intégration verts, contrat figé |
 | **3. Validation headless** | CLI ou scripts qui exercent **tous** les cas d'usage | démo bout en bout sans UI |
@@ -56,7 +56,7 @@ Un seul système de plan, dans le dépôt, partagé par tous les agents (gabarit
 
 ## 4. Autonomie
 
-- **Tout clarifier au départ** : en phase 0, je pose toutes mes questions d'un coup (skill `grill-me`), jusqu'à ne plus avoir d'ambiguïté.
+- **Tout clarifier au départ** : en phase 0, je pose toutes mes questions d'un coup (skill `grilling` ; `/grill-me` est le raccourci du développeur), jusqu'à ne plus avoir d'ambiguïté.
 - **Ensuite, je travaille sans m'interrompre** : pas de « je continue ? » toutes les cinq minutes. Je m'arrête seulement si je suis bloqué par une décision qui m'appartient (produit, DA, coût, sécurité) ou par une action irréversible.
 - **Je ne m'arrête pas tant que ce n'est pas bon** : le hook `done-gate` me renvoie au travail si la définition de « terminé » (`testing.md`) n'est pas remplie.
 - Quand j'ai besoin de l'humain, le hook `notify` envoie une notification (système, et téléphone si configuré) : je formule une question précise, avec les options et ma recommandation.

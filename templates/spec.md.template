@@ -6,7 +6,7 @@ mis_a_jour: {{DATE}}
 ---
 
 <!--
-  Spécification → docs/spec.md. Produite en phase 0 (brainstorming + grill-me), validée par moi
+  Spécification → docs/spec.md. Produite en phase 0 (brainstorming + grilling), validée par moi
   avant toute ligne de code. Elle dit QUOI et POURQUOI ; le COMMENT vit dans les ADR.
 
   Placeholders :
