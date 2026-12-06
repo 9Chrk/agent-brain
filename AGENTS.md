@@ -10,7 +10,7 @@
 ## Commandes
 - Test de bout en bout de `brain` (HOME jetable, ne touche pas à la machine) : `sh tests/smoke.sh`
 - Tests des hooks : `sh hooks/tests/run.sh` ; audit des skills : `sh scripts/skills-audit.sh`
-- Syntaxe : `for f in brain install.sh hooks/*.sh tests/*.sh; do sh -n "$f"; done` ; JSON : `for f in hooks/*.json .skill-lock.json; do jq empty "$f"; done`
+- Syntaxe : `for f in brain lib/brain/*.sh install.sh hooks/*.sh tests/*.sh; do sh -n "$f"; done` ; JSON : `for f in hooks/*.json .skill-lock.json; do jq empty "$f"; done`
 - Aperçu sans écrire : `./brain apply --dry-run`
 
 ## Conventions

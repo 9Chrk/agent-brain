@@ -1,0 +1,150 @@
+# shellcheck shell=sh
+# Branchements des agents : serveurs MCP des coffres et hooks.
+# Module de brain : sourcé par le script brain, pas exécuté seul.
+
+# --- MCP : branche les coffres via mcp-obsidian ---
+mcp_claude() { # mcp_claude NOM CHEMIN
+  have claude || { warn "CLI claude introuvable : serveur MCP $1 non ajouté (claude mcp add -s user $1 -- npx -y mcp-obsidian $2)"; return; }
+  _cur=""
+  [ -f "$HOME/.claude.json" ] && have jq && _cur=$(jq -r --arg n "$1" '.mcpServers[$n].args[-1] // empty' "$HOME/.claude.json" 2>/dev/null || true)
+  if [ "$_cur" = "$2" ]; then skip "MCP Claude $1 déjà branché"; return; fi
+  if [ "$DRY" = 1 ]; then say "${D}[dry-run] brancherait le MCP Claude $1 → $2${_cur:+ (remplace $_cur)}${N}"; return; fi
+  if [ -n "$_cur" ]; then
+    say "  MCP Claude $1 pointait vers $_cur : remplacé"
+    claude mcp remove -s user "$1" >/dev/null 2>&1 || true
+  fi
+  claude mcp add -s user "$1" -- npx -y mcp-obsidian "$2" >/dev/null && ok "MCP Claude $1 → $(tilde "$2")"
+}
+
+mcp_codex() { # mcp_codex NOM CHEMIN
+  _cfg="$CODEX_DIR/config.toml"
+  if [ -f "$_cfg" ] && grep -q "^\[mcp_servers\.$1\]" "$_cfg"; then
+    if awk -v s="[mcp_servers.$1]" '$0==s{f=1;next} /^\[/{f=0} f' "$_cfg" | grep -qF "\"$2\""; then
+      skip "MCP Codex $1 déjà branché"
+    else
+      warn "MCP Codex $1 existe dans $(tilde "$_cfg") avec un autre chemin : remplace son dernier argument par \"$2\""
+    fi
+    return
+  fi
+  if [ "$DRY" = 1 ]; then say "${D}[dry-run] ajouterait [mcp_servers.$1] à $(tilde "$_cfg")${N}"; return; fi
+  mkdir -p "$CODEX_DIR"
+  printf '\n[mcp_servers.%s]\ncommand = "npx"\nargs = ["-y", "mcp-obsidian", "%s"]\n' "$1" "$2" >>"$_cfg"
+  ok "MCP Codex $1 → $(tilde "$2")"
+}
+
+setup_mcp() {
+  [ "$MCP" = yes ] && [ "$MEMORY" != none ] || return 0
+  title "Serveurs MCP"
+  have npx || warn "npx introuvable : installe Node.js pour que mcp-obsidian démarre"
+  for _cl in $CLIENTS; do
+    "mcp_$_cl" obsidian "$OBSIDIAN_HOME/$AGENT_VAULT"
+    [ "$MEMORY" = agent+personal ] && "mcp_$_cl" personal-vault "$OBSIDIAN_HOME/$PERSONAL_VAULT"
+  done
+  return 0
+}
+
+# --- hooks ---
+# Les gabarits hooks/claude-settings.sy.json et hooks/codex-hooks.sy.json font foi : brain n'en garde
+# que les scripts des groupes choisis. Groupes : format (post-tool-format), synapse (sy-* sauf
+# sy-session-start), et guards pour tous les autres — un hook ajouté demain au gabarit est proposé sans toucher au script.
+# sy-session-start va dans guards : la synchro de ~/.agents et le contexte projet servent aussi sans Synapse.
+hook_group() { case "$1" in post-tool-format.sh) echo format ;; sy-session-start.sh) echo guards ;; sy-*) echo synapse ;; *) echo guards ;; esac; }
+hook_group_label() {
+  case "$1" in
+    format) printf "Formatage du fichier écrit (ruff, prettier, rustfmt, shfmt…)" ;;
+    guards) printf "Garde-fous et contexte : git, secrets, auto-protection, phases, tailles, architecture, done-gate, notifications, synchro de ~/.agents au démarrage" ;;
+    synapse) printf "Synapse : garde-fou sy, capture des sessions (la fiche Synapse rejoint le contexte de démarrage si sy est installé)" ;;
+  esac
+}
+hook_template() { if [ "$1" = codex ]; then echo "$AGENTS_HOME/hooks/codex-hooks.sy.json"; else echo "$AGENTS_HOME/hooks/claude-settings.sy.json"; fi; }
+hook_scripts() { # hook_scripts [GROUPE] : scripts cités par les gabarits
+  cat "$(hook_template claude)" "$(hook_template codex)" 2>/dev/null | grep -o 'hooks/[A-Za-z0-9._-]*\.sh' | sed 's|^hooks/||' | sort -u |
+    while IFS= read -r _s; do [ -z "${1:-}" ] || [ "$(hook_group "$_s")" = "$1" ] && printf '%s\n' "$_s"; done
+  return 0
+}
+sy_present() { have "${SY_BIN:-sy}" || [ -x "$HOME/.local/bin/sy" ] || [ -x "$HOME/.cargo/bin/sy" ]; }
+
+hooks_json() { # hooks_json claude|codex : objet JSON des hooks retenus (jq requis)
+  _tpl=$(hook_template "$1")
+  [ -f "$_tpl" ] || { warn "gabarit de hooks absent : $(tilde "$_tpl")"; printf '{}'; return 0; }
+  _keep=""
+  for _s in $(hook_scripts); do has_word "$HOOKS" "$(hook_group "$_s")" && _keep="${_keep:+$_keep }$_s"; done
+  if has_word "$_keep" sy-guard.sh && ! sy_present; then
+    _keep=$(del_word "$_keep" sy-guard.sh)
+    [ "$1" = codex ] || warn "sy introuvable : garde-fou sy-guard non branché (il bloquerait tout sans sy). Installe Synapse puis relance brain apply."
+  fi
+  # Chemins en place, entre apostrophes (dossier avec espaces) ; seules les commandes retenues restent.
+  sed "s#~/\\.agents/hooks/\\([A-Za-z0-9._-]*\\.sh\\)#'$AGENTS_HOME/hooks/\\1'#g" "$_tpl" | jq -c --arg keep "$_keep" '
+    ($keep | split(" ") | map(select(. != ""))) as $k
+    | def kept: (.command // "") as $c | any($k[]; . as $s | $c | contains("/hooks/" + $s + "'"'"'"));
+    (.hooks // {})
+    | with_entries(.value |= map(.hooks |= map(select(kept)) | select((.hooks | length) > 0)))
+    | with_entries(select((.value | length) > 0))'
+}
+
+merge_hooks() { # merge_hooks FICHIER JSON_HOOKS
+  _f=$1 _ours=$2
+  _tilde_home="~/$(printf '%s' "$AGENTS_HOME" | sed "s|^$HOME/||")/hooks/"
+  if ! have jq; then
+    if [ "$_ours" != "{}" ]; then
+      warn "jq absent : fusionne ce bloc à la main dans $(tilde "$_f") puis relance (ou installe jq) :"
+      printf '{"hooks":%s}\n' "$_ours"
+    fi
+    return
+  fi
+  [ -f "$_f" ] || [ "$_ours" != "{}" ] || return 0
+  _src=$_f
+  [ -f "$_f" ] || _src=/dev/null
+  _new=$( { [ "$_src" = /dev/null ] && echo '{}' || cat "$_src"; } | jq --argjson ours "$_ours" \
+    --arg m1 "$AGENTS_HOME/hooks/" --arg m2 "$_tilde_home" --arg m3 "~/.agents/hooks/" '
+    def mine: [.hooks[]?.command // ""] | any(contains($m1) or contains($m2) or contains($m3));
+    .hooks = ((.hooks // {}) | with_entries(.value |= map(select(mine | not))) | with_entries(select(.value | length > 0)))
+    | reduce ($ours | to_entries[]) as $e (.; .hooks[$e.key] = ((.hooks[$e.key] // []) + $e.value))
+    | if .hooks == {} then del(.hooks) else . end') || die "$(tilde "$_f") n'est pas un JSON valide"
+  if [ -f "$_f" ] && [ "$(jq -S . "$_f")" = "$(printf '%s' "$_new" | jq -S .)" ]; then skip "hooks déjà à jour dans $(tilde "$_f")"; return; fi
+  if [ "$DRY" = 1 ]; then say "${D}[dry-run] mettrait à jour $(tilde "$_f")${N}"; return; fi
+  mkdir -p "$(dirname "$_f")"
+  [ -f "$_f" ] && cp "$_f" "$_f.bak-$STAMP"
+  printf '%s\n' "$_new" >"$_f"
+  ok "hooks écrits dans $(tilde "$_f")${HOOKS:+ ($HOOKS)}$([ -f "$_f.bak-$STAMP" ] && printf ' — sauvegarde .bak-%s' "$STAMP")"
+}
+
+setup_hooks() {
+  title "Hooks"
+  if [ "$NOHOOKS" = 1 ]; then skip "hooks laissés tels quels (--no-hooks)"; return 0; fi
+  if [ -n "$HOOKS" ] && ! have jq; then
+    warn "jq absent : hooks non fusionnés. Installe jq puis relance brain apply, ou fusionne à la main les entrées ($HOOKS) de $(tilde "$(hook_template claude)") et $(tilde "$(hook_template codex)")."
+    return 0
+  fi
+  if has_word "$CLIENTS" claude; then merge_hooks "$CLAUDE_HOME/settings.json" "$(hooks_json claude)"; else [ -f "$CLAUDE_HOME/settings.json" ] && merge_hooks "$CLAUDE_HOME/settings.json" '{}'; fi
+  if has_word "$CLIENTS" codex; then merge_hooks "$CODEX_DIR/hooks.json" "$(hooks_json codex)"; else [ -f "$CODEX_DIR/hooks.json" ] && merge_hooks "$CODEX_DIR/hooks.json" '{}'; fi
+  has_word "$HOOKS" format && ! have ruff && ! have prettier && warn "ni ruff ni prettier : le hook de formatage ne fera rien tant qu'ils manquent"
+  return 0
+}
+
+next_steps() {
+  title "Dépendances et suite"
+  has_word "$CLIENTS" claude && ! have claude && say "  - Claude Code : https://claude.com/claude-code"
+  has_word "$CLIENTS" codex && ! have codex && say "  - Codex : npm install -g @openai/codex"
+  has_word "$HOOKS" synapse && ! have "${SY_BIN:-sy}" && say "  - Synapse (sy) : https://github.com/9Chrk/synapse (just cli, puis copier target/release/sy dans ~/.local/bin)"
+  { has_word "$SKILLS" web || [ "$SKILLS" = all ]; } && ! have agent-browser && say "  - agent-browser : npm install -g agent-browser && agent-browser install"
+  [ "$MCP" = yes ] && ! have npx && say "  - Node.js (npx) pour mcp-obsidian"
+  say "  - Modifier un choix : $(tilde "$BRAIN_DIR")/brain setup   ·   après un git pull à la main : $(tilde "$BRAIN_DIR")/brain apply (le pull du démarrage de session le relance seul, hors hooks)"
+  if [ -n "$WARNINGS" ]; then printf '\n%sÀ regarder :%s\n%s' "$Y" "$N" "$WARNINGS"; fi
+}
+
+summary() {
+  title "Récapitulatif"
+  say "  Clients     : $CLIENTS"
+  say "  Charte      : $CHARTER"
+  say "  Skills      : $SKILLS"
+  say "  Hooks       : ${HOOKS:-aucun}"
+  if [ "$MEMORY" = none ]; then say "  Mémoire     : aucune"; else
+    say "  Mémoire     : $(tilde "$OBSIDIAN_HOME")/$AGENT_VAULT${AGENT_VAULT_GIT:+ (clone de $AGENT_VAULT_GIT)}"
+    [ "$MEMORY" = agent+personal ] && say "                $(tilde "$OBSIDIAN_HOME")/$PERSONAL_VAULT${PERSONAL_VAULT_GIT:+ (clone de $PERSONAL_VAULT_GIT)}"
+    say "  MCP         : $MCP"
+  fi
+  [ -n "$EXTRA_VAULTS" ] && say "  Coffres +   : $EXTRA_VAULTS"
+  return 0
+}
+

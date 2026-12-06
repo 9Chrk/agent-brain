@@ -349,7 +349,7 @@ agent-brain/                       # cloné dans ~/.agents (ou ailleurs)
 Tout se vérifie en local ; la CI GitHub (`ci.yml`, `hooks-tests.yml`, `skills-audit.yml`) relance les mêmes commandes.
 
 ```bash
-for f in brain install.sh hooks/*.sh tests/*.sh; do sh -n "$f"; done
+for f in brain lib/brain/*.sh install.sh hooks/*.sh tests/*.sh; do sh -n "$f"; done
 for f in hooks/*.json .skill-lock.json; do jq empty "$f"; done
 sh tests/smoke.sh                        # brain de bout en bout dans un HOME jetable
 sh hooks/tests/run.sh                    # shellcheck + tests de tous les hooks
