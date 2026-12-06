@@ -63,3 +63,20 @@ Un seul système de plan, dans le dépôt, partagé par tous les agents (gabarit
 
 ✅ « Bloqué : deux façons de gérer les fuseaux horaires (A : UTC partout, B : fuseau du site). Je recommande A parce que… »
 ❌ « J'ai fini l'étape 2 sur 9, je continue ? »
+
+## 5. Mode léger (petits projets)
+
+Pour un script, un prototype ou un outil interne, les 8 phases sont disproportionnées. On le déclare dans le front matter de `docs/plan/phases.md` :
+
+```yaml
+---
+phase: 1
+mode: leger
+---
+```
+
+- **Parcours** : 0. Cadrage → 1. Moteur → 7. Livraison. Les phases 2 à 6 se cochent « sans objet ».
+- **Ce qui disparaît** : DA et maquettes ne sont plus exigées ; `phase-gate` se tait sur le front et les rappels n'exigent plus de DA.
+- **Ce qui reste** : spec courte validée par le développeur, tests du moteur, commande `check` verte, README à jour, et **tous les gardes de sécurité** (`git-guard`, `secret-guard`, `self-protect`, `sy guard`).
+- **Qui décide** : je propose le mode léger au cadrage quand le projet s'y prête ; le développeur tranche. Si le projet grossit (vrai front, utilisateurs externes), je propose de repasser en mode complet (`mode: complet`, ou supprimer la ligne).
+- **Différence avec l'exemption** (`.agent-brain/exempt`) : l'exemption sort le projet du cadre ; le mode léger garde le cadre, en plus court.

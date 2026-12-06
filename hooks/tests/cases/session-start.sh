@@ -7,6 +7,9 @@ mkdir -p "$REPO/docs/plan" "$REPO/docs/design"
 printf -- '---\nphase: 3\n---\n' >"$REPO/docs/plan/phases.md"
 printf -- '---\nstatus: brouillon\n---\n' >"$REPO/docs/design/DA.md"
 t "phase et DA" sy-session-start session-start.json 0 'phase courante : 3.*statut « brouillon »'
+printf -- '---\nphase: 1\nmode: leger\n---\n' >"$REPO/docs/plan/phases.md"
+t "mode léger signalé" sy-session-start session-start.json 0 'phase courante : 1 .mode léger'
+printf -- '---\nphase: 3\n---\n' >"$REPO/docs/plan/phases.md"
 printf '#!/bin/sh\necho "Fiche Synapse : projet de test"\n' >"$SANDBOX/sy" && chmod +x "$SANDBOX/sy"
 SY_BIN="$SANDBOX/sy" t "fiche Synapse incluse" sy-session-start session-start.json 0 "Fiche Synapse"
 mkdir -p "$REPO/.agent-brain" && : >"$REPO/.agent-brain/exempt"

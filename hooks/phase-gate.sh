@@ -6,6 +6,8 @@
 . "$(dirname "$0")/lib/common.sh"
 ab_init phase-gate "$@"
 ab_guard_start workflow
+# Mode léger (petit projet) : pas de DA ni de maquettes exigées, rien à signaler.
+ab_light_mode && exit 0
 
 # is_front : vrai si le fichier relève du front (extension ou dossier).
 is_front() {

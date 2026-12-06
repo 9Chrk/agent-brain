@@ -167,6 +167,15 @@ ab_exempt() {
   return 1
 }
 
+# ab_light_mode : vrai si le front matter de docs/plan/phases.md déclare « mode: leger »
+# (léger, light) : petit projet, sans DA ni maquettes exigées. La sécurité n'est pas concernée.
+ab_light_mode() {
+  _alm=$(sed -n -E '1,/^---[[:space:]]*$/{s/^mode:[[:space:]]*([^[:space:]]+).*/\1/p;}' \
+    "$AB_PROJECT/docs/plan/phases.md" 2>/dev/null | head -n 1)
+  case "$_alm" in leger | léger | light) return 0 ;; esac
+  return 1
+}
+
 # ab_guard_start : sortie immédiate si le hook est désactivé par un humain ou, pour un
 # hook de workflow (« workflow »), si le projet est exempté ou si l'on est un agent enfant.
 ab_guard_start() {

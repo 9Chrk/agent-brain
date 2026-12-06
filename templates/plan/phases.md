@@ -16,6 +16,8 @@ depuis: {{DATE}}
   L’agent passe seul à la phase suivante quand tous les critères sont cochés (mise à jour du
   front matter + entrée dans progression.md). Un critère sans objet se coche avec la mention « (sans objet : raison) ».
   Pour un projet sans interface, les phases 4 et 5 se cochent « sans objet ».
+  Petit projet (script, prototype, outil interne) : ajouter `mode: leger` au front matter ; parcours
+  0 → 1 → 7, sans DA ni maquettes (rules/workflow-phases.md §5).
 -->
 
 # Phases — {{NOM_PROJET}}
