@@ -38,7 +38,7 @@ timeline
 
 ## Phase 0 — Cadrage
 
-- [ ] Brainstorming et séance de questions (grill-me) menés, réponses consignées
+- [ ] Brainstorming et séance de questions (grilling) menés, réponses consignées
 - [ ] `docs/spec.md` rédigé : objectifs, non-objectifs, périmètre, cas d’usage
 - [ ] `docs/spec.md` validé par moi (`status: validée`)
 - [ ] Stack choisie, alternative argumentée notée dans un ADR
