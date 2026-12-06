@@ -43,7 +43,8 @@ check "pas de coffre créé" '[ ! -e "$H/Obsidian" ]'
 echo "── profil complet (Claude + Codex, coffres neufs, Synapse, MCP)"
 newhome 2
 brain apply --profile "$ROOT/profiles/complet.conf" >"$T/out2" 2>&1 || { cat "$T/out2"; exit 1; }
-check "charte complète : 12 sections" '[ "$(grep -c "^## [0-9]" "$ROOT/build/AGENTS.md")" = 12 ]'
+check "charte complète : 10 sections" '[ "$(grep -c "^## [0-9]" "$ROOT/build/AGENTS.md")" = 10 ]'
+check "mémoire : une seule section, coffre personnel et Synapse dedans" 'sed -n "/^## [0-9]*\. Mémoire$/,/^## /p" "$ROOT/build/AGENTS.md" | grep -q "Coffre personnel" && sed -n "/^## [0-9]*\. Mémoire$/,/^## /p" "$ROOT/build/AGENTS.md" | grep -q "Synapse remplit"'
 check "chemin du coffre rendu dans la charte" 'grep -q "~/Obsidian/AgentVault" "$ROOT/build/AGENTS.md"'
 check "Codex : AGENTS.md et skills (toutes)" '[ -L "$H/.codex/AGENTS.md" ] && [ "$(readlink "$H/.codex/skills")" = "$ROOT/skills" ]'
 check "coffre technique créé depuis le gabarit" '[ -f "$H/Obsidian/AgentVault/00-Index/MEMORY.md" ] && [ -d "$H/Obsidian/AgentVault/03-Debug-Runbooks" ] && [ ! -e "$H/Obsidian/AgentVault/01-Projets/.gitkeep" ]'

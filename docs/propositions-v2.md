@@ -373,7 +373,7 @@ Pourquoi découper : la charte est chargée **à chaque session** ; y mettre 500
 - **C1.** OK pour réduire `AGENTS.md` à un routeur court et déplacer le détail dans `rules/` ?
   → R :
 - **C2.** §8 / §9 / §10 : qui écrit dans Obsidian ? Synapse seul (automatique) ou l'agent aussi (ADR, décisions) ? On supprime §9 « enregistrement silencieux » ?
-  → R :
+  → R (2026-12-06) : deux niveaux seulement, la mémoire native de l'agent et les coffres (simple stockage ; Synapse et le MCP Obsidian ne sont que deux accès au même contenu). Synapse capture, l'agent n'écrit que ce qui manque, jamais en silence. Appliqué : une seule section « Mémoire » dans la charte (`charter/40-obsidian.md`, complétée par `50-personal.md` et `60-synapse.md` selon le profil).
 - **C3.** Chargement des règles : import automatique (`@rules/…`, Claude seulement), consigne « lis `rules/X.md` quand Y » (Claude + Codex), ou génération d'un AGENTS.md concaténé par script ?
   → R :
 - **C4.** L'annonce `[Skill: …]` en début de réponse : utile pour toi ou bruit ?
