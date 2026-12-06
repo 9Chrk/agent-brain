@@ -42,7 +42,11 @@ check_paths() {
 
 # check_command_paths : repli quand sy est absent — commande qui lit ou affiche un secret.
 check_command_paths() {
-  ab_command | tr ' \t;&|<>"'"'"'' '\n' | while IFS= read -r _ccp_w; do
+  # Le echo final ajoute le retour à la ligne sans lequel read ignorerait le dernier mot.
+  {
+    ab_command
+    echo
+  } | tr ' \t;&|<>"'"'"'' '\n' | while IFS= read -r _ccp_w; do
     [ -n "$_ccp_w" ] && ab_sensitive_path "$_ccp_w" && printf '%s\n' "$_ccp_w"
   done | head -n 1
 }

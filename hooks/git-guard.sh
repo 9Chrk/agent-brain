@@ -99,7 +99,11 @@ check_branch_ops() {
 
 # check_bypass_and_destructive : --no-verify, commit -n, reset --hard, clean -f.
 check_bypass_and_destructive() {
-  if printf '%s' "$BARE" | grep -Eq -- '--no-verify|--no-gpg-sign.*--no-verify' ||
+  # --no-verify ne compte que dans un segment qui lance git (pas dans un grep, un echo ou un heredoc).
+  if printf '%s\n' "$BARE" | sed -e 's/&&/\
+/g' -e 's/||/\
+/g' -e 's/[;|(]/\
+/g' | grep -Eq -- '^[[:space:]]*((sudo|env|command)[[:space:]]+([A-Za-z_]+=[^[:space:]]*[[:space:]]+)*)?git[[:space:]].*--no-verify' ||
     (has_git commit && printf '%s' "$BARE" | grep -Eq 'commit([[:space:]]+[^;&|]*)?[[:space:]]-n([[:space:]]|$)'); then
     ab_block "--no-verify interdit : les vérifications (hooks git) ne se contournent pas. Corrige la cause de l'échec."
   fi
