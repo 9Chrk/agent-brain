@@ -328,7 +328,7 @@ Une skill ajoutée dans `skills/` apparaît toute seule dans `brain setup` et `b
 ```text
 agent-brain/                       # cloné dans ~/.agents (ou ailleurs)
 ├── brain                          # CLI : setup, apply, status, list, uninstall
-├── lib/brain/                     # Modules sourcés par brain (affichage, questionnaire, étapes, hooks)
+├── lib/                           # brain/ : modules sourcés par brain (questionnaire, étapes, hooks, mise à jour)
 ├── install.sh                     # Point d’entrée machine vierge : clone si besoin, puis brain setup
 ├── charter/                       # Fragments de la charte globale, avec variables {{...}}
 ├── modules/                       # skill-packs.txt : packs de skills du questionnaire
