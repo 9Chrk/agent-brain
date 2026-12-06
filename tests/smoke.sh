@@ -138,8 +138,12 @@ check "capture Synapse absente sans le groupe synapse" '! grep -q "sy-capture" "
 echo "── brain update : mise à jour automatique (clone, pull, apply, Synapse)"
 newhome 11
 # Un « origin » local fait du commit courant du dépôt, et un clone qui joue ~/.agents.
-git init -q --bare -b main "$T/origin.git"
-git -C "$ROOT" push -q "$T/origin.git" HEAD:refs/heads/main 2>/dev/null
+# L'origin part d'une copie du commit courant, sans son historique : la CI travaille sur un
+# clone superficiel, dont git refuse de pousser l'historique vers un dépôt vide.
+mkdir -p "$T/seed" && git -C "$ROOT" archive HEAD | tar -x -C "$T/seed"
+git -C "$T/seed" init -q -b main && git -C "$T/seed" add -A
+git -C "$T/seed" -c user.email=t@e -c user.name=t commit -q -m seed
+git clone -q --bare "$T/seed" "$T/origin.git"
 git clone -q "$T/origin.git" "$H/.agents"
 printf "CLIENTS='claude'\nCHARTER='core'\nSKILLS='method'\nHOOKS='guards'\nMEMORY='none'\n" >"$T/up.conf"
 up() { env -i HOME="$H" PATH="$BIN" TMPDIR="$T" NO_COLOR=1 AGENTS_HOME="$H/.agents" BRAIN_PROFILE="$T/up.conf" sh "$H/.agents/brain" update >>"$T/out11" 2>&1; }
