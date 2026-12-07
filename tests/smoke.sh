@@ -188,5 +188,39 @@ printf "AUTO_UPDATE='off'\n" >>"$T/up.conf"
 up
 check "AUTO_UPDATE=off : rien" 'tail -n 1 "$T/out11" | grep -q "désactivée"'
 
+echo "── multi-clients étendu (Claude + Codex + Gemini + Cursor + agents)"
+newhome 13
+cat >"$T/mc.conf" <<'EOF'
+CLIENTS='claude codex gemini cursor agents'
+CHARTER='core'
+SKILLS='method'
+HOOKS=''
+MEMORY='agent'
+MCP='yes'
+EOF
+brain apply --profile "$T/mc.conf" >"$T/out13" 2>&1 || { cat "$T/out13"; exit 1; }
+check "multi-clients : liens charte créés" '[ -L "$H/.gemini/GEMINI.md" ] && [ -L "$H/.cursor/rules/agent-brain.mdc" ] && [ -L "$H/.config/agents/AGENTS.md" ]'
+check "multi-clients : liens skills créés" '[ -L "$H/.gemini/skills" ] && [ -L "$H/.cursor/skills" ] && [ -L "$H/.config/agents/skills" ]'
+check "multi-clients : CLIENTS_LABEL contient Gemini CLI" 'grep -q "Gemini CLI" "$ROOT/build/AGENTS.md"'
+check "multi-clients : MCP écrit pour Gemini et Cursor" 'jq -e ".mcpServers.obsidian.args[-1] == \"$H/Obsidian/AgentVault\"" "$H/.gemini/settings.json" >/dev/null && jq -e ".mcpServers.obsidian.args[-1] == \"$H/Obsidian/AgentVault\"" "$H/.cursor/mcp.json" >/dev/null'
+cp "$H/.gemini/settings.json" "$T/gem.before"
+brain apply --profile "$T/mc.conf" >"$T/out13b" 2>&1 || { cat "$T/out13b"; exit 1; }
+check "multi-clients : idempotence au second passage" '! grep -q "^✓" "$T/out13b" && cmp -s "$T/gem.before" "$H/.gemini/settings.json"'
+rm "$H/.gemini/GEMINI.md" && echo "perso" >"$H/.gemini/GEMINI.md"
+brain apply --profile "$T/mc.conf" >"$T/out13c" 2>&1 || { cat "$T/out13c"; exit 1; }
+check "multi-clients : GEMINI.md perso intact sans --force" '[ ! -L "$H/.gemini/GEMINI.md" ] && grep -q "n.est pas géré par brain" "$T/out13c"'
+brain apply --force --profile "$T/mc.conf" >/dev/null 2>&1
+check "multi-clients : --force sauvegarde puis relie GEMINI.md" '[ -L "$H/.gemini/GEMINI.md" ] && ls "$H/.gemini/" | grep -q "GEMINI\.md\.bak-"'
+brain apply --profile "$ROOT/profiles/minimal.conf" >/dev/null 2>&1
+check "multi-clients : retrait de gemini/cursor/agents débranche leurs liens" '[ ! -e "$H/.gemini/GEMINI.md" ] && [ ! -e "$H/.gemini/skills" ] && [ ! -e "$H/.cursor/rules/agent-brain.mdc" ] && [ ! -e "$H/.config/agents/AGENTS.md" ]'
+brain apply --profile "$T/mc.conf" >/dev/null 2>&1
+echo "perso-cursor" >"$H/.cursor/rules/autre.mdc"
+brain uninstall >/dev/null 2>&1
+check "multi-clients : uninstall retire uniquement les liens owned" '[ ! -e "$H/.gemini/GEMINI.md" ] && [ ! -e "$H/.cursor/rules/agent-brain.mdc" ] && [ ! -e "$H/.config/agents/AGENTS.md" ] && [ -f "$H/.cursor/rules/autre.mdc" ]'
+newhome 14
+mkdir -p "$H/.gemini"
+brain setup --yes --dry-run >"$T/out14" 2>&1 || { cat "$T/out14"; exit 1; }
+check "détection auto de gemini quand ~/.gemini existe" 'grep -q "Clients.*gemini" "$T/out14"'
+
 echo
 if [ "$fails" = 0 ]; then echo "tous les tests passent"; else echo "$fails échec(s)" >&2; exit 1; fi

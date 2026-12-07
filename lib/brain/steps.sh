@@ -67,11 +67,42 @@ render() { # remplace les variables de la charte
     -e "s|{{CLIENTS_LABEL}}|$CLIENTS_LABEL|g" -e '/^<!-- brain:/d'
 }
 
+client_label() {
+  case "$1" in
+    claude) printf "Claude Code" ;;
+    codex) printf "Codex" ;;
+    gemini) printf "Gemini CLI" ;;
+    cursor) printf "Cursor" ;;
+    agents) printf "Agents (AGENTS.md)" ;;
+    *) printf '%s' "$1" ;;
+  esac
+}
+
+client_charter_path() {
+  case "$1" in
+    claude) printf '%s/CLAUDE.md' "$CLAUDE_HOME" ;;
+    codex) printf '%s/AGENTS.md' "$CODEX_DIR" ;;
+    gemini) printf '%s/GEMINI.md' "$GEMINI_HOME" ;;
+    cursor) printf '%s/rules/agent-brain.mdc' "$CURSOR_DIR" ;;
+    agents) printf '%s/AGENTS.md' "$AGENTS_DIR" ;;
+  esac
+}
+
+client_skills_dir() {
+  case "$1" in
+    claude) printf '%s/skills' "$CLAUDE_HOME" ;;
+    codex) printf '%s/skills' "$CODEX_DIR" ;;
+    gemini) printf '%s/skills' "$GEMINI_HOME" ;;
+    cursor) printf '%s/skills' "$CURSOR_DIR" ;;
+    agents) printf '%s/skills' "$AGENTS_DIR" ;;
+  esac
+}
+
 build_charter() {
   title "Charte"
   CLIENTS_LABEL=""
   for _cl in $CLIENTS; do
-    case "$_cl" in claude) _lb="Claude Code" ;; *) _lb="Codex" ;; esac
+    _lb=$(client_label "$_cl")
     CLIENTS_LABEL="${CLIENTS_LABEL:+$CLIENTS_LABEL · }$_lb"
   done
   _out="$BUILD/AGENTS.md"
@@ -88,10 +119,10 @@ build_charter() {
     done | render | awk '/^## /{n++; sub(/^## /, "## " n ". ")} {print}' >"$_out"
     skip "charte composée ($CHARTER) : $(tilde "$_out")"
   fi
-  has_word "$CLIENTS" claude && link "$_out" "$CLAUDE_HOME/CLAUDE.md"
-  has_word "$CLIENTS" codex && link "$_out" "$CODEX_DIR/AGENTS.md"
-  has_word "$CLIENTS" claude || unlink_owned "$CLAUDE_HOME/CLAUDE.md"
-  has_word "$CLIENTS" codex || unlink_owned "$CODEX_DIR/AGENTS.md"
+  for _cl in $ALL_CLIENTS; do
+    _cp=$(client_charter_path "$_cl")
+    if has_word "$CLIENTS" "$_cl"; then link "$_out" "$_cp"; else unlink_owned "$_cp"; fi
+  done
 }
 
 # Relie les skills choisies dans le dossier skills d'un client.
@@ -132,8 +163,8 @@ build_skills() {
     done <"$BUILD/skills.list"
     skip "$(wc -l <"$BUILD/skills.list" | tr -d ' ') skills retenues ($SKILLS)"
   fi
-  for _cl in claude codex; do
-    if [ "$_cl" = claude ]; then _d="$CLAUDE_HOME/skills"; else _d="$CODEX_DIR/skills"; fi
+  for _cl in $ALL_CLIENTS; do
+    _d=$(client_skills_dir "$_cl")
     if has_word "$CLIENTS" "$_cl"; then sync_skills_for "$_d"; else SKILLS_SAVE=$SKILLS SKILLS=none; sync_skills_for "$_d"; SKILLS=$SKILLS_SAVE; fi
   done
 }

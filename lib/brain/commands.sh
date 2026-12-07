@@ -108,7 +108,12 @@ setup_screen() { # setup_screen N : pose la question N ; SHOWN=0 si elle ne s'ap
   SHOWN=1
   case "$1" in
     1) STEP=1
-      choose_multi CLIENTS "1/7 · Quels agents configurer ?" "$CLIENTS" "claude|Claude Code (~/.claude)" "codex|Codex (~/.codex)" ;;
+      choose_multi CLIENTS "1/7 · Quels agents configurer ?" "$CLIENTS" \
+        "claude|Claude Code (~/.claude)" \
+        "codex|Codex (~/.codex)" \
+        "gemini|Gemini CLI (~/.gemini)" \
+        "cursor|Cursor (~/.cursor)" \
+        "agents|Agents compatibles AGENTS.md (~/.config/agents)" ;;
     2) STEP=2; screen_charter ;;
     3) STEP=2
       choose_one DA_MODE "   Direction artistique personnelle (goûts visuels globaux) ?" "$DA_MODE" \
@@ -191,12 +196,22 @@ cmd_setup() {
 cmd_status() {
   if load_profile; then normalize; printf '%sProfil%s %s\n' "$B" "$N" "$(tilde "$PROFILE")"; summary; else say "Aucun profil : brain setup"; defaults; fi
   title "État"
-  for _p in "$CLAUDE_HOME/CLAUDE.md" "$CLAUDE_HOME/skills" "$CODEX_DIR/AGENTS.md" "$CODEX_DIR/skills"; do
-    if owned "$_p"; then ok "$(tilde "$_p") → $(tilde "$(readlink "$_p")")"
-    elif [ -L "$_p" ]; then skip "$(tilde "$_p") → $(readlink "$_p") (hors brain)"
-    elif [ -d "$_p" ]; then skip "$(tilde "$_p") dossier ($(find "$_p" -maxdepth 1 -type l 2>/dev/null | while read -r _l; do owned "$_l" && echo x; done | wc -l | tr -d ' ') skills reliées par brain)"
-    elif [ -e "$_p" ]; then skip "$(tilde "$_p") fichier non géré"
-    else skip "$(tilde "$_p") absent"; fi
+  for _cl in $ALL_CLIENTS; do
+    case "$_cl" in
+      claude | codex) ;;
+      *)
+        _cp=$(client_charter_path "$_cl")
+        _sd=$(client_skills_dir "$_cl")
+        has_word "$CLIENTS" "$_cl" || [ -e "$_cp" ] || [ -L "$_cp" ] || [ -e "$_sd" ] || [ -L "$_sd" ] || continue
+        ;;
+    esac
+    for _p in "$(client_charter_path "$_cl")" "$(client_skills_dir "$_cl")"; do
+      if owned "$_p"; then ok "$(tilde "$_p") → $(tilde "$(readlink "$_p")")"
+      elif [ -L "$_p" ]; then skip "$(tilde "$_p") → $(readlink "$_p") (hors brain)"
+      elif [ -d "$_p" ]; then skip "$(tilde "$_p") dossier ($(find "$_p" -maxdepth 1 -type l 2>/dev/null | while read -r _l; do owned "$_l" && echo x; done | wc -l | tr -d ' ') skills reliées par brain)"
+      elif [ -e "$_p" ]; then skip "$(tilde "$_p") fichier non géré"
+      else skip "$(tilde "$_p") absent"; fi
+    done
   done
   for _f in "$CLAUDE_HOME/settings.json" "$CODEX_DIR/hooks.json"; do
     [ -f "$_f" ] || continue
@@ -205,7 +220,7 @@ cmd_status() {
   done
   update_status
   title "Outils"
-  for _t in git jq claude codex sy npx ruff prettier agent-browser; do
+  for _t in git jq claude codex gemini sy npx ruff prettier agent-browser; do
     if have "$_t"; then ok "$_t"; else skip "$_t absent"; fi
   done
 }
@@ -233,12 +248,15 @@ cmd_list() {
 
 cmd_uninstall() {
   title "Désinstallation (liens et hooks posés par brain ; coffres et profil conservés)"
-  for _p in "$CLAUDE_HOME/CLAUDE.md" "$CLAUDE_HOME/skills" "$CODEX_DIR/AGENTS.md" "$CODEX_DIR/skills"; do unlink_owned "$_p"; done
-  for _d in "$CLAUDE_HOME/skills" "$CODEX_DIR/skills"; do
-    [ -d "$_d" ] && [ ! -L "$_d" ] && for _l in "$_d"/*; do unlink_owned "$_l"; done
+  for _cl in $ALL_CLIENTS; do
+    _cp=$(client_charter_path "$_cl")
+    _sd=$(client_skills_dir "$_cl")
+    unlink_owned "$_cp"
+    unlink_owned "$_sd"
+    if [ -d "$_sd" ] && [ ! -L "$_sd" ]; then for _l in "$_sd"/*; do unlink_owned "$_l"; done; fi
   done
   HOOKS=""
   [ -f "$CLAUDE_HOME/settings.json" ] && merge_hooks "$CLAUDE_HOME/settings.json" '{}'
   [ -f "$CODEX_DIR/hooks.json" ] && merge_hooks "$CODEX_DIR/hooks.json" '{}'
-  say "Serveurs MCP éventuels à retirer à la main : claude mcp remove -s user obsidian ; section [mcp_servers.obsidian] de ~/.codex/config.toml."
+  say "Serveurs MCP éventuels à retirer à la main : claude mcp remove -s user obsidian ; section [mcp_servers.obsidian] de ~/.codex/config.toml (ou mcpServers dans ~/.gemini/settings.json / ~/.cursor/mcp.json)."
 }

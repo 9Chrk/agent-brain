@@ -1,6 +1,6 @@
 #!/bin/sh
 # brain : configure agent-brain module par module (charte, skills, hooks, coffres Obsidian, MCP)
-# pour Claude Code et / ou Codex. POSIX sh, sans Python ; jq est facultatif (fusion des hooks).
+# pour Claude Code, Codex, Gemini CLI, Cursor… POSIX sh, sans Python ; jq est facultatif (fusion des hooks).
 #
 #   brain setup      questionnaire interactif → profil → application
 #   brain apply      réapplique le profil sans poser de question (après un git pull)
@@ -18,6 +18,10 @@ BRAIN_DIR=$(cd "$(dirname "$0")" && pwd)
 AGENTS_HOME="${AGENTS_HOME:-$BRAIN_DIR}"
 CLAUDE_HOME="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 CODEX_DIR="${CODEX_HOME:-$HOME/.codex}"
+GEMINI_HOME="${GEMINI_HOME:-$HOME/.gemini}"
+CURSOR_DIR="${CURSOR_DIR:-$HOME/.cursor}"
+AGENTS_DIR="${AGENTS_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/agents}"
+ALL_CLIENTS="claude codex gemini cursor agents"
 BRAIN_CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/agent-brain"
 PROFILE="${BRAIN_PROFILE:-$BRAIN_CONFIG_DIR/profile.conf}"
 BRAIN_CONF="$AGENTS_HOME/brain.conf"
