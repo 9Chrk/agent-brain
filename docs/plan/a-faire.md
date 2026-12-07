@@ -68,8 +68,8 @@ flowchart LR
 ## À faire
 
 ### T-007 · Écran d’appropriation du fork dans `brain setup` (`brain.conf` interactif)
-- statut : à faire
-- propriétaire : —
+- statut : en revue
+- propriétaire : Jrcanas @ feat/t-007-fork-setup
 - dépend de : —
 - phase : 6
 - critère de fin : `brain setup` détecte un fork (ou des valeurs par défaut `9Chrk`/`Jawad` hors dépôt d’origine), propose un écran pour éditer `brain.conf` sans ouvrir d’éditeur, conserve `9chrk-` dans `HOUSE_SKILL_PREFIXES`, n’écrase rien en `--dry-run`, et `tests/smoke.sh` couvre le parcours complet
