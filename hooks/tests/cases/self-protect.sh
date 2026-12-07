@@ -40,6 +40,7 @@ CMD='sh ~/.agents/brain setup --yes' t "brain setup par l'agent" self-protect ba
 CMD='sh ~/.agents/brain setup --dry-run' t "brain setup --dry-run" self-protect bash.json 0 -
 CMD='sh ~/.agents/brain update' t "brain update par l'agent" self-protect bash.json 2 "humain"
 CMD='sh ~/.agents/brain status' t "brain status" self-protect bash.json 0 -
+CMD='sh ~/.agents/brain doctor' t "brain doctor" self-protect bash.json 0 -
 # Tilde littéral voulu : c'est le texte de la commande testée.
 # shellcheck disable=SC2088
 CMD='~/.agents/brain uninstall' t "brain uninstall par son chemin" self-protect bash.json 2 "humain"

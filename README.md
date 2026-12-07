@@ -122,6 +122,7 @@ Pour voir ce qui serait fait sans rien toucher : `~/.agents/brain setup --dry-ru
 | `brain apply` | Réapplique le profil sans question (après avoir modifié le profil). Inutile après un merge : la mise à jour automatique le relance seule. |
 | `brain update` | Mise à jour automatique, lancée en arrière-plan au démarrage de chaque session : voir plus bas. |
 | `brain status` | Profil, liens, hooks posés et outils présents ou absents. |
+| `brain doctor` | Vérifie les prérequis (OS, `git`, `jq`, `sy`, formateurs), les liens, les JSON et les erreurs hooks. |
 | `brain list` | Modules, packs de skills et hooks disponibles. |
 | `brain uninstall` | Retire les liens et hooks posés par `brain`. Les coffres et le profil sont conservés. |
 
