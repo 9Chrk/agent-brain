@@ -294,8 +294,8 @@ flowchart LR
 ---
 
 ### T-017 · Gestion avancée des skills (`brain skills` : inventaire, intégrité & mise à jour contrôlée)
-- statut : à faire
-- propriétaire : —
+- statut : en revue
+- propriétaire : Jrcanas @ feat/t-017-brain-skills
 - dépend de : T-012
 - phase : 6
 - critère de fin : `brain skills [status|audit|verify]` liste clairement les skills par pack (maison vs tierces épinglées), vérifie l’empreinte SHA-256 de chaque skill tierce contre `.skill-lock.json`, détecte toute dérive locale ou skill non classée, et `tests/smoke.sh` valide tous les cas (sain, empreinte altérée, skill orpheline)

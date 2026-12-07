@@ -14,7 +14,7 @@ check() { if eval "$2"; then pass "$1"; else fail "$1"; fi; }
 # PATH réduit : ni claude, ni codex, ni sy, pour ne rien toucher de réel.
 BIN="$T/bin"
 mkdir -p "$BIN"
-for t in jq git sed awk grep find sort tr wc cut date mktemp readlink dirname basename cat cp mv rm ln mkdir rmdir ls head tail touch printf sh env nice chmod; do
+for t in jq git sed awk grep find sort tr wc cut date mktemp readlink dirname basename cat cp mv rm ln mkdir rmdir ls head tail touch printf sh env nice chmod sha256sum shasum openssl; do
   p=$(command -v "$t" 2>/dev/null || true)
   [ -n "$p" ] && [ -x "$p" ] && ln -sf "$p" "$BIN/$t"
 done
@@ -187,6 +187,32 @@ check "Synapse inchangé : pas de recompilation" '[ ! -e "$H/.local/bin/sy" ]'
 printf "AUTO_UPDATE='off'\n" >>"$T/up.conf"
 up
 check "AUTO_UPDATE=off : rien" 'tail -n 1 "$T/out11" | grep -q "désactivée"'
+
+echo "── brain skills (inventaire, intégrité, dérive, orphelines)"
+R3="$T/repo-skills"
+mkdir -p "$R3"
+for d in brain brain.conf lib charter modules skills templates rules hooks vault-templates profiles scripts .skill-lock.json; do cp -R "$ROOT/$d" "$R3/"; done
+newhome 15
+printf "CLIENTS='claude'\nCHARTER='core'\nSKILLS='all'\nHOOKS=''\nMEMORY='none'\n" >"$T/p-sk"
+bsk() { env -i HOME="$H" PATH="$BIN" TMPDIR="$T" NO_COLOR=1 sh "$R3/brain" --profile "$T/p-sk" "$@"; }
+bsk skills status >"$T/sk1" 2>&1 || { cat "$T/sk1"; exit 1; }
+check "brain skills status : packs, maison et tierce listés" 'grep -q "maison" "$T/sk1" && grep -q "tierce" "$T/sk1" && grep -q "Bilan" "$T/sk1"'
+check "brain skills verify sain : retourne 0" 'bsk skills verify >"$T/skv0" 2>&1'
+check "brain skills audit sain : retourne 0" 'bsk skills audit >"$T/ska0" 2>&1'
+check "brain skills diff sain : aucun écart" 'bsk skills diff >"$T/skd0" 2>&1 && grep -q "Aucun écart" "$T/skd0"'
+cp "$R3/skills/brainstorming/SKILL.md" "$T/bs.orig"
+printf '\n<!-- mod -->\n' >>"$R3/skills/brainstorming/SKILL.md"
+check "empreinte altérée : verify échoue et signale brainstorming" '! bsk skills verify >"$T/skv1" 2>&1 && grep -q "brainstorming" "$T/skv1"'
+check "empreinte altérée : diff signale la dérive" 'bsk skills diff >"$T/skd1" 2>&1 && grep -q "brainstorming" "$T/skd1"'
+cp "$T/bs.orig" "$R3/skills/brainstorming/SKILL.md"
+mkdir -p "$R3/skills/extra-tierce"
+printf -- '---\nname: extra-tierce\ndescription: test\n---\n' >"$R3/skills/extra-tierce/SKILL.md"
+check "skill tierce non verrouillée : verify échoue" '! bsk skills verify >"$T/skv2" 2>&1 && grep -q "extra-tierce" "$T/skv2"'
+check "skill non classée : diff la signale" 'bsk skills diff >"$T/skd2" 2>&1 && grep -q "extra-tierce" "$T/skd2"'
+rm -rf "$R3/skills/extra-tierce"
+rm -rf "$R3/skills/grilling"
+check "skill orpheline dans verrou : verify échoue" '! bsk skills verify >"$T/skv3" 2>&1 && grep -q "grilling" "$T/skv3" && grep -q "orpheline" "$T/skv3"'
+check "skill orpheline dans verrou : status la signale" 'bsk skills status >"$T/sk4" 2>&1 && grep -q "grilling" "$T/sk4"'
 
 echo
 if [ "$fails" = 0 ]; then echo "tous les tests passent"; else echo "$fails échec(s)" >&2; exit 1; fi
