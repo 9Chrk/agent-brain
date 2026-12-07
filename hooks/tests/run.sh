@@ -14,7 +14,7 @@ FAILED=""
 setup_sandbox() {
   SANDBOX=$(mktemp -d "${TMPDIR:-/tmp}/ab-hooks.XXXXXX")
   export HOME="$SANDBOX/home" AGENTS_HOME="$SANDBOX/home/.agents" AB_STATE_DIR="$SANDBOX/state"
-  export SY_BIN="$SANDBOX/no-sy" XDG_STATE_HOME="$SANDBOX/xdg" AGENT_BRAIN_NOTIFY_DRY=1
+  export SY_BIN="$SANDBOX/no-sy" XDG_STATE_HOME="$SANDBOX/xdg" XDG_CONFIG_HOME="$SANDBOX/home/.config" AGENT_BRAIN_NOTIFY_DRY=1
   unset SY_CHILD KB_CAPTURE_CHILD AGENT_BRAIN_NTFY_TOPIC 2>/dev/null || true
   mkdir -p "$AGENTS_HOME/hooks" "$HOME/.claude" "$HOME/.codex" "$AB_STATE_DIR"
   REPO="$SANDBOX/repo"
