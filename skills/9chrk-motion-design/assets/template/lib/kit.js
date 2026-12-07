@@ -1,4 +1,4 @@
-// Shared drawing kit for the LIC Booking film. Pure functions of their arguments.
+// Shared drawing kit for the DemoBook film. Pure functions of their arguments.
 import * as M from './motion.js';
 const { E, prog, lerp, clamp, springU, SPRING, font, rrect, hash01, noise1 } = M;
 
@@ -110,8 +110,8 @@ export function calIcon(ctx, x, y, s, color) {
 
 // ------------------------------------------------------------------ planning grid (rebuilt from the app)
 export const ROOMS = [
-  ['Amsterdam', 'LIC.1.01 · 2 places'], ['Athens', 'LIC.1.02 · 4 places'], ['Barcelona', 'LIC.1.03 · 4 places'],
-  ['Nairobi', 'LIC.2.07 · 4 places'], ['Buenos Aires', 'LIC.1.04 · 6 places'], ['Cairo', 'LIC.2.05 · 6 places'],
+  ['Amsterdam', 'S1.01 · 2 places'], ['Athens', 'S1.02 · 4 places'], ['Barcelona', 'S1.03 · 4 places'],
+  ['Nairobi', 'S2.07 · 4 places'], ['Buenos Aires', 'S1.04 · 6 places'], ['Cairo', 'S2.05 · 6 places'],
 ];
 export const HOURS = ['08:00', '09:00', '10:00', '11:00', '12:00', '13:00', '14:00', '15:00'];
 export const GRID = { w: 1180, rowH: 64, head: 70, nameW: 260, tileW: 100, tileH: 38, gap: 12, pad: 28 };

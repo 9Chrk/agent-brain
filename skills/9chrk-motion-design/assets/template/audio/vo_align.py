@@ -4,13 +4,13 @@
 # ///
 """VO take -> checked transcript + word timings (take time).
 
-    uv run lic-launch/audio/vo_align.py lic-launch/audio/vo_fish.wav [--lic "el i ce"] [--whisper turbo]
+    uv run demo-launch/audio/vo_align.py demo-launch/audio/vo_fish.wav [--acronym "de mo"] [--whisper turbo]
 
 1. Whisper (faster-whisper, local, fr) transcribes the take on its own: the independent check that every
-   word, and "LIC Booking", is actually said. Printed side by side with the script.
+   word, and the brand name, is actually said. Printed side by side with the script.
 2. Forced alignment (torchaudio MMS_FA, CTC) of audio/script.txt against the take: per-word onsets
    (more precise than Whisper's own word stamps). Words are written in their spoken form for the aligner
-   (digits spelled out, accents dropped); --lic sets how the take pronounces "LIC".
+   (digits spelled out, accents dropped); --acronym sets how the take pronounces the brand acronym.
 Writes audio/vo_words.json: {take, dur, whisper: [{w,t0,t1}], words: [{w, line, t0, t1, score}]}
 """
 import argparse
@@ -39,14 +39,14 @@ def plain(s):
     return re.sub(r"[^a-z' ]", " ", s)
 
 
-def script_words(lic):
+def script_words(acronym):
     out = []
     for li, line in enumerate((HERE / "script.txt").read_text().splitlines()):
         for w in line.split():
             core = w.strip(".,?…!:;")
             if not core:
                 continue
-            sp = SPOKEN.get(core) or (lic if core == "LIC" else plain(core))
+            sp = SPOKEN.get(core) or (acronym if core == "DEMO" else plain(core))
             toks = [t.strip("'") for t in sp.split() if t.strip("'")]
             out.append({"w": w, "line": li, "spoken": toks})
     return out
@@ -55,7 +55,7 @@ def script_words(lic):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("take")
-    ap.add_argument("--lic", default="lic", help='spoken form of LIC, e.g. "lic" or "el i ce"')
+    ap.add_argument("--acronym", default="demo", help='spoken form of brand acronym, e.g. "demo" or "d e m o"')
     ap.add_argument("--whisper", default="large-v3-turbo")
     a = ap.parse_args()
     y, sr = sf.read(a.take)
@@ -71,7 +71,7 @@ def main():
     print("WHISPER:", " ".join(w["w"] for w in wh))
 
     # 2. forced alignment of the script
-    words = script_words(a.lic)
+    words = script_words(a.acronym)
     b = torchaudio.pipelines.MMS_FA
     m, tok, aligner = b.get_model(with_star=False).eval(), b.get_tokenizer(), b.get_aligner()
     flat = [t for w in words for t in w["spoken"]]

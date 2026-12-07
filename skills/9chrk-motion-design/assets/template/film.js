@@ -1,4 +1,4 @@
-// LIC Booking — Pendant que tu dors. Pure function of time: window.seek(t) paints frame t.
+// DemoBook — Pendant que tu dors. Pure function of time: window.seek(t) paints frame t.
 // Plan: docs/shotlist.md. Timing: timing.js (beats, 120 bpm). One file per scene in scenes/.
 import * as M from './lib/motion.js';
 import { DISPLAY, SERIF, hash01 } from './lib/kit.js';

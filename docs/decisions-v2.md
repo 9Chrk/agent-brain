@@ -1,14 +1,14 @@
 # agent-brain v2 — Décisions arrêtées
 
 > Réponses aux questions de `docs/propositions-v2.md`. Ce document fait foi : en cas de doute, c'est lui qu'on suit.
-> Rédigé à la première personne (c'est moi, Jawad / 9Chrk, qui décide). Langue des règles : **français**.
+> Rédigé à la première personne (auteur d'origine). Langue des règles : **français**.
 
 ---
 
 ## A. Vision & périmètre
 
 - **A1 — Portée.** Le cadre s'applique d'office à tous les **nouveaux** projets. Pour un projet existant, l'agent **propose** une migration (liste concrète des écarts) et n'applique rien sans mon accord.
-- **A2 — Exemptions.** Sont hors cadre, sauf indication contraire de ma part : projets universitaires (ULB), scripts jetables, petits scripts, prototypes. Le cadre complet (phases, architecture, DA, hooks bloquants de workflow) ne sert que quand on construit « un vrai truc ». Il faut un moyen explicite de marquer un projet comme exempté (fichier marqueur à la racine) et une détection raisonnable (dépôt de cours, script isolé). Les règles de **sécurité** restent actives partout.
+- **A2 — Exemptions.** Sont hors cadre, sauf indication contraire de ma part : projets universitaires / de cours, scripts jetables, petits scripts, prototypes. Le cadre complet (phases, architecture, DA, hooks bloquants de workflow) ne sert que quand on construit « un vrai truc ». Il faut un moyen explicite de marquer un projet comme exempté (fichier marqueur à la racine) et une détection raisonnable (dépôt de cours, script isolé). Les règles de **sécurité** restent actives partout.
 - **A3 — Stacks par défaut.** Rust (back-end quasi systématique), React + TypeScript + Tailwind + shadcn/ui (front web), Python pour les parties simples, Tauri pour le desktop. L'agent propose **toujours** une alternative argumentée quand le projet a un besoin différent (ex. performance : éviter la couche web, partir sur du natif).
 - **A4 — Utilisateurs.** Avant tout moi, sur plusieurs machines (MacBook, PC fixe) : le cerveau doit être à jour partout (pull au démarrage, commit + push quand le contenu change réellement). Cas secondaire à prévoir : un coffre / dépôt partagé avec un collaborateur qui utilise le même système et l'alimente avec moi.
 - **A5 — Langue des règles.** Français.
@@ -49,7 +49,7 @@
 
 ## E. README
 
-- **E1 — DA des README.** Tous mes dépôts suivent la même DA. Références : `9Chrk/Arkanoid` et `9Chrk/ULB-StudyShare` (et le README actuel d'agent-brain).
+- **E1 — DA des README.** Tous mes dépôts suivent la même DA. Références : le README d'agent-brain et les projets de référence du profil.
 - **E2 — Visuel.** 99 % du temps : bannière / image d'en-tête + captures ou GIF. Si le projet est visuel, on le **montre**, on ne se contente pas de l'expliquer.
 - **E3.** Toujours en français.
 - **E4 — Sections.** Des sections **obligatoires** (présentes quel que soit le projet) et des sections **optionnelles** selon le projet (ex. « API » seulement s'il y a une API). Section DA avec la palette écrite dans un format figé, que l'agent ne modifie pas de lui-même.
@@ -108,7 +108,7 @@
 
 Quand j'implémente une fonctionnalité, je ne m'arrête pas à son périmètre strict : une fois faite, j'élargis pour vérifier **tout ce qui s'y rattache**.
 
-- Exemple vécu (lic-booking) : l'annulation de réservation fonctionnait, mais l'écran après annulation était faux (données non rechargées). L'état « après » fait partie de la fonctionnalité.
+- Exemple vécu (application de réservation) : l'annulation de réservation fonctionnait, mais l'écran après annulation était faux (données non rechargées). L'état « après » fait partie de la fonctionnalité.
 - J'ajoute un bloc d'UI : existe-t-il déjà quelque chose de similaire ? Je reste cohérent avec l'existant.
 - J'ajoute un bouton : à quoi sert-il, avec quoi interagit-il, où est-il placé, que se passe-t-il après le clic ?
 - Objectif : travailler comme un ingénieur logiciel le ferait sans IA — structuré, cohérent, articulé avec le reste.
