@@ -1,5 +1,11 @@
 # Progression — agent-brain
 
+## 2026-12-07 · Extension de la feuille de route complète A → Z (V1 → V3, T-007 à T-022)
+
+- **Fait** : enrichissement de `docs/plan/a-faire.md` et `docs/plan/phases.md` avec l’ensemble des tâches V2 et V3 (`T-015` à `T-022`) : support multi-clients (Gemini CLI, Cursor), compatibilité Windows complète & CI multi-OS, `brain skills`, `brain project check/exempt/skip`, préréglages de profil au 1er lancement, `brain stats` (observabilité locale zéro contenu), durcissement + tests adversariaux des hooks (< 150 ms), et livraison finale `v1.0.0`.
+- **Vérifié** : documentation seule, aucun script modifié.
+- **Suite** : exécution autonome par vagues (`V1` → `V2` → `V3`) par les agents cloud.
+
 ## 2026-12-07 · Planification autonomie complète (vague cloud)
 
 - **Fait** : clôture de T-006 dans `fait.md` (PR #52 et #53 déjà mergées) ; audit complet des deux dépôts (`agent-brain` + `Synapse`) ; création de la feuille de route détaillée `T-007` à `T-014` dans `docs/plan/a-faire.md` et recensement des constats `C-003` à `C-005` dans `docs/plan/constats.md` pour exécution autonome par agents cloud.
