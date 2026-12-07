@@ -99,6 +99,10 @@ check_command() {
   # agents. update ne tourne que lancé par le hook de démarrage, jamais par l'agent.
   printf '%s' "$_cc" | grep -Eq "$(run_pattern 'brain[[:space:]]+(setup|apply|uninstall|update)')" &&
     ! printf '%s' "$_cc" | grep -Eq 'brain[[:space:]][^;&|]*(--dry-run|--no-hooks)' && echo "block commande"
+  # L'agent ne peut pas non plus contourner self-protect via brain project exempt|skip (même --dry-run) ;
+  # brain project check reste permis en lecture seule.
+  printf '%s' "$_cc" | grep -Eq "$(run_pattern 'brain([[:space:]]+((-C|--dir|--profile)[[:space:]]+[^[:space:];&|]+|-[^[:space:];&|]+))*[[:space:]]+project([[:space:]]+((-C|--dir|--profile)[[:space:]]+[^[:space:];&|]+|-[^[:space:];&|]+))*[[:space:]]+(exempt|skip)([[:space:];&|)`"'"'"']|$)')" &&
+    echo "block commande"
   # Le marqueur n'est signalé que s'il est écrit : le citer (grep, cat, texte d'un doc) ne compte pas.
   printf '%s' "$_cc_w" | grep -Eq '\.agent-brain/exempt' && printf '%s' "$_cc_w" | grep -Eq "$_cc_mut" &&
     echo "exempt commande"
