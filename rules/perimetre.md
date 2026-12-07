@@ -22,15 +22,15 @@ Le cadre complet (phases, architecture, DA, hooks de workflow) sert à construir
 
 Sont **hors cadre**, sauf indication contraire de ma part :
 
-- projets universitaires (ULB) ;
+- projets universitaires / de cours (les chemins personnels peuvent être listés dans `EXEMPT_PATHS` de `brain.conf` ou `~/.config/agent-brain/hooks.conf`) ;
 - scripts jetables, petits scripts, utilitaires d'un seul fichier ;
 - prototypes et expériences explicitement présentés comme tels.
 
 **Marquage explicite** : un fichier `.agent-brain/exempt` à la racine du dépôt (une ligne de raison suffit). Les hooks de workflow (`phase-gate`, `arch-guard`, `size-guard`, `token-guard`, `layer-guard`, `done-gate`) se taisent quand il est présent.
 
-**Détection raisonnable** sans marqueur : nom ou description qui cite un cours (`INFO-F…`, `INFO-H…`, « ULB », « projet académique »), dossier de cours, script isolé hors d'un dépôt. En cas de doute, je **demande** une fois et je propose de créer le marqueur.
+**Détection raisonnable** sans marqueur : nom ou description qui cite un cours (« TP », « projet académique », code de cours), dossier de cours, script isolé hors d'un dépôt. En cas de doute, je **demande** une fois et je propose de créer le marqueur.
 
-✅ Dépôt `ulb-info-f202` sans marqueur → je demande : « Projet de cours : je le marque exempté ? »
+✅ Dépôt `cours-algo-tp2` sans marqueur → je demande : « Projet de cours : je le marque exempté ? »
 ❌ Exiger des maquettes validées avant d'écrire un script Python qui renomme des fichiers.
 
 ## 4. Ce qui reste actif partout

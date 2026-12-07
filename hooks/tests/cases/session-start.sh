@@ -14,6 +14,14 @@ printf '#!/bin/sh\necho "Fiche Synapse : projet de test"\n' >"$SANDBOX/sy" && ch
 SY_BIN="$SANDBOX/sy" t "fiche Synapse incluse" sy-session-start session-start.json 0 "Fiche Synapse"
 mkdir -p "$REPO/.agent-brain" && : >"$REPO/.agent-brain/exempt"
 t "projet exempté signalé" sy-session-start session-start.json 0 "EXEMPTÉ"
+rm -f "$REPO/.agent-brain/exempt"
+printf 'EXEMPT_PATHS="*/%s/*"\n' "$(basename "$REPO")" >"$AGENTS_HOME/brain.conf"
+t "exemption via brain.conf" sy-session-start session-start.json 0 "EXEMPTÉ"
+rm -f "$AGENTS_HOME/brain.conf"
+mkdir -p "$HOME/.config/agent-brain"
+printf 'EXEMPT_PATHS=*/%s/*\n' "$(basename "$REPO")" >"$HOME/.config/agent-brain/hooks.conf"
+t "exemption via ~/.config/agent-brain/hooks.conf" sy-session-start session-start.json 0 "EXEMPTÉ"
+rm -f "$HOME/.config/agent-brain/hooks.conf"
 SY_CHILD=1 t_not "agent enfant : silence" sy-session-start session-start.json "Branche"
 # Sous le sh de macOS (bash 3.2), une affectation placée devant un appel de fonction
 # persiste après l'appel : on remet donc à zéro les variables posées plus haut.

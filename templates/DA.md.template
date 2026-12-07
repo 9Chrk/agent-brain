@@ -39,7 +39,7 @@ mis_a_jour: {{DATE}}
 
 Phrase de cap : « {{PHRASE_DE_CAP}} »
 
-<!-- Rappel DA personnelle : minimaliste, esprit Apple, touche futuriste ; sobriété et beauté. Un « je n’aime pas » de rules/da-personnelle.md s’applique ici d’office ; un « pas ici » de ce fichier ne vaut que pour ce projet. -->
+<!-- Rappel : lire la DA personnelle active (`da-personnelle.md`) avant de remplir cette section. Un « je n’aime pas » de la DA personnelle s’applique ici d’office ; un « pas ici » de ce fichier ne vaut que pour ce projet. -->
 
 ## 2. Références
 
@@ -202,7 +202,7 @@ stateDiagram-v2
 
 ## 13. Anti-patterns interdits
 
-Globaux (rules/da-personnelle.md) : dégradé violet / indigo par défaut · police générique sans raison · look shadcn par défaut non retravaillé · emojis en guise d’icônes · glassmorphism systématique · points lumineux et gloss partout · tout centré · grille de 3 cartes identiques · ombres floues partout · hero générique « titre + sous-titre + 2 boutons » · lorem ipsum · tailles d’icônes incohérentes · pages surchargées.
+Globaux (`da-personnelle.md` + `rules/art-direction.md` §9) : dégradé violet / indigo par défaut · police générique sans raison · look shadcn par défaut non retravaillé · emojis en guise d’icônes · glassmorphism systématique · points lumineux et gloss partout · tout centré · grille de 3 cartes identiques · ombres floues partout · hero générique « titre + sous-titre + 2 boutons » · lorem ipsum · tailles d’icônes incohérentes · pages surchargées.
 
 Propres à ce projet (« pas ici ») :
 

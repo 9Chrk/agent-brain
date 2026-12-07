@@ -11,9 +11,18 @@ detect_clients() {
   printf '%s' "${_c:-claude}"
 }
 
+read_conf_val() { # read_conf_val FICHIER CLE [DEFAUT] : lit KEY=value sans exécuter le fichier
+  [ -f "$1" ] || { printf '%s' "${3:-}"; return 0; }
+  _rcv=$(grep -E "^[[:space:]]*$2[[:space:]]*=" "$1" 2>/dev/null | tail -n 1 || true)
+  [ -n "$_rcv" ] || { printf '%s' "${3:-}"; return 0; }
+  printf '%s' "${_rcv#*=}" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'$/\1/"
+}
+
 defaults() {
   CLIENTS=$(detect_clients)
   CHARTER="core"
+  DA_MODE="repo"
+  GITHUB_USER=$(read_conf_val "$BRAIN_CONF" GITHUB_USER "")
   SKILLS="method quality git"
   HOOKS="format"
   MEMORY="none"
@@ -45,6 +54,8 @@ save_profile() {
 # Modifiable à la main, puis \`brain apply\`. Les listes sont séparées par des espaces.
 CLIENTS=$(q "$CLIENTS")                 # claude codex
 CHARTER=$(q "$CHARTER")                 # core conventions routing browser (obsidian, personal, synapse, guards : déduits)
+DA_MODE=$(q "$DA_MODE")                 # repo | local-starter | local-blank
+GITHUB_USER=$(q "$GITHUB_USER")         # identifiant GitHub utilisé dans les gabarits (vide = valeur de brain.conf)
 SKILLS=$(q "$SKILLS")                   # all, none, ou des packs : $(pack_ids | tr '\n' ' ')
 HOOKS=$(q "$HOOKS")                     # format guards synapse
 MEMORY=$(q "$MEMORY")                   # none | agent | agent+personal
@@ -74,6 +85,7 @@ normalize() {
     none) MCP="no" ;;
     *) die "MEMORY inconnu : $MEMORY (none, agent ou agent+personal)" ;;
   esac
+  case "$DA_MODE" in repo | local-starter | local-blank) ;; *) die "DA_MODE inconnu : $DA_MODE (repo, local-starter ou local-blank)" ;; esac
   case "$AUTO_UPDATE" in all | charter | off) ;; *) die "AUTO_UPDATE inconnu : $AUTO_UPDATE (all, charter ou off)" ;; esac
   [ "$SYNAPSE_SRC" != "-" ] || SYNAPSE_SRC=""
   if has_word "$HOOKS" synapse; then

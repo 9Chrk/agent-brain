@@ -9,8 +9,16 @@ AGENTS_HOME="${AGENTS_HOME:-$HOME/.agents}"
 TEMPLATES="$AGENTS_HOME/templates"
 . "$SCRIPT_DIR/lib/stacks.sh"
 
-NAME="" STACK="" LICENSE_ID="MIT" LICENSE_FILE="" AUTHOR="" DESCRIPTION=""
+NAME="" STACK="" LICENSE_ID="MIT" LICENSE_FILE="" AUTHOR="" GITHUB_USER="" DESCRIPTION=""
 DIR="." DRY_RUN=0 MODE="auto" CREATED=0 SKIPPED=0 MISSING=0
+
+# read_conf FICHIER CLE : lit une clé KEY=value (sans exécuter le fichier).
+read_conf() {
+  [ -f "$1" ] || return 1
+  _rc=$(grep -E "^[[:space:]]*$2[[:space:]]*=" "$1" 2>/dev/null | tail -n 1 || true)
+  [ -n "$_rc" ] || return 1
+  printf '%s' "${_rc#*=}" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'$/\1/"
+}
 
 # usage : affiche l'aide.
 usage() {
@@ -20,7 +28,8 @@ Usage : bootstrap.sh --stack STACK [options] [DOSSIER]
   --stack STACK        rust | ts-react | python | tauri (obligatoire sauf --migrate)
   --name NOM           nom du projet (défaut : nom du dossier)
   --description TEXTE  pitch en une phrase (README)
-  --author NOM         titulaire du copyright (défaut : git config user.name)
+  --author NOM         titulaire du copyright (défaut : git config user.name ou brain.conf)
+  --github-user NOM    identifiant GitHub pour les liens (défaut : profile.conf / brain.conf)
   --license ID         MIT par défaut ; autre ID : fournir --license-file
   --license-file F     texte de licence à utiliser (placeholders {{ANNEE}}, {{AUTEUR}} ou {{TITULAIRE}})
   --migrate            audit seul : liste les écarts d'un projet existant, n'écrit rien
@@ -42,6 +51,7 @@ parse_args() {
       --name) NAME="$2"; shift ;;
       --description) DESCRIPTION="$2"; shift ;;
       --author) AUTHOR="$2"; shift ;;
+      --github-user) GITHUB_USER="$2"; shift ;;
       --license) LICENSE_ID="$2"; shift ;;
       --license-file) LICENSE_FILE="$2"; shift ;;
       --migrate) MODE="migrate" ;;
@@ -71,6 +81,7 @@ write_map() {
     printf 'AUTEUR\t%s\nLICENCE\t%s\nSTACK\t%s\n' "$AUTHOR" "$LICENSE_ID" "$STACK"
     # Noms utilisés par les gabarits de templates/ (LICENSE.MIT, CHANGELOG, CONTRIBUTING, AGENTS.md).
     printf 'TITULAIRE\t%s\nSLUG_DEPOT\t%s\nVERSION\t%s\n' "$AUTHOR" "$NAME" "0.1.0"
+    printf 'GITHUB_USER\t%s\n' "$GITHUB_USER"
     printf 'PHASE_COURANTE\t%s\nSTATUT_CADRE\t%s\n' "0 · Cadrage" "cadre complet (non exempté)"
     [ -n "$DESCRIPTION" ] && printf 'PITCH_EN_UNE_PHRASE\t%s\nDESCRIPTION\t%s\n' "$DESCRIPTION" "$DESCRIPTION"
     printf 'LANGAGE_ET_VERSION\t%s\nCMD_INSTALL\t%s\nCMD_TEST\t%s\n' "$S_LANG" "$S_INSTALL" "$S_TEST"
@@ -210,6 +221,10 @@ bootstrap() {
   install_license
   emit "$(template_path CHANGELOG.md.template)" CHANGELOG.md
   emit "$(template_path CONTRIBUTING.md.template)" CONTRIBUTING.md
+  emit "$(template_path editorconfig)" .editorconfig
+  emit "$(template_path env.example)" .env.example
+  emit "$(template_path github/pull_request_template.md)" .github/pull_request_template.md
+  emit "$(template_path github/SECURITY.md)" SECURITY.md
   for f in README.md a-faire.md fait.md progression.md constats.md phases.md; do
     emit "$(template_path "plan/$f")" "docs/plan/$f"
   done
@@ -239,7 +254,10 @@ main() {
   stack_values "$STACK" || die "stack inconnue : $STACK ($KNOWN_STACKS)"
   validate_license
   [ -n "$NAME" ] || NAME=$(basename "$(cd "$DIR" 2>/dev/null && pwd || echo "$DIR")")
-  [ -n "$AUTHOR" ] || AUTHOR=$(git config user.name 2>/dev/null || echo "{{AUTEUR}}")
+  _profile="${BRAIN_PROFILE:-${XDG_CONFIG_HOME:-$HOME/.config}/agent-brain/profile.conf}"
+  _bconf="$AGENTS_HOME/brain.conf"
+  [ -n "$AUTHOR" ] || AUTHOR=$(git config user.name 2>/dev/null || read_conf "$_bconf" AUTHOR_NAME || echo "{{AUTEUR}}")
+  [ -n "$GITHUB_USER" ] || GITHUB_USER=$(read_conf "$_profile" GITHUB_USER || read_conf "$_bconf" GITHUB_USER || echo "{{GITHUB_USER}}")
   # Jamais d'attribution à une IA (décision H3) : un auteur « agent » reste à compléter.
   case "$AUTHOR" in *[Cc]laude*|*[Cc]odex*|*[Aa]nthropic*|*[Oo]pen[Aa][Ii]*|*[Bb]ot*)
     echo "! auteur git « $AUTHOR » refusé pour le copyright : passer --author"; AUTHOR="{{AUTEUR}}" ;;

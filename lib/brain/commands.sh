@@ -9,6 +9,7 @@ cmd_apply() {
   normalize
   printf '%sagent-brain%s · profil %s\n' "$B" "$N" "$(tilde "$PROFILE")"
   build_charter
+  setup_da
   build_skills
   new_skills_hint
   setup_vaults
@@ -23,6 +24,37 @@ new_skills_hint() { # signale les skills ajoutées au dépôt que le profil ne c
   _u=$(unpacked_skills | tr '\n' ' ' | sed 's/ $//')
   [ -z "$_u" ] || say "${D}ℹ skills non classées disponibles : $_u (brain setup → pack « Autres », ou range-les dans modules/skill-packs.txt)${N}"
   return 0
+}
+
+# first_run_intro : accueil concret affiché lors de la toute première installation,
+# pour expliquer sans jargon ce qu'agent-brain apporte à quelqu'un qui part de zéro.
+first_run_intro() {
+  [ "$YES" = 0 ] || return 0
+  printf '\n%s◆ Bienvenue dans agent-brain%s\n\n' "$B$C" "$N"
+  say "Si tes agents IA (Claude Code, Codex…) travaillent aujourd'hui « nus », sans"
+  say "charte, sans skills ni hooks, voici concrètement ce que tu gagnes en 2 minutes :"
+  say ""
+  printf "  %s1. Une vraie méthode d’ingénieur%s\n" "$B" "$N"
+  say "     Fini les agents qui codent n'importe comment sur main : ils cadrent avant"
+  say "     d'écrire, travaillent sur branche + PR, découpent proprement, écrivent"
+  say "     les tests et vérifient en local avant de dire « c'est bon »."
+  printf "  %s2. Des hooks garde-fous automatiques%s\n" "$B" "$N"
+  say "     Tes agents ne peuvent plus lire un .env, fuiter une clé API, lancer un"
+  say "     push --force sur main ou glisser un « Co-Authored-By: AI ». Ton code est"
+  say "     formaté automatiquement après chaque édition."
+  printf "  %s3. Des skills prêtes à l’emploi%s\n" "$B" "$N"
+  say "     Debug méthodique, TDD, bootstrap complet de projet, direction artistique"
+  say "     et maquettes avant le front, diagrammes Mermaid, revues de code et d'impact."
+  printf "  %s4. Une mémoire durable & multi-machines (optionnelle)%s\n" "$B" "$N"
+  say "     Branche un coffre Obsidian pour que tes agents retiennent tes décisions"
+  say "     techniques, runbooks et préférences — et retrouve le même cerveau d'un"
+  say "     PC à l'autre sans rien reconfigurer."
+  say ""
+  say "${D}Tout est modulaire, réversible (brain uninstall) et rien n'est écrasé sans ton accord.${N}"
+  if [ -t 0 ] && [ -z "${BRAIN_TTY:-}" ]; then
+    printf '\n%sAppuie sur Entrée pour lancer la configuration… %s' "$G" "$N"
+    ask_raw _dummy
+  fi
 }
 
 # Questionnaire : une suite d'écrans. Dans l'interface plein écran, ← revient à l'écran précédent
@@ -78,43 +110,50 @@ setup_screen() { # setup_screen N : pose la question N ; SHOWN=0 si elle ne s'ap
     1) STEP=1
       choose_multi CLIENTS "1/7 · Quels agents configurer ?" "$CLIENTS" "claude|Claude Code (~/.claude)" "codex|Codex (~/.codex)" ;;
     2) STEP=2; screen_charter ;;
-    3) STEP=3
+    3) STEP=2
+      choose_one DA_MODE "   Direction artistique personnelle (goûts visuels globaux) ?" "$DA_MODE" \
+        "repo|Garder la DA du dépôt (recommandé : base minimaliste de départ, synchronisée entre tes machines via Git)" \
+        "local-starter|Copier la DA de départ en local (~/.config/agent-brain/da-personnelle.md, modifiable hors Git)" \
+        "local-blank|Partir d'une DA vierge en local (~/.config/agent-brain/da-personnelle.md)" ;;
+    4) STEP=3
       choose_one MEMORY "3/7 · Mémoire Obsidian pour les agents ?" "$MEMORY" \
         "none|Aucune" \
         "agent|Un coffre de mémoire technique (décisions, runbooks, API)" \
         "agent+personal|Mémoire technique + coffre personnel (préférences, cours, idées)" ;;
-    4) STEP=3; [ "$MEMORY" != none ] || { SHOWN=0; return 0; }
-      ask_text OBSIDIAN_HOME "   Dossier qui contient les coffres" "$(tilde "$OBSIDIAN_HOME")" ;;
     5) STEP=3; [ "$MEMORY" != none ] || { SHOWN=0; return 0; }
-      ask_text AGENT_VAULT "   Nom du coffre de mémoire technique" "$AGENT_VAULT" ;;
+      ask_text OBSIDIAN_HOME "   Dossier qui contient les coffres" "$(tilde "$OBSIDIAN_HOME")" ;;
     6) STEP=3; [ "$MEMORY" != none ] || { SHOWN=0; return 0; }
+      ask_text AGENT_VAULT "   Nom du coffre de mémoire technique" "$AGENT_VAULT" ;;
+    7) STEP=3; [ "$MEMORY" != none ] || { SHOWN=0; return 0; }
       ask_text AGENT_VAULT_GIT "   URL git de ce coffre s'il existe déjà (sinon Entrée : coffre neuf ; « - » pour vider)" "$AGENT_VAULT_GIT" ;;
-    7) STEP=3; [ "$MEMORY" = agent+personal ] || { SHOWN=0; return 0; }
-      ask_text PERSONAL_VAULT "   Nom du coffre personnel" "$PERSONAL_VAULT" ;;
     8) STEP=3; [ "$MEMORY" = agent+personal ] || { SHOWN=0; return 0; }
-      ask_text PERSONAL_VAULT_GIT "   URL git de ce coffre s'il existe déjà (sinon Entrée ; « - » pour vider)" "$PERSONAL_VAULT_GIT" ;;
-    9) STEP=3; [ "$MEMORY" != none ] || { SHOWN=0; return 0; }
+      ask_text PERSONAL_VAULT "   Nom du coffre personnel" "$PERSONAL_VAULT" ;;
+    9) STEP=3; [ "$MEMORY" = agent+personal ] || { SHOWN=0; return 0; }
+      ask_text PERSONAL_VAULT_GIT "   URL git de ce coffre s'il existe déjà (sinon Entrée : coffre neuf ; « - » pour vider)" "$PERSONAL_VAULT_GIT" ;;
+    10) STEP=3; [ "$MEMORY" != none ] || { SHOWN=0; return 0; }
       ask_text EXTRA_VAULTS "   Autres coffres vides à créer (noms séparés par des espaces, « - » pour aucun)" "$EXTRA_VAULTS" ;;
-    10) STEP=3; [ "$MEMORY" != none ] || { MCP=no SHOWN=0; return 0; }
+    11) STEP=3; [ "$MEMORY" != none ] || { MCP=no SHOWN=0; return 0; }
       choose_one MCP "   Brancher les coffres aux agents via un serveur MCP (mcp-obsidian, demande Node.js) ?" "$([ "$MCP" = yes ] && echo yes || echo no)" \
         "yes|Oui : serveurs MCP « obsidian »$([ "$MEMORY" = agent+personal ] && printf ' et « personal-vault »')" "no|Non : les agents écrivent directement dans les dossiers" ;;
-    11) STEP=4; [ "$MEMORY" != none ] || { SYN=no SHOWN=0; return 0; }
+    12) STEP=4; [ "$MEMORY" != none ] || { SYN=no SHOWN=0; return 0; }
       choose_one SYN "4/7 · Capturer automatiquement les sessions vers les coffres avec Synapse (sy) ?" "$SYN" \
         "no|Non" "yes|Oui : hooks de capture, contexte au démarrage et garde-fou sy" ;;
-    12) STEP=4; [ "$SYN" = yes ] || { SHOWN=0; return 0; }
+    13) STEP=4; [ "$SYN" = yes ] || { SHOWN=0; return 0; }
       ask_text SYNAPSE_SRC "   Clone Synapse à tenir à jour (pull + recompilation de sy au démarrage ; Entrée : aucun, « - » pour vider)" "$(tilde "$SYNAPSE_SRC")" ;;
-    13) STEP=5; screen_skills ;;
-    14) STEP=6
+    14) STEP=5; screen_skills ;;
+    15) STEP=6
       choose_multi HK "6/7 · Quels hooks brancher dans les agents ?" "$HK" \
         "format|$(hook_group_label format)|$(hook_scripts format | tr '\n' ' ')" \
         "guards|$(hook_group_label guards)|bloquent le dangereux, avertissent sinon ; seuils dans hooks/hooks.conf" ;;
-    15) STEP=7; screen_confirm ;;
+    16) STEP=7; screen_confirm ;;
   esac
   return 0
 }
 
 cmd_setup() {
-  load_profile || true
+  _first_run=0
+  load_profile || _first_run=1
+  [ "$_first_run" = 1 ] && first_run_intro
   tui_start
   _intro="Chaque question a une valeur par défaut. Rien n'est écrasé : un fichier existant non géré par brain est laissé tel quel."
   if [ "$TUI" = 1 ]; then TUI_NOTE=$_intro; else
@@ -125,7 +164,7 @@ cmd_setup() {
   has_word "$HOOKS" synapse && SYN=yes
   for _g in format guards; do has_word "$HOOKS" "$_g" && HK=$(add_word "$HK" "$_g"); done
 
-  _scr=1 _dir=1 _last=15
+  _scr=1 _dir=1 _last=16
   while [ "$_scr" -le "$_last" ]; do
     NAV=next
     if [ "$_scr" -gt 1 ]; then CAN_BACK=1; else CAN_BACK=0; fi
@@ -143,7 +182,7 @@ cmd_setup() {
   save_profile
   if [ "$DRY" = 1 ]; then
     # Le profil n'a pas été écrit : on applique celui qu'on vient de construire.
-    build_charter; build_skills; new_skills_hint; setup_vaults; setup_mcp; setup_hooks; next_steps
+    build_charter; setup_da; build_skills; new_skills_hint; setup_vaults; setup_mcp; setup_hooks; next_steps
   else
     cmd_apply
   fi
@@ -203,4 +242,3 @@ cmd_uninstall() {
   [ -f "$CODEX_DIR/hooks.json" ] && merge_hooks "$CODEX_DIR/hooks.json" '{}'
   say "Serveurs MCP éventuels à retirer à la main : claude mcp remove -s user obsidian ; section [mcp_servers.obsidian] de ~/.codex/config.toml."
 }
-

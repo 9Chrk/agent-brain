@@ -132,7 +132,7 @@ next_steps() {
   has_word "$HOOKS" synapse && ! have "${SY_BIN:-sy}" && say "  - Synapse (sy) : https://github.com/9Chrk/synapse (just cli, puis copier target/release/sy dans ~/.local/bin)"
   { has_word "$SKILLS" web || [ "$SKILLS" = all ]; } && ! have agent-browser && say "  - agent-browser : npm install -g agent-browser && agent-browser install"
   [ "$MCP" = yes ] && ! have npx && say "  - Node.js (npx) pour mcp-obsidian"
-  say "  - Modifier un choix : $(tilde "$BRAIN_DIR")/brain setup   ·   après un git pull à la main : $(tilde "$BRAIN_DIR")/brain apply (le pull du démarrage de session le relance seul, hors hooks)"
+  say "  - Modifier un choix : $(tilde "$BRAIN_DIR")/brain setup   ·   après un git pull à la main : $(tilde "$BRAIN_DIR")/brain apply (le démarrage de session lance brain update seul)"
   if [ -n "$WARNINGS" ]; then printf '\n%sÀ regarder :%s\n%s' "$Y" "$N" "$WARNINGS"; fi
 }
 
@@ -140,6 +140,7 @@ summary() {
   title "Récapitulatif"
   say "  Clients     : $CLIENTS"
   say "  Charte      : $CHARTER"
+  say "  DA perso    : $DA_MODE ($(tilde "$(da_path)"))"
   say "  Skills      : $SKILLS"
   say "  Hooks       : ${HOOKS:-aucun}"
   if [ "$MEMORY" = none ]; then say "  Mémoire     : aucune"; else

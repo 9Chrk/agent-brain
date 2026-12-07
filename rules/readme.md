@@ -1,6 +1,6 @@
 # README : une seule DA pour tous mes dépôts
 
-Références à imiter : `9Chrk/Arkanoid`, `9Chrk/ULB-StudyShare` et le README d'agent-brain. Gabarit : `templates/README.md.template` · skill : `9chrk-readme-writer`. Toujours en **français**.
+Référence : le README d'agent-brain (et les projets phares du dépôt). Gabarit : `templates/README.md.template` · skill : `9chrk-readme-writer`. Toujours en **français**.
 
 ## 1. En-tête (dans cet ordre)
 
@@ -8,7 +8,7 @@ Références à imiter : `9Chrk/Arkanoid`, `9Chrk/ULB-StudyShare` et le README d
 2. Une ligne de **badges shields.io `flat-square`** (3 à 5) : langage / version, outil ou framework principal, base de données, licence.
 3. **Pitch** d'un paragraphe : « X est **un … en …** », mot clé en gras, ce que ça fait (et ne fait pas).
 4. Un second paragraphe : fonctionnalités marquantes ou comment le dépôt s'intègre.
-5. **Blockquote de contexte** : `> Projet académique ULB — INFO-F202` ou `> Dépôt personnel · …`, avec lien vers le dépôt voisin le cas échéant.
+5. **Blockquote de contexte** : `> Projet personnel · …` ou `> Projet académique · …`, avec lien vers le dépôt voisin le cas échéant.
 6. Le **visuel** (§2), puis `---`, puis le sommaire.
 
 **Badges** : couleurs nommées des dépôts de référence — `blue` pour le langage, `orange` pour l'outil / la base, `green` pour l'UI ou la licence. Variante sobre en hexadécimal (`374151`, `4F46E5`, `059669`) pour les dépôts d'outillage comme agent-brain.

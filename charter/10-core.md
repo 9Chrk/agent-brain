@@ -28,7 +28,7 @@ Les règles détaillées vivent dans `{{AGENTS_HOME}}/rules/` et ne sont **pas**
 | Écrire des tests, vérifier, déclarer une tâche terminée | `testing.md` |
 | Une fonctionnalité vient d'être implémentée | `impact.md` |
 | DA du projet, maquettes, front, captures | `art-direction.md` |
-| Tout choix visuel ; le développeur exprime un goût ou un rejet | `da-personnelle.md` |
+| Tout choix visuel ; le développeur exprime un goût ou un rejet | `{{DA_PERSONNELLE}}` |
 | Écrire ou mettre à jour un README, licence, CHANGELOG, CONTRIBUTING | `readme.md` |
 | Montrer une architecture, un flux, des états ou des données dans un document | `diagrammes.md` |
 | Chercher ou écrire dans les coffres Obsidian | `obsidian.md` |

@@ -16,7 +16,7 @@ Merci de prendre le temps de contribuer. Ce guide décrit comment travailler sur
 ## Mise en place
 
 ```bash
-git clone https://github.com/9Chrk/{{SLUG_DEPOT}}.git
+git clone https://github.com/{{GITHUB_USER}}/{{SLUG_DEPOT}}.git
 cd {{SLUG_DEPOT}}
 {{CMD_INSTALL}}
 {{CMD_CHECK}}   # doit être vert avant toute modification
@@ -26,7 +26,7 @@ Avant de commencer, lisez `docs/plan/` : la tâche que vous visez est peut-être
 
 ## Branches et pull requests
 
-- **Jamais de travail direct sur `main`.** Une branche par tâche, nommée `<auteur>/<sujet-court>` (ex. `jawad/import-csv`).
+- **Jamais de travail direct sur `main`.** Une branche par tâche, nommée `<auteur>/<sujet-court>` (ex. `alex/import-csv`).
 - Une PR par tâche, petite et relisible ; ouverte en brouillon tant qu’elle n’est pas prête.
 - La description de PR dit **quoi** et **pourquoi**, liste les vérifications faites et renvoie à la tâche (`T-NNN`).
 - On ne merge sur `main` que ce qui est sûr : `{{CMD_CHECK}}` vert, CI verte, relecture faite.

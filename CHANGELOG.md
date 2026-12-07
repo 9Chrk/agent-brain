@@ -8,6 +8,10 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le pr
 
 ### Ajouté
 
+- Mode **fork-friendly** et multi-machines : `brain.conf` centralise l’identité du fork (`GITHUB_USER`, `AUTHOR_NAME`, `HOUSE_SKILL_PREFIXES`, `NEW_SKILL_PREFIX`, `EXEMPT_PATHS`), synchronisé entre toutes les machines (MacBook, PC fixe…).
+- Accueil concret de premier lancement dans `brain setup` expliquant l’apport des règles, hooks, skills et mémoire Obsidian.
+- Choix de direction artistique personnelle dans `brain setup` (`DA_MODE` : garder la DA de départ du dépôt, la copier en local ou partir du gabarit vierge `templates/da-personnelle.blank.md`).
+- Surcharge locale optionnelle des hooks dans `~/.config/agent-brain/hooks.conf` et nouveaux gabarits d’ingénierie (`templates/editorconfig`, `templates/env.example`, `templates/github/pull_request_template.md`, `templates/github/SECURITY.md`).
 - Règles détaillées dans `rules/` : phases de travail, architecture modules + MVC, DA de projet et DA personnelle, qualité du code, Git, tests, impact, diagrammes Mermaid, stacks, dépendances, README, Obsidian, skills, synchronisation.
 - Gabarits de projet : README (5 variantes), DA et tokens, maquettes, plan multi-agents `docs/plan/`, ADR, spec, licence, CHANGELOG, CONTRIBUTING, vérification locale, CI, arborescences types.
 - Hooks bloquants (`git-guard`, `secret-guard`, `self-protect`, `done-gate`) et d’avertissement (`phase-gate`, `arch-guard`, `layer-guard`, `size-guard`, `token-guard`, `post-tool-lint`, `readme-drift`), avec leurs tests.
