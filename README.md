@@ -71,6 +71,27 @@ Les étapes :
 
 Pour voir ce qui serait fait sans rien toucher : `~/.agents/brain setup --dry-run`.
 
+### S’approprier le dépôt (fork) et multi-machines
+
+`agent-brain` est conçu pour être **forké** : chacun possède son propre cerveau et ses agents ne tirent que son propre `origin/main` via `brain update`.
+
+1. **Forker** ce dépôt sur ton compte GitHub, puis cloner **ton** fork dans `~/.agents` :
+   ```bash
+   git clone https://github.com/<ton-pseudo>/agent-brain.git ~/.agents
+   ~/.agents/brain setup
+   ```
+   *(Lors du tout premier lancement, `brain setup` présente ce que le cadre t’apporte concrètement, puis te propose soit de garder la DA minimaliste de départ, soit d’en créer une copie locale ou vierge.)*
+2. **Personnaliser un seul fichier** — `brain.conf` à la racine de ton fork :
+   - `GITHUB_USER` et `AUTHOR_NAME` (remplissent automatiquement les liens et licences dans `templates/`) ;
+   - `HOUSE_SKILL_PREFIXES` et `NEW_SKILL_PREFIX` (les skills d’origine gardent `9chrk-` ; tes propres créations portent ton préfixe, sans casser `skills-audit.sh`) ;
+   - `EXEMPT_PATHS` (dossiers de cours/prototypes exemptés du cadre sur toutes tes machines).
+3. **Passer d’une machine à l’autre (ex. MacBook ↔ PC fixe)** : clone ton fork dans `~/.agents` sur chaque machine et lance `brain setup` une fois. Ensuite, tout ce qui vit dans ton dépôt (`brain.conf`, règles, hooks, skills, `rules/da-personnelle.md`) se synchronise automatiquement au démarrage des sessions via `brain update`.
+4. **Récupérer les futures améliorations du dépôt d’origine** (optionnel) :
+   ```bash
+   git -C ~/.agents remote add upstream https://github.com/9Chrk/agent-brain.git
+   git -C ~/.agents fetch upstream && git -C ~/.agents merge upstream/main
+   ```
+
 <a id="modules"></a>
 
 ## 🧩 Les modules
@@ -313,11 +334,11 @@ Une skill ajoutée dans `skills/` apparaît toute seule dans `brain setup` et `b
 |---|---|
 | `AGENTS.md.template` | `AGENTS.md` du projet (stack, commandes, `CMD_CHECK`, phase, architecture) + lien `CLAUDE.md` |
 | `README.md.template`, `readme/*` | `README.md` (app desktop, app web, CLI, bibliothèque, dépôt de config) |
-| `DA.md.template`, `design/tokens.json` | `docs/design/DA.md` et ses tokens |
+| `DA.md.template`, `da-personnelle.blank.md`, `design/tokens.json` | `docs/design/DA.md`, gabarit vierge de DA personnelle et tokens |
 | `mockups/` | `docs/design/maquettes/` |
 | `plan/` | `docs/plan/` : phases, à faire, fait, progression, constats |
 | `adr.md.template`, `spec.md.template` | `docs/adr/NNNN-*.md`, `docs/spec.md` |
-| `LICENSE.MIT`, `CHANGELOG.md.template`, `CONTRIBUTING.md.template` | fichiers racine, toujours présents |
+| `LICENSE.MIT`, `CHANGELOG.md.template`, `CONTRIBUTING.md.template`, `editorconfig`, `env.example`, `github/` | fichiers racine d’ingénierie (`.editorconfig`, `.env.example`, PR template, `SECURITY.md`) |
 | `check/`, `ci/` | commande de vérification locale unique et workflow GitHub Actions qui l’appelle |
 | `arborescence/` | arborescences types Rust, React, Tauri, Python |
 
@@ -327,7 +348,8 @@ Une skill ajoutée dans `skills/` apparaît toute seule dans `brain setup` et `b
 
 ```text
 agent-brain/                       # cloné dans ~/.agents (ou ailleurs)
-├── brain                          # CLI : setup, apply, status, list, uninstall
+├── brain                          # CLI : setup, apply, status, list, uninstall, update
+├── brain.conf                     # Identité du fork (GitHub, préfixes skills, exemptions)
 ├── lib/                           # brain/ : modules sourcés par brain (questionnaire, étapes, hooks, mise à jour)
 ├── install.sh                     # Point d’entrée machine vierge : clone si besoin, puis brain setup
 ├── charter/                       # Fragments de la charte globale, avec variables {{...}}

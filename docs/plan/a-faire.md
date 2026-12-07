@@ -2,13 +2,13 @@
 
 ## En cours
 
-### T-005 · Mettre agent-brain à jour automatiquement
+### T-006 · Rendre agent-brain fork-friendly et prêt pour un second utilisateur
 - statut : en revue
-- propriétaire : Jawad @ feat/auto-update
-- dépend de : —
+- propriétaire : Jawad @ feat/fork-friendly
+- dépend de : T-005
 - phase : 6
-- critère de fin : un changement mergé sur main arrive sur chaque machine (pull + apply) sans commande à lancer
-- notes : C-002
+- critère de fin : `brain.conf`, gabarits dé-personnalisés (`{{GITHUB_USER}}`), choix DA au setup + écran d'accueil premier lancement, préfixes skills maison configurables, surcharge hooks utilisateur, gabarits `.editorconfig`/`.env.example`/PR/`SECURITY.md`, tests verts
+- notes : conserve le préfixe `9chrk-` pour les skills d'origine
 
 ## À faire
 

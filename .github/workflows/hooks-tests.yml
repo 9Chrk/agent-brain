@@ -3,9 +3,9 @@ name: hooks-tests
 # Analyse statique et tests des hooks agent-brain (mêmes commandes qu'en local).
 on:
   push:
-    paths: ["hooks/**", "install.sh", ".github/workflows/hooks-tests.yml"]
+    paths: ["hooks/**", "brain", "lib/brain/**", "brain.conf", "install.sh", ".github/workflows/hooks-tests.yml"]
   pull_request:
-    paths: ["hooks/**", "install.sh", ".github/workflows/hooks-tests.yml"]
+    paths: ["hooks/**", "brain", "lib/brain/**", "brain.conf", "install.sh", ".github/workflows/hooks-tests.yml"]
 
 permissions:
   contents: read

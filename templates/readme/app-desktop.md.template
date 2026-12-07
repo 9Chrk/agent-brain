@@ -77,7 +77,7 @@
 ## ▶️ Installation et lancement
 
 ```bash
-git clone https://github.com/9Chrk/{{SLUG_DEPOT}}.git
+git clone https://github.com/{{GITHUB_USER}}/{{SLUG_DEPOT}}.git
 cd {{SLUG_DEPOT}}
 {{CMD_INSTALL}}
 {{CMD_DEV}}      # mode développement

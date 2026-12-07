@@ -6,6 +6,8 @@
 AB_LIB=${AB_LIB:-$(cd "$(dirname "$0")" && pwd)/lib}
 AGENTS_HOME=${AGENTS_HOME:-$HOME/.agents}
 AB_CONF_GLOBAL=${AB_CONF_GLOBAL:-$(dirname "$AB_LIB")/hooks.conf}
+AB_CONF_USER=${AB_CONF_USER:-${XDG_CONFIG_HOME:-$HOME/.config}/agent-brain/hooks.conf}
+AB_BRAIN_CONF=${AB_BRAIN_CONF:-$AGENTS_HOME/brain.conf}
 AB_STATE=${AB_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/agent-brain}
 export AB_MODE
 
@@ -113,18 +115,21 @@ ab_conf_read() {
   [ -f "$2" ] || return 1
   _acr=$(grep -E "^[[:space:]]*$1[[:space:]]*=" "$2" 2>/dev/null | tail -n 1)
   [ -n "$_acr" ] || return 1
-  printf '%s\n' "${_acr#*=}" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//'
+  printf '%s\n' "${_acr#*=}" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'$/\1/"
 }
 
-# ab_conf : valeur d'une clé (projet > global > défaut). Usage : ab_conf <clé> [défaut].
+# ab_conf : valeur d'une clé (projet > utilisateur > global > défaut). Usage : ab_conf <clé> [défaut].
 ab_conf() {
   ab_conf_read "$1" "$AB_PROJECT/.agent-brain/hooks.conf" ||
+    ab_conf_read "$1" "$AB_CONF_USER" ||
     ab_conf_read "$1" "$AB_CONF_GLOBAL" || printf '%s\n' "${2:-}"
 }
 
-# ab_conf_global : valeur d'une clé de sécurité, lue uniquement dans la config globale.
+# ab_conf_global : valeur d'une clé de sécurité ou d'identité, jamais surchargeable par un projet.
 ab_conf_global() {
-  ab_conf_read "$1" "$AB_CONF_GLOBAL" || printf '%s\n' "${2:-}"
+  ab_conf_read "$1" "$AB_CONF_USER" ||
+    ab_conf_read "$1" "$AB_BRAIN_CONF" ||
+    ab_conf_read "$1" "$AB_CONF_GLOBAL" || printf '%s\n' "${2:-}"
 }
 
 # ab_log : ajoute une ligne horodatée à un journal borné. Usage : ab_log <fichier> <max> <ligne>.

@@ -20,5 +20,6 @@
 - Ajouter une skill : la déposer dans `skills/` ; elle est proposée dans le pack automatique `other` tant qu'elle n'est rangée dans aucun pack de `modules/skill-packs.txt` (une skill = un pack au plus, vérifié par le test).
 - Le questionnaire est une suite d'écrans (`setup_screen`) : pour en ajouter un, un nouveau cas qui pose `SHOWN=0` quand il ne s'applique pas ; ← / → y naviguent sans autre code.
 - Hooks : les gabarits `hooks/claude-settings.sy.json` et `hooks/codex-hooks.sy.json` font foi ; `brain` en garde les groupes choisis (`format` = post-tool-format, `synapse` = sy-* sauf sy-session-start, `guards` = tous les autres). Un hook ajouté au gabarit est donc proposé sans toucher à `brain`.
-- Variables de charte disponibles : `{{AGENTS_HOME}}`, `{{AGENT_VAULT}}`, `{{AGENT_VAULT_PATH}}`, `{{PERSONAL_VAULT}}`, `{{PERSONAL_VAULT_PATH}}`, `{{CLIENTS_LABEL}}`.
+- Variables de charte disponibles : `{{AGENTS_HOME}}`, `{{DA_PERSONNELLE}}`, `{{GITHUB_USER}}`, `{{AGENT_VAULT}}`, `{{AGENT_VAULT_PATH}}`, `{{PERSONAL_VAULT}}`, `{{PERSONAL_VAULT_PATH}}`, `{{CLIENTS_LABEL}}`.
+- Identité du dépôt (pour un fork) : `brain.conf` (`GITHUB_USER`, `AUTHOR_NAME`, `HOUSE_SKILL_PREFIXES`, `NEW_SKILL_PREFIX`, `EXEMPT_PATHS`).
 - Modifier une règle change le comportement de tous les agents sur toutes les machines au prochain `brain apply` : commit séparé, message explicite.

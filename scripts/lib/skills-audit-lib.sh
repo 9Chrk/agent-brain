@@ -85,12 +85,25 @@ lock_entries() {
     ] | join("\u001f")' "$LOCK_FILE"
 }
 
+# Lit les préfixes de skills maison depuis brain.conf (toujours au moins 9chrk-).
+house_skill_prefixes() {
+  _hsp=""
+  _bc="$(dirname "$LOCK_FILE")/brain.conf"
+  if [ -f "$_bc" ]; then
+    _hsp=$(grep -E '^[[:space:]]*HOUSE_SKILL_PREFIXES[[:space:]]*=' "$_bc" 2>/dev/null | tail -n 1 |
+      sed -e 's/^[^=]*=//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'$/\1/")
+  fi
+  printf '%s' "${_hsp:-9chrk-}"
+}
+
 # Indique (code retour) si une skill est maison, donc exemptée du verrou.
 is_house_skill() {
-  case "$1" in
-    9chrk-*) return 0 ;;
-    *) return 1 ;;
-  esac
+  for _ihs_p in $(house_skill_prefixes); do
+    case "$1" in
+      "${_ihs_p}"*) return 0 ;;
+    esac
+  done
+  return 1
 }
 
 # Indique (code retour) si un emplacement "skill/chemin:ligne" figure dans la

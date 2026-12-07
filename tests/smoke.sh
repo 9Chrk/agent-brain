@@ -35,7 +35,7 @@ newhome 1
 brain apply --profile "$ROOT/profiles/minimal.conf" >"$T/out1" 2>&1 || { cat "$T/out1"; exit 1; }
 check "CLAUDE.md relié à la charte générée" '[ "$(readlink "$H/.claude/CLAUDE.md")" = "$ROOT/build/AGENTS.md" ]'
 check "charte de base : 5 sections numérotées" '[ "$(grep -c "^## [0-9]" "$ROOT/build/AGENTS.md")" = 5 ]'
-check "aucune variable non rendue" '! grep -q "{{AGENTS_HOME}}\|{{AGENT_VAULT\|{{PERSONAL_VAULT\|{{CLIENTS" "$ROOT/build/AGENTS.md"'
+check "aucune variable non rendue" '! grep -q "{{AGENTS_HOME}}\|{{DA_PERSONNELLE}}\|{{GITHUB_USER}}\|{{AGENT_VAULT\|{{PERSONAL_VAULT\|{{CLIENTS" "$ROOT/build/AGENTS.md"'
 check "skills reliées au sous-ensemble choisi" '[ "$(readlink "$H/.claude/skills")" = "$ROOT/build/skills" ] && [ -f "$H/.claude/skills/systematic-debugging/SKILL.md" ] && [ ! -e "$H/.claude/skills/design" ]'
 check "Codex non touché" '[ ! -e "$H/.codex" ]'
 check "pas de coffre créé" '[ ! -e "$H/Obsidian" ]'
@@ -92,19 +92,28 @@ check "liens repointés vers la nouvelle charte" '[ "$(readlink "$H/.claude/CLAU
 
 echo "── questionnaire interactif (réponses au clavier simulées)"
 newhome 5
-# clients=Claude, règles=3 (browser), mémoire=2 (agent), dossier, nom, git, extras, MCP=2 (non), Synapse=1 (non),
-# packs=2 5 (method git), hooks=rien, confirmer=Entrée
-printf '1\n3\n2\n\n\n\n\n2\n1\n2 5\nrien\n\n' >"$T/answers"
+# clients=Claude, règles=3 (browser), DA=2 (local-starter), mémoire=2 (agent), dossier, nom, git, extras,
+# MCP=2 (non), Synapse=1 (non), packs=2 5 (method git), hooks=rien, confirmer=Entrée
+printf '1\n3\n2\n2\n\n\n\n\n2\n1\n2 5\nrien\n\n' >"$T/answers"
 env -i HOME="$H" PATH="$BIN" TMPDIR="$T" NO_COLOR=1 AGENTS_HOME="$ROOT" BRAIN_TTY="$T/answers" sh "$ROOT/brain" setup >"$T/out6" 2>&1 </dev/null || { tail -n 30 "$T/out6"; fail "setup interactif"; }
 P="$H/.config/agent-brain/profile.conf"
+check "accueil premier lancement affiché" 'grep -q "Bienvenue dans agent-brain" "$T/out6"'
 check "profil écrit" '[ -f "$P" ]'
-check "réponses retenues" 'grep -q "^MEMORY=.agent." "$P" && grep -q "^SKILLS=.method git web." "$P" && grep -q "^CHARTER=.core browser." "$P" && grep -q "^HOOKS=.." "$P"'
+check "réponses retenues" 'grep -q "^MEMORY=.agent." "$P" && grep -q "^DA_MODE=.local-starter." "$P" && grep -q "^SKILLS=.method git web." "$P" && grep -q "^CHARTER=.core browser." "$P" && grep -q "^HOOKS=.." "$P"'
+check "DA de départ copiée en local et rendue dans la charte" '[ -f "$H/.config/agent-brain/da-personnelle.md" ] && grep -q "~/.config/agent-brain/da-personnelle.md" "$ROOT/build/AGENTS.md"'
 check "coffre créé par le questionnaire" '[ -f "$H/Obsidian/AgentVault/00-Index/MEMORY.md" ]'
+
+echo "── DA personnelle vierge en local (DA_MODE=local-blank)"
+newhome 12
+printf "CLIENTS='claude'\nCHARTER='core'\nDA_MODE='local-blank'\nSKILLS='method'\nHOOKS=''\nMEMORY='none'\n" >"$T/p12"
+brain apply --profile "$T/p12" >"$T/out12" 2>&1 || { cat "$T/out12"; exit 1; }
+check "DA vierge créée hors dépôt" '[ -f "$H/.config/agent-brain/da-personnelle.md" ] && grep -q "À compléter selon tes goûts" "$H/.config/agent-brain/da-personnelle.md"'
+check "charte pointe vers la DA locale" 'grep -q "~/.config/agent-brain/da-personnelle.md" "$ROOT/build/AGENTS.md"'
 
 echo "── découverte : une skill et une règle ajoutées au dépôt apparaissent sans toucher au script"
 R2="$T/repo"
 mkdir -p "$R2"
-for d in brain lib charter modules skills templates rules hooks vault-templates profiles; do cp -R "$ROOT/$d" "$R2/"; done
+for d in brain brain.conf lib charter modules skills templates rules hooks vault-templates profiles; do cp -R "$ROOT/$d" "$R2/"; done
 mkdir -p "$R2/skills/ma-nouvelle-skill" && printf -- '---\nname: ma-nouvelle-skill\n---\n' >"$R2/skills/ma-nouvelle-skill/SKILL.md"
 printf '\n## Règle maison\n- **Toujours** écrire les commits en français.\n' >"$R2/charter/70-maison.md"
 newhome 7
@@ -115,8 +124,8 @@ printf 'CLIENTS="claude"\nCHARTER="core maison"\nSKILLS="other"\nHOOKS=""\nMEMOR
 env -i HOME="$H" PATH="$BIN" TMPDIR="$T" NO_COLOR=1 sh "$R2/brain" apply --profile "$T/p8" >"$T/out9" 2>&1 || cat "$T/out9"
 check "pack other installé" '[ -f "$H/.claude/skills/ma-nouvelle-skill/SKILL.md" ]'
 check "règle maison dans la charte, marqueurs retirés" 'grep -q "^## [0-9]*\. Règle maison" "$R2/build/AGENTS.md" && ! grep -q "brain:" "$R2/build/AGENTS.md"'
-# clients=Claude, règles=4 (maison), mémoire=aucune, packs=10 (other), hooks=rien, confirmer
-printf '1\n4\n1\n10\nrien\n\n' >"$T/answers2"
+# clients=Claude, règles=4 (maison), DA=1 (repo), mémoire=aucune, packs=10 (other), hooks=rien, confirmer
+printf '1\n4\n1\n1\n10\nrien\n\n' >"$T/answers2"
 newhome 8
 env -i HOME="$H" PATH="$BIN" TMPDIR="$T" NO_COLOR=1 BRAIN_TTY="$T/answers2" sh "$R2/brain" setup --dry-run >"$T/out10" 2>&1 || { tail -n 20 "$T/out10"; fail "setup avec nouveautés"; }
 check "questionnaire : règle maison et pack other proposés" 'grep -q "Règle maison" "$T/out10" && grep -q "Autres skills" "$T/out10"'

@@ -9,16 +9,17 @@
 
 Quand j'utilise une skill, je l'annonce en début de réponse : `[Skill: systematic-debugging]`. Plusieurs : `[Skill: grilling · brainstorming]`.
 
-## 3. Skills maison : préfixe `9chrk-`
+## 3. Skills maison : préfixe de l'auteur (`brain.conf`)
 
-- Toutes mes skills maison s'appellent `9chrk-…` (`9chrk-plan`, `9chrk-art-direction`, `9chrk-impact-review`…), écrites avec soin, avec scripts ou code quand c'est utile.
-- Pour en créer ou en améliorer une : `9chrk-skill-forge` (ou `writing-skills`).
+- Les skills maison d'origine gardent le préfixe `9chrk-…` (`9chrk-plan`, `9chrk-art-direction`, `9chrk-impact-review`…) pour identifier leur créateur.
+- Sur un fork, les nouvelles skills maison portent le préfixe défini dans `brain.conf` (`NEW_SKILL_PREFIX`, par ex. `<pseudo>-…`), et la liste `HOUSE_SKILL_PREFIXES` les exempte du verrou `.skill-lock.json`.
+- Pour en créer ou en améliorer une : `9chrk-skill-forge` (ou `writing-skills`), avec scripts ou code quand c'est utile.
 
 ## 4. Proposer une skill quand un problème revient
 
-Quand un même problème ou workflow revient **environ 3 fois** (ex. générer une vidéo de présentation, préparer une release), je **propose** d'en faire une skill `9chrk-…`, avec son périmètre et ce qu'elle automatiserait. Je ne la crée pas sans accord.
+Quand un même problème ou workflow revient **environ 3 fois** (ex. générer une vidéo de présentation, préparer une release), je **propose** d'en faire une skill maison (préfixée par `NEW_SKILL_PREFIX`), avec son périmètre et ce qu'elle automatiserait. Je ne la crée pas sans accord.
 
-✅ « Troisième fois qu'on génère des captures + GIF pour un README. Je propose une skill `9chrk-readme-media`. On la fait ? »
+✅ « Troisième fois qu'on génère des captures + GIF pour un README. Je propose une skill `9chrk-readme-media` (ou `<ton-pseudo>-readme-media`). On la fait ? »
 
 ## 5. Versions
 

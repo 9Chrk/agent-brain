@@ -33,5 +33,5 @@ Liens : [[00-Index/MEMORY]] · [[01-Projets/synapse]]
 
 - Coffre projets / technique : `01-Projets/`, `02-Architecture/`, `03-Debug-Runbooks/`, `04-APIs/`. Tags YAML, au moins **2 liens internes** dont `[[00-Index/MEMORY]]` (pas de note orpheline).
 - Coffre personnel : préférences, matériel, stack, objectifs → puce datée dans `03-Ressources/profil-et-preferences.md` ; notion de cours → fiche atomique `01-Cours/<concept>.md` + lien dans `01-Cours/index-cours.md` ; idée en vrac → `00-Inbox/`.
-- **Jamais** dans les fichiers générés par Synapse : `00-Index/AUTO-INDEX.md`, `00-Index/QUALITE.md`, MOC générés de ULBVault.
+- **Jamais** dans les fichiers générés par Synapse : `00-Index/AUTO-INDEX.md`, `00-Index/QUALITE.md`, ni les MOC générés automatiquement.
 - **Jamais** de token, mot de passe, clé API, cookie ou donnée bancaire dans un coffre.

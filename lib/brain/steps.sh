@@ -31,8 +31,37 @@ link() { # link CIBLE LIEN
 unlink_owned() { if owned "$1"; then run rm "$1" && ok "retiré : $(tilde "$1")"; fi; }
 
 # ───────────────────────────── étapes ─────────────────────────────
+da_path() { # chemin de la DA personnelle active selon DA_MODE
+  case "$DA_MODE" in
+    repo) printf '%s' "$AGENTS_HOME/rules/da-personnelle.md" ;;
+    *) printf '%s' "$BRAIN_CONFIG_DIR/da-personnelle.md" ;;
+  esac
+}
+
+setup_da() { # initialise la DA personnelle locale si DA_MODE=local-starter ou local-blank
+  [ "$DA_MODE" != repo ] || return 0
+  title "DA personnelle"
+  _dst="$BRAIN_CONFIG_DIR/da-personnelle.md"
+  if [ -f "$_dst" ]; then skip "DA personnelle déjà présente ($(tilde "$_dst"))"; return 0; fi
+  if [ "$DA_MODE" = local-starter ]; then
+    _src="$AGENTS_HOME/rules/da-personnelle.md"
+  else
+    _src="$AGENTS_HOME/templates/da-personnelle.blank.md"
+  fi
+  [ -f "$_src" ] || { warn "gabarit de DA personnelle absent : $(tilde "$_src")"; return 0; }
+  if [ "$DRY" = 1 ]; then
+    say "${D}[dry-run] copierait $(tilde "$_src") → $(tilde "$_dst")${N}"
+  else
+    mkdir -p "$BRAIN_CONFIG_DIR" && cp "$_src" "$_dst" && ok "DA personnelle créée ($(tilde "$_dst"))"
+  fi
+}
+
 render() { # remplace les variables de la charte
+  _da=$(tilde "$(da_path)")
+  _gh=${GITHUB_USER:-$(read_conf_val "$BRAIN_CONF" GITHUB_USER "9Chrk")}
   sed -e "s|{{AGENTS_HOME}}|$(tilde "$AGENTS_HOME")|g" \
+    -e "s|{{DA_PERSONNELLE}}|$_da|g" \
+    -e "s|{{GITHUB_USER}}|$_gh|g" \
     -e "s|{{AGENT_VAULT}}|$AGENT_VAULT|g" -e "s|{{AGENT_VAULT_PATH}}|$(tilde "$OBSIDIAN_HOME/$AGENT_VAULT")|g" \
     -e "s|{{PERSONAL_VAULT}}|$PERSONAL_VAULT|g" -e "s|{{PERSONAL_VAULT_PATH}}|$(tilde "$OBSIDIAN_HOME/$PERSONAL_VAULT")|g" \
     -e "s|{{CLIENTS_LABEL}}|$CLIENTS_LABEL|g" -e '/^<!-- brain:/d'
