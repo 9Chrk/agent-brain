@@ -14,63 +14,51 @@ depuis: 2026-12-06
 ```mermaid
 timeline
     title agent-brain
-    v1 : Phase 0 — Cadrage
-       : Phase 1 — Moteur (charte, règles, hooks)
-       : Phase 2 — CLI brain
-       : Phase 3 — Validation headless (smoke test)
-    2026-12-06 : Phase 6 — Finition
-    à venir : Phase 7 — Livraison
+    v1 : Phase 0-3 — Cadrage, Charte, Hooks, CLI brain, Smoke tests
+    2026-12-07 : Vague 1 (V1) — Fork zéro friction, brain upgrade, brain doctor, sy sans Rust
+    Vague 2 (V2) : MCP natif, Multi-clients, brain skills/project/stats, Préréglages
+    Vague 3 (V3) : Compatibilité Windows & CI 3 OS, Tests adversariaux, Livraison v1.0.0
 ```
 
-## Phase 0 — Cadrage
+## Phases 0 à 5 — Socle (terminées)
 
-- [x] Brainstorming et séance de questions (grilling) menés, réponses consignées (docs/decisions-v2.md)
-- [x] Spécification rédigée (sans objet : docs/decisions-v2.md et docs/propositions-v2.md en tiennent lieu)
-- [x] Spécification validée par moi (sans objet : décisions v2 validées)
-- [x] Stack choisie : POSIX sh sans Python, jq facultatif (AGENTS.md)
-- [x] Arborescence posée, commandes de vérification locales et CI en place
+- [x] Phase 0 — Cadrage & décisions v2 (`docs/decisions-v2.md`, `AGENTS.md`, CI)
+- [x] Phase 1 — Charte, règles, gabarits et hooks couverts par `hooks/tests/run.sh`
+- [x] Phase 2 — CLI `brain` modulaire (`setup`, `apply`, `status`, `list`, `uninstall`, `update`)
+- [x] Phase 3 — Validation headless dans un `HOME` jetable (`tests/smoke.sh`)
+- [x] Phases 4 & 5 — Sans objet (outil CLI/configuration sans interface graphique)
 
-## Phase 1 — Domaine / moteur
+## Phase 6 — Finition & autonomie complète (V1 → V3)
 
-- [x] Charte, règles, gabarits et hooks écrits
-- [x] Comportement des hooks couvert par des tests (hooks/tests)
-- [x] Couverture du moteur ≥ 90 % (sans objet : pas d'outil de couverture en sh ; un cas par règle de hook)
-- [x] Tests des hooks verts
+### Socle déjà livré
+- [x] Fichiers sous 300 lignes et fonctions sous 50 lignes dans `brain` (`T-001`)
+- [x] Faux positifs connus des gardes corrigés et couverts par des tests (`T-002`)
+- [x] `shellcheck` obligatoire en local et sur `brain`/`lib/brain` (`T-003`, `T-004`)
+- [x] Mise à jour automatique au démarrage (`T-005`) et socle `brain.conf` fork-friendly (`T-006`)
 
-## Phase 2 — Back-end
+### Vague 1 — Fork zéro friction & autonomie (V1)
+- [ ] Écran d’appropriation du fork (`brain.conf` interactif) dans `brain setup` — `T-007`
+- [ ] Protection `.gitattributes` + `brain upgrade` (synchro upstream + notif douce) — `T-008`
+- [ ] Commande `brain doctor` + vérification guidée des prérequis (`jq`, etc.) — `T-009`
+- [ ] Téléchargement & mise à jour de `sy` précompilé (vérifié `SHA256SUMS`, sans Rust) — `T-010`
+- [ ] Nettoyage complet des dernières références personnelles + garde-fou d’audit — `T-012`
+- [ ] Audit & robustesse multi-plateformes des hooks (`ab_find_sy`, `update-note` atomique) — `T-014`
+- [ ] Préréglages de profil au 1er lancement & `brain profile` — `T-019`
 
-- [x] CLI brain : setup, apply, status, list, uninstall
-- [x] Contrat d'API (sans objet : pas d'API)
-- [x] Smoke test de bout en bout vert (tests/smoke.sh)
+### Vague 2 — Mémoire native, multi-clients & observabilité (V2)
+- [ ] Bascule MCP vers `sy mcp` natif (avec fallback `mcp-obsidian`) — `T-011`
+- [ ] Support multi-clients étendu (Gemini CLI, Cursor, etc.) — `T-015`
+- [ ] Gestion avancée des skills (`brain skills status/audit/verify`) — `T-017`
+- [ ] Commandes projet (`brain project check/exempt/skip` protégé par `self-protect`) — `T-018`
+- [ ] Observabilité locale des hooks (`brain stats`, zéro contenu) — `T-020`
 
-## Phase 3 — Validation headless
-
-- [x] Chaque commande de brain exécutable dans un HOME jetable (tests/smoke.sh)
-- [x] Démo de bout en bout rejouable (sans objet : le smoke test la rejoue)
-
-## Phase 4 — Direction artistique
-
-- [x] DA (sans objet : pas d'interface graphique)
-- [x] Tokens (sans objet)
-- [x] DA validée (sans objet)
-- [x] Maquettes (sans objet)
-
-## Phase 5 — Front-end
-
-- [x] Composants (sans objet : pas d'interface graphique)
-- [x] Écrans (sans objet)
-- [x] Captures (sans objet)
-- [x] Accessibilité (sans objet)
-
-## Phase 6 — Finition
-
-- [x] Fichiers sous 300 lignes et fonctions sous 50 lignes dans brain (T-001)
-- [x] Faux positifs connus des gardes corrigés et couverts par des tests (T-002)
-- [x] shellcheck vérifié en local, pas seulement en CI (T-003)
+### Vague 3 — Multi-OS & durcissement (V3)
+- [ ] Compatibilité Windows (Git Bash / WSL, fallback copies gérées) & CI Ubuntu/macOS/Windows — `T-016`
+- [ ] Durcissement & suite de tests adversariaux sur tous les hooks (< 150 ms) — `T-021`
 - [ ] Aucun constat bloquant ouvert dans `constats.md`
 
-## Phase 7 — Livraison
+## Phase 7 — Livraison finale (`v1.0.0`)
 
-- [ ] README à jour
-- [ ] CHANGELOG à jour et version taguée
-- [ ] CI verte sur la branche principale
+- [ ] `install.sh` fork-aware (sans `--depth 1`) + guide unifié `docs/demarrage-rapide.md` — `T-013`
+- [ ] Démo visuelle terminal, audit global `README.md`, `CHANGELOG.md` et tag `v1.0.0` — `T-022`
+- [ ] CI verte sur toutes les branches et tous les OS (`ci.yml`, `hooks-tests.yml`, `skills-audit.yml`)
