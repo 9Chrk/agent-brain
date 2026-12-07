@@ -2,9 +2,9 @@
 # requires-python = ">=3.10"
 # dependencies = ["numpy", "scipy", "soundfile", "librosa>=0.10"]
 # ///
-"""Final mix, static: no automatic ducking of anything under the voice (Jawad, 18 nov., v3).
+"""Final mix, static: no automatic ducking of anything under the voice (v3).
 
-    MOTION_REEL_SKILL=<skill> uv run lic-launch/audio/mixdown.py [--voice 6] [--sfx 2] [--compare]
+    MOTION_REEL_SKILL=<skill> uv run demo-launch/audio/mixdown.py [--voice 6] [--sfx 2] [--compare]
 
 v2 ducked the music (-9 dB) and the SFX (-7 dB) under every line and put the voice +12 dB over the
 bed: the voice was clear but the SFX felt thin and pumped. v3 keeps every stem at a fixed level and

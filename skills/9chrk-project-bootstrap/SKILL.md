@@ -14,7 +14,7 @@ stack et tu le fais valider.
 | Situation | Action |
 |---|---|
 | `.agent-brain/exempt` présent | **Ne rien faire.** Le cadre ne s'applique pas (seules les règles de sécurité restent). |
-| Cours ULB, script jetable, petit script, prototype | Demander : « On le traite comme un vrai projet ou on l'exempte ? ». Si exempté : `mkdir -p .agent-brain && touch .agent-brain/exempt`. |
+| Projet académique / de cours, script jetable, petit script, prototype | Demander : « On le traite comme un vrai projet ou on l'exempte ? ». Si exempté : `mkdir -p .agent-brain && touch .agent-brain/exempt`. |
 | Dossier vide / nouveau projet | Bootstrap complet (ci-dessous). |
 | Projet existant | **Audit seulement** (`--migrate`), montrer la liste des écarts, n'appliquer qu'après un « oui » explicite. |
 
@@ -28,9 +28,9 @@ stack et tu le fais valider.
 3. **Lancer le script** depuis la racine du projet :
    ```sh
    sh "${AGENTS_HOME:-$HOME/.agents}/skills/9chrk-project-bootstrap/scripts/bootstrap.sh" \
-     --stack tauri --name mon-projet --author "Jawad" --description "pitch en une phrase" --dry-run .
+     --stack tauri --name mon-projet --author "<ton-nom>" --description "pitch en une phrase" --dry-run .
    ```
-   Relire la sortie, puis relancer sans `--dry-run`. Stacks : `rust`, `ts-react`, `python`, `tauri`.
+   (Par défaut, `brain.conf` fournit `AUTHOR_NAME`.) Relire la sortie, puis relancer sans `--dry-run`. Stacks : `rust`, `ts-react`, `python`, `tauri`.
    Licence : MIT par défaut ; une autre seulement si c'est justifié (ex. Apache-2.0 pour une clause de brevets),
    avec `--license ID --license-file texte.txt` et la justification dans l'ADR 0001.
 4. **Compléter les placeholders restants** que le script liste en fin de sortie (`{{...}}`), jamais en laisser.

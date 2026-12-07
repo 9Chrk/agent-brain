@@ -1,4 +1,4 @@
-# LIC Booking — Pendant que tu dors : shot list
+# DemoBook — Pendant que tu dors : shot list
 45 s · 120 bpm · 90 temps (1 temps = 0,5 s) · format 16:9 1920×1080
 Musique : partition sur mesure (tension → silence → montée claire → résolution) · Voix : `audio/script.txt`
 (homme, français, mi-percutant mi-premium). Timings provisoires : recalés sur la voix une fois générée.
@@ -16,7 +16,7 @@ Musique : partition sur mesure (tension → silence → montée claire → réso
 | 7 | 40-52 | 20-26 | La veille | Pastille réelle « Demande armée · ouverture demain 08:00 » (`pill_armed.png`) dans une carte flottante, puis la fenêtre `bookings.png` derrière | carte qui pose avec ressort, surlignage bleu sur « Une salle. » « Une heure. » | la pastille devient le point de départ du plan 8 | 3 notes du motif de marque (verre/marimba) · VO « La veille… C'est tout. » |
 | 8 | 52-66 | 26-33 | L'ouverture | Petit « 08:00:00 » en coin ; grille de planning réelle en clair, les cases passent au bleu « Réservé par vous » d'un coup, une par temps | cascade rapide, caméra qui suit | les cases bleues glissent vers le centre | chaque case bleue = une note montante du motif, kick discret qui entre · VO « À l'ouverture… Avant tout le monde. » |
 | 9 | 66-76 | 33-38 | Le réveil | Carte réelle Lisbon « Confirmée » (`card_lisbon.png`), badge vert mis en avant | carte qui monte, badge qui pulse une fois | les 3 blocs de la carte → 3 barres | accord résolu, cloche douce · VO « Tu te réveilles. C'est confirmé. » |
-| 10 | 76-90 | 38-45 | Signature | Les 3 barres se rangent en logo (`logo.svg`), « LIC Booking » + « Réserve pendant que tu dors. » + lic-booking-app.vercel.app | barres décalées qui glissent en place (signature), texte par mot | tient 1,5 s+ | motif de marque complet + queue de réverbe · VO « LIC Booking. Réserve pendant que tu dors. » |
+| 10 | 76-90 | 38-45 | Signature | Les 3 barres se rangent en logo (`logo.svg`), « DemoBook » + « Réserve pendant que tu dors. » + demo-app.example.com | barres décalées qui glissent en place (signature), texte par mot | tient 1,5 s+ | motif de marque complet + queue de réverbe · VO « DemoBook. Réserve pendant que tu dors. » |
 
 Mention discrète « Interface réelle · données de démonstration » en bas des plans 4, 7, 8, 9.
 
