@@ -121,13 +121,14 @@ Pour voir ce qui serait fait sans rien toucher : `~/.agents/brain setup --dry-ru
 | `brain setup` | Questionnaire → profil → application. Relancé, il repart des réponses précédentes. |
 | `brain apply` | Réapplique le profil sans question (après avoir modifié le profil). Inutile après un merge : la mise à jour automatique le relance seule. |
 | `brain update` | Mise à jour automatique, lancée en arrière-plan au démarrage de chaque session : voir plus bas. |
+| `brain upgrade` | Récupère `upstream/main` sur un fork, préserve `brain.conf`, fusionne et réapplique le profil. |
 | `brain status` | Profil, liens, hooks posés et outils présents ou absents. |
 | `brain list` | Modules, packs de skills et hooks disponibles. |
 | `brain uninstall` | Retire les liens et hooks posés par `brain`. Les coffres et le profil sont conservés. |
 
 Options : `--dry-run` (affiche sans écrire), `--yes` (setup avec les valeurs par défaut, sans question), `--profile FICHIER`, `--force` (sauvegarde un fichier existant en `.bak-<date>` puis le remplace par un lien), `--no-hooks` (ne touche pas aux réglages de hooks).
 
-`brain setup`, `apply`, `uninstall` et `update` réécrivent les hooks des agents : un agent ne peut pas les lancer, le hook `self-protect` le refuse (sauf `--dry-run` / `--no-hooks`).
+`brain setup`, `apply`, `uninstall`, `update` et `upgrade` réécrivent les hooks des agents : un agent ne peut pas les lancer, le hook `self-protect` le refuse (sauf `--dry-run` / `--no-hooks`).
 
 ### Mise à jour automatique
 

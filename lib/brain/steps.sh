@@ -169,3 +169,13 @@ setup_vaults() {
   for _v in $EXTRA_VAULTS; do ensure_vault "$_v" "" ""; done
 }
 
+ensure_merge_driver() {
+  git -C "$AGENTS_HOME" rev-parse --git-dir >/dev/null 2>&1 || return 0
+  if [ "$DRY" = 1 ]; then
+    [ "$(git -C "$AGENTS_HOME" config --get merge.ours.driver 2>/dev/null || true)" = true ] && return 0
+    say "${D}[dry-run] configurerait git merge.ours.driver=true dans $(tilde "$AGENTS_HOME")${N}"
+    return 0
+  fi
+  git -C "$AGENTS_HOME" config merge.ours.driver true
+}
+
