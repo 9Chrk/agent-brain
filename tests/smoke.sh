@@ -251,5 +251,40 @@ env -i HOME="$H" PATH="$BIN" TMPDIR="$T" NO_COLOR=1 AGENTS_HOME="$H/.agents" BRA
 check "upgrade fusionne sans écraser brain.conf (merge=ours)" 'grep -q "^GITHUB_USER=\"alex\"" "$H/.agents/brain.conf"'
 check "upgrade intègre la charte upstream et réapplique" 'grep -q "Règle upstream T-008" "$H/.agents/build/AGENTS.md"'
 
+echo "── brain doctor : prérequis, absence de jq, JSON corrompu et alerte setup"
+newhome 15
+printf "CLIENTS='claude'\nCHARTER='core'\nSKILLS='method'\nHOOKS='format'\nMEMORY='none'\n" >"$T/doc15.conf"
+brain apply --profile "$T/doc15.conf" >/dev/null 2>&1
+env -i HOME="$H" PATH="$BIN" TMPDIR="$T" NO_COLOR=1 AGENTS_HOME="$ROOT" BRAIN_PROFILE="$T/doc15.conf" \
+  sh "$ROOT/brain" doctor >"$T/out15ok" 2>&1
+check "brain doctor sain sort en 0" 'grep -q "Diagnostic sain" "$T/out15ok"'
+
+BIN_NOJQ="$T/bin-nojq"
+mkdir -p "$BIN_NOJQ"
+for _f in "$BIN"/*; do
+  [ "$(basename "$_f")" = "jq" ] && continue
+  ln -sf "$_f" "$BIN_NOJQ/$(basename "$_f")"
+done
+printf '#!/bin/sh\nexit 0\n' >"$BIN_NOJQ/apt-get" && chmod +x "$BIN_NOJQ/apt-get"
+if env -i HOME="$H" PATH="$BIN_NOJQ" TMPDIR="$T" NO_COLOR=1 AGENTS_HOME="$ROOT" BRAIN_PROFILE="$T/doc15.conf" \
+  sh "$ROOT/brain" doctor >"$T/out15nojq" 2>&1; then
+  fail "brain doctor sans jq (hooks actifs) doit sortir en 1"
+else
+  check "brain doctor sans jq propose la commande d'installation" 'grep -q "sudo apt install jq" "$T/out15nojq"'
+fi
+
+printf '1\n\n1\n1\n\nrien\n\n' >"$T/ans15"
+env -i HOME="$H" PATH="$BIN_NOJQ" TMPDIR="$T" NO_COLOR=1 AGENTS_HOME="$ROOT" BRAIN_TTY="$T/ans15" \
+  sh "$ROOT/brain" setup --dry-run >"$T/out15setup" 2>&1 </dev/null || true
+check "brain setup sans jq affiche une alerte précoce" 'grep -q "jq absent" "$T/out15setup" && grep -q "sudo apt install jq" "$T/out15setup"'
+
+printf '{json-invalide\n' >"$H/.claude/settings.json"
+if env -i HOME="$H" PATH="$BIN" TMPDIR="$T" NO_COLOR=1 AGENTS_HOME="$ROOT" BRAIN_PROFILE="$T/doc15.conf" \
+  sh "$ROOT/brain" doctor >"$T/out15badjson" 2>&1; then
+  fail "brain doctor avec settings.json corrompu doit sortir en 1"
+else
+  check "brain doctor détecte settings.json corrompu" 'grep -q "JSON corrompu" "$T/out15badjson"'
+fi
+
 echo
 if [ "$fails" = 0 ]; then echo "tous les tests passent"; else echo "$fails échec(s)" >&2; exit 1; fi

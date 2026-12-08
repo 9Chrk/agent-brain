@@ -118,8 +118,8 @@ flowchart LR
 ---
 
 ### T-009 · Commande `brain doctor` et vérification guidée des prérequis
-- statut : à faire
-- propriétaire : —
+- statut : en revue
+- propriétaire : Jrcanas @ feat/t-009-brain-doctor
 - dépend de : —
 - phase : 6
 - critère de fin : `brain doctor` affiche l’état complet des prérequis (OS détecté, `git`, `jq`, `claude`, `codex`, `sy`, `npx`/Node, formateurs, `shellcheck`, santé des liens et hooks) avec les commandes d’installation adaptées ; `brain setup` affiche un avertissement clair dès le début si `jq` est absent ; couvert par `tests/smoke.sh` et `shellcheck`

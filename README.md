@@ -123,6 +123,7 @@ Pour voir ce qui serait fait sans rien toucher : `~/.agents/brain setup --dry-ru
 | `brain update` | Mise à jour automatique, lancée en arrière-plan au démarrage de chaque session : voir plus bas. |
 | `brain upgrade` | Récupère `upstream/main` sur un fork, préserve `brain.conf`, fusionne et réapplique le profil. |
 | `brain status` | Profil, liens, hooks posés et outils présents ou absents. |
+| `brain doctor` | Vérifie les prérequis (OS, `git`, `jq`, `sy`, formateurs), les liens, les JSON et les erreurs hooks. |
 | `brain list` | Modules, packs de skills et hooks disponibles. |
 | `brain uninstall` | Retire les liens et hooks posés par `brain`. Les coffres et le profil sont conservés. |
 

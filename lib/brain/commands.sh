@@ -159,9 +159,15 @@ cmd_setup() {
   [ "$_first_run" = 1 ] && first_run_intro
   tui_start
   _intro="Chaque question a une valeur par défaut. Rien n'est écrasé : un fichier existant non géré par brain est laissé tel quel."
+  if [ "$YES" = 0 ] && ! have jq; then
+    _jq_w="⚠ jq absent : installe-le ($(install_hint jq)) sinon les hooks ne seront pas fusionnés."
+    _intro="$_jq_w
+$_intro"
+    [ "$TUI" = 1 ] || warn "$_jq_w"
+  fi
   if [ "$TUI" = 1 ]; then TUI_NOTE=$_intro; else
     printf '%sagent-brain · configuration%s\n' "$B$C" "$N"
-    say "$_intro (Entrée garde la valeur par défaut.)"
+    say "Chaque question a une valeur par défaut. Rien n'est écrasé : un fichier existant non géré par brain est laissé tel quel. (Entrée garde la valeur par défaut.)"
   fi
   SYN=no GO=yes HK=""
   has_word "$HOOKS" synapse && SYN=yes
