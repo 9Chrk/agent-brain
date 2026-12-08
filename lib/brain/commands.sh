@@ -7,6 +7,7 @@
 cmd_apply() {
   load_profile || die "aucun profil ($(tilde "$PROFILE")) : lance d'abord brain setup"
   normalize
+  ensure_merge_driver
   printf '%sagent-brain%s · profil %s\n' "$B" "$N" "$(tilde "$PROFILE")"
   build_charter
   setup_da

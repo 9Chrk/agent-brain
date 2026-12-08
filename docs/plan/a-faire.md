@@ -91,8 +91,8 @@ flowchart LR
 ---
 
 ### T-008 · Protéger les personnalisations d’un fork et ajouter `brain upgrade` (synchro upstream)
-- statut : à faire
-- propriétaire : —
+- statut : en revue
+- propriétaire : Jrcanas @ feat/t-008-brain-upgrade
 - dépend de : —
 - phase : 6
 - critère de fin : `.gitattributes` protège `brain.conf` ; `brain upgrade` récupère et fusionne `upstream/main` proprement puis relance `brain apply` ; `brain update` signale (sans jamais fusionner seul) les nouveaux commits disponibles sur `upstream` ; tests dans `tests/smoke.sh` avec deux dépôts bare locaux (`origin` + `upstream`) verts

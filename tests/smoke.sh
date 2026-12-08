@@ -18,6 +18,7 @@ for t in jq git sed awk grep find sort tr wc cut date mktemp readlink dirname ba
   p=$(command -v "$t" 2>/dev/null || true)
   [ -n "$p" ] && [ -x "$p" ] && ln -sf "$p" "$BIN/$t"
 done
+for _tp in /usr/bin/true /bin/true; do [ -x "$_tp" ] && ln -sf "$_tp" "$BIN/true" && break; done
 newhome() { H="$T/home$1"; mkdir -p "$H"; }
 brain() { env -i HOME="$H" PATH="$BIN" TMPDIR="$T" NO_COLOR=1 AGENTS_HOME="$ROOT" sh "$ROOT/brain" "$@"; }
 
@@ -215,6 +216,40 @@ check "fork : HOUSE_SKILL_PREFIXES garde 9chrk- + alex-" 'grep -q "^HOUSE_SKILL_
 check "fork : ULB absent des EXEMPT_PATHS" '! grep -q "ULB" "$F13/brain.conf"'
 check "fork : commit local créé pour brain.conf" 'git -C "$F13" log -1 --pretty=%s | grep -q "chore: personnalise brain.conf pour alex"'
 check "fork : audit des skills vert après personnalisation" 'AUDIT_ROOT="$F13" sh "$F13/scripts/skills-audit.sh" >/dev/null 2>&1'
+
+echo "── brain upgrade : protection brain.conf et synchro upstream sans auto-fusion"
+newhome 14
+mkdir -p "$T/wt14"
+for d in .gitattributes brain brain.conf lib charter modules skills templates rules hooks vault-templates profiles scripts; do cp -R "$ROOT/$d" "$T/wt14/"; done
+git -C "$T/wt14" init -q -b main && git -C "$T/wt14" add -A
+git -C "$T/wt14" -c user.email=u@e -c user.name=Upstream commit -q -m "base upstream"
+git clone -q --bare "$T/wt14" "$T/upstream14.git"
+git clone -q --bare "$T/wt14" "$T/fork-orig14.git"
+git clone -q "$T/fork-orig14.git" "$H/.agents"
+sed 's/^GITHUB_USER=.*/GITHUB_USER="alex"/' "$H/.agents/brain.conf" >"$H/.agents/brain.conf.tmp" && mv "$H/.agents/brain.conf.tmp" "$H/.agents/brain.conf"
+git -C "$H/.agents" add brain.conf && git -C "$H/.agents" -c user.email=a@e -c user.name=Alex commit -q -m "fork brain.conf"
+git -C "$H/.agents" push -q origin HEAD:main 2>/dev/null
+git -C "$H/.agents" remote add upstream "$T/upstream14.git"
+printf "CLIENTS='claude'\nCHARTER='core'\nSKILLS='method'\nHOOKS='guards'\nMEMORY='none'\n" >"$T/up14.conf"
+env -i HOME="$H" PATH="$BIN" TMPDIR="$T" NO_COLOR=1 AGENTS_HOME="$H/.agents" sh "$H/.agents/brain" apply --profile "$T/up14.conf" >/dev/null 2>&1
+check "merge.ours.driver=true configuré par apply" '[ "$(git -C "$H/.agents" config --get merge.ours.driver)" = true ]'
+git clone -q "$T/upstream14.git" "$T/updev14"
+printf '\n- Règle upstream T-008 : toujours tracer.\n' >>"$T/updev14/charter/10-core.md"
+sed 's/^GITHUB_USER=.*/GITHUB_USER="upstream-mod"/' "$T/updev14/brain.conf" >"$T/updev14/brain.conf.tmp" && mv "$T/updev14/brain.conf.tmp" "$T/updev14/brain.conf"
+git -C "$T/updev14" add charter/10-core.md brain.conf && git -C "$T/updev14" -c user.email=u@e -c user.name=Upstream commit -q -m "upstream rule + brain.conf"
+git -C "$T/updev14" push -q origin main 2>/dev/null
+ST14="$H/.local/state/agent-brain"
+rm -f "$ST14/update-note"
+env -i HOME="$H" PATH="$BIN" TMPDIR="$T" NO_COLOR=1 AGENTS_HOME="$H/.agents" BRAIN_PROFILE="$T/up14.conf" sh "$H/.agents/brain" update >"$T/out14up" 2>&1
+check "update signale upstream sans fusionner" 'grep -q "brain upgrade" "$ST14/update-note" && ! grep -q "Règle upstream T-008" "$H/.agents/charter/10-core.md"'
+rm -f "$ST14/update-note"
+env -i HOME="$H" PATH="$BIN" TMPDIR="$T" NO_COLOR=1 AGENTS_HOME="$H/.agents" BRAIN_PROFILE="$T/up14.conf" sh "$H/.agents/brain" update >"$T/out14up2" 2>&1
+check "notification upstream non dupliquée pour le même SHA" '[ ! -e "$ST14/update-note" ]'
+env -i HOME="$H" PATH="$BIN" TMPDIR="$T" NO_COLOR=1 AGENTS_HOME="$H/.agents" BRAIN_PROFILE="$T/up14.conf" sh "$H/.agents/brain" upgrade --dry-run >"$T/out14dry" 2>&1
+check "upgrade --dry-run liste le commit sans fusionner" 'grep -q "upstream rule + brain.conf" "$T/out14dry" && ! grep -q "Règle upstream T-008" "$H/.agents/charter/10-core.md"'
+env -i HOME="$H" PATH="$BIN" TMPDIR="$T" NO_COLOR=1 AGENTS_HOME="$H/.agents" BRAIN_PROFILE="$T/up14.conf" sh "$H/.agents/brain" upgrade >"$T/out14" 2>&1 || { cat "$T/out14"; exit 1; }
+check "upgrade fusionne sans écraser brain.conf (merge=ours)" 'grep -q "^GITHUB_USER=\"alex\"" "$H/.agents/brain.conf"'
+check "upgrade intègre la charte upstream et réapplique" 'grep -q "Règle upstream T-008" "$H/.agents/build/AGENTS.md"'
 
 echo
 if [ "$fails" = 0 ]; then echo "tous les tests passent"; else echo "$fails échec(s)" >&2; exit 1; fi
