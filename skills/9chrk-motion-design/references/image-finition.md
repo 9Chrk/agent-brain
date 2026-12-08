@@ -1,6 +1,6 @@
 # Finition image : typo, yeux, personnages, lumière, optique, coupes
 
-Valeurs validées sur la vidéo LIC Booking (critique tours 1-5, retours de Jawad). Code : `assets/template/`.
+Valeurs validées sur le gabarit de démonstration (critique tours 1-5, retours utilisateur). Code : `assets/template/`.
 
 ## Typo cinétique façon Insyder (`lib/kit.js` → `words()`)
 - Un mot à la fois, déclenché sur l'instant MESURÉ du mot dans la voix, **80 ms d'avance**.
@@ -56,4 +56,4 @@ ferme ; ligne humide sur les paupières ; clignements nerveux.
 ## Coupes
 - La première image après la coupe est déjà composée : lancer l'élément suivant 1 à 1,3 temps avant.
 - Gros changements sur les temps forts ; un vrai silence (≈1,5 s) avant la bascule émotionnelle.
-- Poussée vers un détail : éviter le dégradé gris « boueux » au centre (reste à corriger sur LIC).
+- Poussée vers un détail : éviter le dégradé gris « boueux » au centre (reste à corriger sur le gabarit).

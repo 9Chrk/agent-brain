@@ -159,7 +159,7 @@ AGENT_VAULT='AgentVault'
 AGENT_VAULT_GIT='https://github.com/moi/mon-coffre.git'   # vide = coffre neuf
 PERSONAL_VAULT='PersonalVault'
 PERSONAL_VAULT_GIT=''
-EXTRA_VAULTS='ULBVault'          # coffres vides supplémentaires
+EXTRA_VAULTS='CoursVault'          # coffres vides supplémentaires
 MCP='yes'
 ```
 

@@ -9,7 +9,7 @@ de « toi, tu dors » (~1,5 s).
 ## Vocabulaire de mouvement
 - Entrées de mots : un mot à la fois, sur l'instant MESURÉ du mot dans la voix (−80 ms), mise au point
   flou → net + petite montée + opacité ; sortie par le même flou. Jamais de pavé surligné (ça fait sous-titres
-  TikTok, retour de Jawad) : le mot clé est en COULEUR (rouge alarme sur sombre, bleu marque sur clair).
+  TikTok) : le mot clé est en COULEUR (rouge alarme sur sombre, bleu marque sur clair).
 - Tailles sobres : 44-76 px (1080p), graisse 560, interlettrage −2 % ; centré quand le texte est seul.
 - UI réelle : cartes flottantes inclinées en légère perspective, ombre douce, poussées de caméra en
   espace log.

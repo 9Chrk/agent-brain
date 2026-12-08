@@ -43,6 +43,8 @@ BRAIN_LIB="$BRAIN_DIR/lib/brain"
 . "$BRAIN_LIB/wiring.sh"
 # shellcheck source=lib/brain/commands.sh
 . "$BRAIN_LIB/commands.sh"
+# shellcheck source=lib/brain/fork.sh
+. "$BRAIN_LIB/fork.sh"
 # shellcheck source=lib/brain/update.sh
 . "$BRAIN_LIB/update.sh"
 

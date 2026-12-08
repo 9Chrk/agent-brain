@@ -18,9 +18,9 @@ sync_brain() {
   git -C "$AGENTS_HOME" rev-parse --git-dir >/dev/null 2>&1 || return 0
   export AGENTS_HOME GIT_TERMINAL_PROMPT=0 # sous-shell d'arrière-plan : n'affecte pas le hook
   if [ -f "$AGENTS_HOME/brain" ]; then
-    (sh "$AGENTS_HOME/brain" update >/dev/null 2>&1 &) >/dev/null 2>&1
+    (sh "$AGENTS_HOME/brain" update </dev/null >/dev/null 2>&1 &) </dev/null >/dev/null 2>&1
   else
-    (ab_timeout 20 git -C "$AGENTS_HOME" pull --ff-only --quiet >/dev/null 2>&1 &) >/dev/null 2>&1
+    (ab_timeout 20 git -C "$AGENTS_HOME" pull --ff-only --quiet </dev/null >/dev/null 2>&1 &) </dev/null >/dev/null 2>&1
   fi
 }
 
@@ -28,20 +28,18 @@ sync_brain() {
 update_notes() {
   _un="$AB_STATE/update-note"
   [ -s "$_un" ] || return 0
-  echo "## Mises à jour automatiques d'agent-brain (signale-les à l'utilisateur en une ligne)"
-  head -n 10 "$_un"
-  rm -f "$_un"
+  _un_tmp="${_un}.$$"
+  mv "$_un" "$_un_tmp" 2>/dev/null || return 0
+  if [ -s "$_un_tmp" ]; then
+    echo "## Mises à jour automatiques d'agent-brain (signale-les à l'utilisateur en une ligne)"
+    head -n 10 "$_un_tmp"
+  fi
+  rm -f "$_un_tmp"
 }
 
 # sy_context : fiche projet fournie par Synapse, si le binaire est installé.
 sy_context() {
-  _sc_sy="${SY_BIN:-sy}"
-  if ! command -v "$_sc_sy" >/dev/null 2>&1; then
-    for _sc_c in "$HOME/.local/bin/sy" "$HOME/.cargo/bin/sy"; do
-      [ -x "$_sc_c" ] && _sc_sy="$_sc_c" && break
-    done
-  fi
-  command -v "$_sc_sy" >/dev/null 2>&1 || [ -x "$_sc_sy" ] || return 0
+  _sc_sy=$(ab_find_sy) || return 0
   _sc_out=$(printf '%s' "$AB_PAYLOAD" | ab_timeout 10 "$_sc_sy" context --hook 2>/dev/null)
   case "$_sc_out" in
     '{'*) ab_json .hookSpecificOutput.additionalContext "$_sc_out" ;;

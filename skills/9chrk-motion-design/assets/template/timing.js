@@ -16,7 +16,7 @@ export const TARGET = {
   partie: { at: 31.5, text: 'Partie.' },
   pendant: { at: 35, text: 'Pendant ce temps…' },
   dors: { at: 39, text: 'toi, tu dors.' },
-  veille: { at: 44, text: 'La veille, tu dis à LIC Booking ce que tu veux.' },
+  veille: { at: 44, text: 'La veille, tu dis à DemoBook ce que tu veux.' },
   usalle: { at: 51.5, text: 'Une salle.' },
   uheure: { at: 54, text: 'Une heure.' },
   tout: { at: 56, text: 'C’est tout.' },
@@ -25,7 +25,7 @@ export const TARGET = {
   avant: { at: 67.5, text: 'Avant tout le monde.' },
   reveil: { at: 71, text: 'Tu te réveilles.' },
   confirme: { at: 74, text: 'C’est confirmé.' },
-  brand: { at: 78, text: 'LIC Booking.' },
+  brand: { at: 78, text: 'DemoBook.' },
   tagline: { at: 80.5, text: 'Réserve pendant que tu dors.' },
 };
 export const VO = Object.fromEntries(Object.entries(TARGET).map(([k, v]) => [k, { ...v, ...(PLACED[k] || {}) }]));

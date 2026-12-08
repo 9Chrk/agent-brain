@@ -1,4 +1,4 @@
-# Critique — LIC Booking « Pendant que tu dors »
+# Critique — DemoBook « Pendant que tu dors »
 
 Scores 1-10 : accroche · lisibilité mobile · qualité du mouvement · variété · fidélité à la marque · sync son.
 Acte 1 retravaillé sur timings PROVISOIRES (VO pas encore reçue) ; son pas encore construit.
@@ -28,7 +28,7 @@ Pires points restants :
    d'yeux et la ruée.
 2. Petite horloge rouge du coin peu lisible au téléphone (secondaire, assumé).
 3. Poussée vers la case : dégradé gris boueux au centre de la grille (hérité du v1 validé) — à revoir si
-   Jawad le remarque.
+   l'utilisateur le remarque.
 
 ## Tour 4 — film entier sur la vraie voix (Fish « Morpheus », `audio/vo_fish.wav`) + partition/SFX sur mesure
 Image recalée sur la prise : 08:00 sur « 8 heures » (temps 17), « Partie » 31,5, dormeur 35, logo 77,2.
@@ -40,10 +40,10 @@ Pires points :
 1. « Partie » entendu « T'arri » dans le mix : le clic de perte + le choc masquent le P. → case et clic 75 ms
    avant le mot, choc 50 ms après (sur la voyelle) ; re-mesuré : « Partie » entendu.
 2. Cut vers « La veille » : premier cadre vide (fenêtre encore en vol). → fenêtre lancée 1,3 temps avant.
-3. « LIC » prononcé « lik » par la prise (Whisper : « League Booking », 2 fois). Choix de Jawad : garder,
-   ou regénérer ces 2 phrases avec une graphie phonétique (« L.I.C. » / « èl-i-cé »).
+3. Sigle prononcé comme un mot par la prise (Whisper). Choix utilisateur : garder,
+   ou regénérer ces 2 phrases avec une graphie phonétique lettre par lettre.
 
-## Tour 5 — finition après retour de Jawad (« le texte fait sous-titres TikTok », « plus travaillé »)
+## Tour 5 — finition après retour utilisateur (« le texte fait sous-titres TikTok », « plus travaillé »)
 Corrections :
 - Typo refaite façon Insyder : plus de pavés surlignés ; mot-clé en couleur (dégradé doux rouge / bleu),
   graisse 560, tailles 44-76 px (au lieu de 96-150), centré sur les plans d'yeux, entrée et sortie par mise au
@@ -59,4 +59,4 @@ Scores : accroche 9 · lisibilité 9 · mouvement 8 · variété 9 · marque 9 �
 Restent (prochaine passe) :
 1. Poussée vers la case perdue : dégradé gris au centre de la grille, un peu boueux.
 2. L'aberration sur « Partie. » rend le mot flou ~0,15 s au moment où il apparaît.
-3. « LIC » prononcé « lik » (choix de Jawad).
+3. Sigle prononcé comme un mot (choix utilisateur).

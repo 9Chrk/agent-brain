@@ -4,7 +4,7 @@
 # ///
 """Place the VO take on the film's grid, phrase by phrase.
 
-    uv run lic-launch/audio/vo_place.py [--move key=beat ...] [--gap 0.12]
+    uv run demo-launch/audio/vo_place.py [--move key=beat ...] [--gap 0.12]
 
 Phrases are the VO entries of timing.js (each one a line of kinetic type). Each phrase is cut out of the
 take at its aligned word bounds (audio/vo_words.json, from vo_align.py), with a short pre-roll and a

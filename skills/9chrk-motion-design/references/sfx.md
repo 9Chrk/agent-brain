@@ -1,7 +1,7 @@
 # Partition + SFX sur mesure, mix statique
 
-Objectif de Jawad : aucun son générique, effets présents (pas étouffés). Claude ne peut pas écouter : tout est
-vérifié par mesure, et Jawad valide à l'oreille.
+Objectif : aucun son générique, effets présents (pas étouffés). Tout est
+vérifié par mesure, puis validé à l'oreille par l'utilisateur.
 
 ## Une seule source de vérité
 `audio/events.mjs` importe `timing.js` et les scènes, et exporte en beats tous les instants que le son doit
@@ -9,7 +9,7 @@ voir (tics d'horloge, heure H, chaque case qui bascule, la perte, `snoreAt(k)` d
 cases bleues, logo, phrases VO placées) → `audio/events.json`. `audio/score.py` (sur `dsp.py` de motion-reel)
 ne lit que ce fichier : l'image et le son ne peuvent pas dériver.
 
-## Palette qui a marché (LIC, ré mineur → ré majeur, 120 bpm)
+## Palette de démonstration (ré mineur → ré majeur, 120 bpm)
 - Tension : drone + battement de cœur qui se resserrent vers l'heure H ; tic d'horloge en bois accordé à
   chaque seconde ; essaim de clics de souris synthétisés (spatialisés, densité croissante).
 - Silence net juste avant l'heure H, puis impact grave + crash ; pulsation sous la ruée.
@@ -34,7 +34,7 @@ ne lit que ce fichier : l'image et le son ne peuvent pas dériver.
   `sync.py`.
 
 ## Mesures à rapporter
-- `sync.py` : accents image ↔ attaques son (objectif ≤ 20 ms ; LIC : 17/20, médiane 4 ms).
+- `sync.py` : accents image ↔ attaques son (objectif ≤ 20 ms ; réf. démo : 17/20, médiane 4 ms).
 - Niveaux par section et par stem ; LUFS/dBTP du master.
 - Whisper sur le mix (`vo_check.py`).
 - Dire explicitement : « vérifié par mesure, pas à l'oreille ».
