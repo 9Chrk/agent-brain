@@ -438,5 +438,61 @@ env -i HOME="$H" PATH="$BIN" TMPDIR="$T" NO_COLOR=1 AGENTS_HOME="$H/.agents" BRA
   sh "$H/.agents/brain" update >"$T/out20d" 2>&1 || { cat "$T/out20d"; exit 1; }
 check "brain update : canal auto installe sy release quand SYNAPSE_SRC est vide" '[ -x "$H/.local/bin/sy" ] && "$H/.local/bin/sy" | grep -q "sy v2.0.0-test" && grep -q "SHA-256 vérifié" "$H/.local/state/agent-brain/update-note"'
 
+echo "── bascule MCP vers sy mcp natif et repli mcp-obsidian (T-011)"
+mkdir -p "$T/mock-mcp-bin" "$T/mock-old-sy"
+cat >"$T/mock-mcp-bin/sy" <<'EOF'
+#!/bin/sh
+if [ "${1:-}" = "mcp" ] && [ "${2:-}" = "--help" ]; then exit 0; fi
+exit 0
+EOF
+cat >"$T/mock-mcp-bin/claude" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$*" >>"${MOCK_CLAUDE_LOG:-/dev/null}"
+if [ "${1:-}" = "mcp" ] && [ "${2:-}" = "add" ]; then
+  _name=$5 _cmd=$7 _arg=$8 _cur='{}'
+  [ -f "$HOME/.claude.json" ] && _cur=$(cat "$HOME/.claude.json")
+  printf '%s' "$_cur" | jq --arg n "$_name" --arg c "$_cmd" --arg a "$_arg" \
+    '.mcpServers = ((.mcpServers // {}) + {($n): {command: $c, args: [$a]}})' >"$HOME/.claude.json.tmp" &&
+    mv -f "$HOME/.claude.json.tmp" "$HOME/.claude.json"
+fi
+exit 0
+EOF
+cat >"$T/mock-old-sy/sy" <<'EOF'
+#!/bin/sh
+if [ "${1:-}" = "mcp" ]; then exit 1; fi
+exit 0
+EOF
+chmod +x "$T/mock-mcp-bin/sy" "$T/mock-mcp-bin/claude" "$T/mock-old-sy/sy"
+
+cat >"$T/mcp21.conf" <<'EOF'
+CLIENTS='claude codex gemini cursor'
+CHARTER='core'
+SKILLS='method'
+HOOKS=''
+MEMORY='agent+personal'
+MCP='yes'
+EOF
+
+newhome 21
+env -i HOME="$H" PATH="$T/mock-mcp-bin:$BIN" TMPDIR="$T" NO_COLOR=1 AGENTS_HOME="$ROOT" \
+  SY_BIN="$T/mock-mcp-bin/sy" MOCK_CLAUDE_LOG="$T/claude-mcp.log" \
+  sh "$ROOT/brain" apply --profile "$T/mcp21.conf" >"$T/out21a" 2>&1 || { cat "$T/out21a"; exit 1; }
+check "sy mcp natif : pas d'avertissement npx" '! grep -q "npx introuvable" "$T/out21a"'
+check "sy mcp natif : claude mcp add synapse appelé" 'grep -q "mcp add -s user synapse -- $T/mock-mcp-bin/sy mcp" "$T/claude-mcp.log"'
+check "sy mcp natif : Codex [mcp_servers.synapse] sans obsidian" 'grep -q "^\[mcp_servers\.synapse\]" "$H/.codex/config.toml" && grep -q "args = \[\"mcp\"\]" "$H/.codex/config.toml" && ! grep -q "^\[mcp_servers\.obsidian\]" "$H/.codex/config.toml"'
+check "sy mcp natif : Gemini et Cursor configurés en synapse" 'jq -e ".mcpServers.synapse.command == \"$T/mock-mcp-bin/sy\" and .mcpServers.synapse.args == [\"mcp\"]" "$H/.gemini/settings.json" >/dev/null && jq -e ".mcpServers.synapse.args == [\"mcp\"]" "$H/.cursor/mcp.json" >/dev/null'
+check "sy mcp natif : charte cite propose_note et search_memory" 'grep -q "propose_note" "$ROOT/build/AGENTS.md" && grep -q "search_memory" "$ROOT/build/AGENTS.md"'
+
+env -i HOME="$H" PATH="$T/mock-mcp-bin:$BIN" TMPDIR="$T" NO_COLOR=1 AGENTS_HOME="$ROOT" \
+  SY_BIN="$T/mock-mcp-bin/sy" MOCK_CLAUDE_LOG="$T/claude-mcp.log" \
+  sh "$ROOT/brain" apply --profile "$T/mcp21.conf" >"$T/out21b" 2>&1 || { cat "$T/out21b"; exit 1; }
+check "sy mcp natif : second passage idempotent" '! grep -q "^✓" "$T/out21b" && [ "$(grep -c "^\[mcp_servers\.synapse\]" "$H/.codex/config.toml")" = 1 ]'
+
+newhome 21f
+env -i HOME="$H" PATH="$BIN" TMPDIR="$T" NO_COLOR=1 AGENTS_HOME="$ROOT" \
+  SY_BIN="$T/mock-old-sy/sy" \
+  sh "$ROOT/brain" apply --profile "$T/mcp21.conf" >"$T/out21f" 2>&1 || { cat "$T/out21f"; exit 1; }
+check "sy mcp repli : sans sy mcp, mcp-obsidian reste actif" 'grep -q "^\[mcp_servers\.obsidian\]" "$H/.codex/config.toml" && grep -q "npx introuvable" "$T/out21f"'
+
 echo
 if [ "$fails" = 0 ]; then echo "tous les tests passent"; else echo "$fails échec(s)" >&2; exit 1; fi

@@ -95,6 +95,15 @@ screen_skills() {
   return 0
 }
 
+# screen_mcp : écran de sélection du serveur MCP (sy mcp natif si disponible, sinon repli mcp-obsidian).
+screen_mcp() {
+  [ "$MEMORY" != none ] || { MCP=no SHOWN=0; return 0; }
+  _mc_hint="mcp-obsidian, demande Node.js — ou sy mcp sans Node"
+  sy_supports_mcp && _mc_hint="serveur MCP natif Synapse « sy mcp », zéro Node"
+  choose_one MCP "   Brancher les coffres aux agents via un serveur MCP ($_mc_hint) ?" "$([ "$MCP" = yes ] && echo yes || echo no)" \
+    "yes|Oui : activer le serveur MCP pour les coffres" "no|Non : les agents écrivent directement dans les dossiers"
+}
+
 # screen_confirm : écran 7, résumé de la configuration puis confirmation (GO=yes|no).
 screen_confirm() {
   HOOKS=$HK
@@ -139,9 +148,7 @@ setup_screen() { # setup_screen N : pose la question N ; SHOWN=0 si elle ne s'ap
       ask_text PERSONAL_VAULT_GIT "   URL git de ce coffre s'il existe déjà (sinon Entrée : coffre neuf ; « - » pour vider)" "$PERSONAL_VAULT_GIT" ;;
     15) STEP=3; [ "$MEMORY" != none ] || { SHOWN=0; return 0; }
       ask_text EXTRA_VAULTS "   Autres coffres vides à créer (noms séparés par des espaces, « - » pour aucun)" "$EXTRA_VAULTS" ;;
-    16) STEP=3; [ "$MEMORY" != none ] || { MCP=no SHOWN=0; return 0; }
-      choose_one MCP "   Brancher les coffres aux agents via un serveur MCP (mcp-obsidian, demande Node.js) ?" "$([ "$MCP" = yes ] && echo yes || echo no)" \
-        "yes|Oui : serveurs MCP « obsidian »$([ "$MEMORY" = agent+personal ] && printf ' et « personal-vault »')" "no|Non : les agents écrivent directement dans les dossiers" ;;
+    16) STEP=3; screen_mcp ;;
     17) STEP=4; [ "$MEMORY" != none ] || { SYN=no SHOWN=0; return 0; }
       choose_one SYN "4/7 · Capturer automatiquement les sessions vers les coffres avec Synapse (sy) ?" "$SYN" \
         "no|Non" "yes|Oui : hooks de capture, contexte au démarrage et garde-fou sy" ;;
