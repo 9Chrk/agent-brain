@@ -188,5 +188,33 @@ printf "AUTO_UPDATE='off'\n" >>"$T/up.conf"
 up
 check "AUTO_UPDATE=off : rien" 'tail -n 1 "$T/out11" | grep -q "désactivée"'
 
+echo "── appropriation du fork : brain setup sur un fork non personnalisé"
+newhome 13
+F13="$T/fork13"
+mkdir -p "$F13"
+for d in brain brain.conf .skill-lock.json lib charter modules skills templates rules hooks vault-templates profiles scripts; do cp -R "$ROOT/$d" "$F13/"; done
+cat <<'EOS' >"$F13/brain.conf"
+GITHUB_USER="9Chrk"
+AUTHOR_NAME="Jawad"
+HOUSE_SKILL_PREFIXES="9chrk-"
+NEW_SKILL_PREFIX="9chrk-"
+EXEMPT_PATHS="*/ULB/*:*/ulb-*:*/ULBVault/*"
+EOS
+git -C "$F13" init -q -b main && git -C "$F13" add -A
+git -C "$F13" config user.email "alex@example.com"
+git -C "$F13" config user.name "Alex Martin"
+git -C "$F13" commit -q -m "seed fork"
+git -C "$F13" remote add origin https://github.com/alex/agent-brain.git
+env -i HOME="$H" PATH="$BIN" TMPDIR="$T" NO_COLOR=1 AGENTS_HOME="$F13" sh "$F13/brain" setup --yes --dry-run >"$T/out13dry" 2>&1 || { cat "$T/out13dry"; exit 1; }
+check "fork --dry-run ne modifie pas brain.conf" 'grep -q "GITHUB_USER=\"9Chrk\"" "$F13/brain.conf"'
+# 5 écrans fork (Entrée x4, 2=commit oui) + minimal (Claude, core, repo, none, method, rien, confirmer)
+printf '\n\n\n\n2\n1\n1\n1\n1\n1\nrien\n\n' >"$T/answers13"
+env -i HOME="$H" PATH="$BIN" TMPDIR="$T" NO_COLOR=1 AGENTS_HOME="$F13" BRAIN_TTY="$T/answers13" sh "$F13/brain" setup >"$T/out13" 2>&1 || { cat "$T/out13"; exit 1; }
+check "fork : GITHUB_USER et AUTHOR_NAME mis à jour" 'grep -q "^GITHUB_USER=\"alex\"" "$F13/brain.conf" && grep -q "^AUTHOR_NAME=\"Alex Martin\"" "$F13/brain.conf"'
+check "fork : HOUSE_SKILL_PREFIXES garde 9chrk- + alex-" 'grep -q "^HOUSE_SKILL_PREFIXES=\"9chrk- alex-\"" "$F13/brain.conf" && grep -q "^NEW_SKILL_PREFIX=\"alex-\"" "$F13/brain.conf"'
+check "fork : ULB absent des EXEMPT_PATHS" '! grep -q "ULB" "$F13/brain.conf"'
+check "fork : commit local créé pour brain.conf" 'git -C "$F13" log -1 --pretty=%s | grep -q "chore: personnalise brain.conf pour alex"'
+check "fork : audit des skills vert après personnalisation" 'AUDIT_ROOT="$F13" sh "$F13/scripts/skills-audit.sh" >/dev/null 2>&1'
+
 echo
 if [ "$fails" = 0 ]; then echo "tous les tests passent"; else echo "$fails échec(s)" >&2; exit 1; fi

@@ -169,3 +169,46 @@ setup_vaults() {
   for _v in $EXTRA_VAULTS; do ensure_vault "$_v" "" ""; done
 }
 
+dq() {
+  # shellcheck disable=SC2016
+  printf '"%s"' "$(printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/\$/\\$/g' -e 's/`/\\`/g')"
+}
+
+write_brain_conf() { # write_brain_conf GITHUB_USER AUTHOR_NAME NEW_SKILL_PREFIX EXEMPT_PATHS
+  _wbc_gh="$1" _wbc_au="$2" _wbc_np="$3" _wbc_ex="$4"
+  _wbc_cur=$(read_conf_val "$BRAIN_CONF" HOUSE_SKILL_PREFIXES "9chrk-")
+  _wbc_hp="9chrk-"
+  for _wbc_p in $_wbc_cur; do
+    _wbc_hp=$(add_word "$_wbc_hp" "$_wbc_p")
+  done
+  if [ -n "$_wbc_np" ]; then
+    _wbc_hp=$(add_word "$_wbc_hp" "$_wbc_np")
+  else
+    _wbc_np="9chrk-"
+  fi
+  if [ "$DRY" = 1 ]; then
+    say "${D}[dry-run] écrirait $BRAIN_CONF (GITHUB_USER=$_wbc_gh, HOUSE_SKILL_PREFIXES=$_wbc_hp)${N}"
+    return 0
+  fi
+  cat >"$BRAIN_CONF" <<EOF
+# Identité du dépôt agent-brain (à personnaliser une seule fois après un fork).
+# Ce fichier est versionné : il se synchronise automatiquement entre toutes tes machines
+# (ex. MacBook et PC fixe) dès le démarrage de chaque session via \`brain update\`.
+
+GITHUB_USER=$(dq "$_wbc_gh")
+AUTHOR_NAME=$(dq "$_wbc_au")
+
+# Préfixes des skills maison exemptées de .skill-lock.json (séparés par des espaces).
+# Conserve « 9chrk- » pour garder les skills d'origine valides, et ajoute ton propre préfixe.
+HOUSE_SKILL_PREFIXES=$(dq "$_wbc_hp")
+
+# Préfixe appliqué par défaut aux nouvelles skills maison créées par 9chrk-skill-forge.
+NEW_SKILL_PREFIX=$(dq "$_wbc_np")
+
+# Chemins de projets exemptés automatiquement du cadre de workflow (séparés par « : »).
+# La sécurité (git-guard, secret-guard, sy-guard) reste toujours active partout.
+EXEMPT_PATHS=$(dq "$_wbc_ex")
+EOF
+  ok "brain.conf personnalisé : $(tilde "$BRAIN_CONF") (préfixes : $_wbc_hp)"
+}
+
