@@ -33,6 +33,33 @@ mcp_codex() { # mcp_codex NOM CHEMIN
   ok "MCP Codex $1 → $(tilde "$2")"
 }
 
+mcp_json_merge() { # mcp_json_merge FICHIER LABEL NOM CHEMIN
+  _mj_f=$1 _mj_lb=$2 _mj_n=$3 _mj_p=$4
+  if ! have jq; then
+    warn "jq absent : MCP $_mj_lb $_mj_n non configuré dans $(tilde "$_mj_f")"
+    return 0
+  fi
+  _mj_cur=""
+  [ -f "$_mj_f" ] && _mj_cur=$(jq -r --arg n "$_mj_n" '.mcpServers[$n].args[-1] // empty' "$_mj_f" 2>/dev/null || true)
+  if [ "$_mj_cur" = "$_mj_p" ]; then skip "MCP $_mj_lb $_mj_n déjà branché"; return 0; fi
+  if [ "$DRY" = 1 ]; then say "${D}[dry-run] brancherait le MCP $_mj_lb $_mj_n → $_mj_p${_mj_cur:+ (remplace $_mj_cur)}${N}"; return 0; fi
+  _mj_src=$_mj_f
+  [ -f "$_mj_f" ] || _mj_src=/dev/null
+  _mj_new=$( { [ "$_mj_src" = /dev/null ] && echo '{}' || cat "$_mj_src"; } |
+    jq --arg n "$_mj_n" --arg p "$_mj_p" '.mcpServers = ((.mcpServers // {}) + {($n): {command: "npx", args: ["-y", "mcp-obsidian", $p]}})') || {
+    warn "$(tilde "$_mj_f") n'est pas un JSON valide : MCP $_mj_lb $_mj_n non ajouté"
+    return 0
+  }
+  mkdir -p "$(dirname "$_mj_f")"
+  [ -f "$_mj_f" ] && cp "$_mj_f" "$_mj_f.bak-$STAMP"
+  printf '%s\n' "$_mj_new" >"$_mj_f"
+  ok "MCP $_mj_lb $_mj_n → $(tilde "$_mj_p")${_mj_cur:+ (remplace $_mj_cur)}"
+}
+
+mcp_gemini() { mcp_json_merge "$GEMINI_HOME/settings.json" "Gemini" "$1" "$2"; }
+mcp_cursor() { mcp_json_merge "$CURSOR_DIR/mcp.json" "Cursor" "$1" "$2"; }
+mcp_agents() { skip "MCP non géré automatiquement pour la cible générique agents (configure mcp-obsidian dans ton outil)"; }
+
 setup_mcp() {
   [ "$MCP" = yes ] && [ "$MEMORY" != none ] || return 0
   title "Serveurs MCP"
@@ -129,6 +156,7 @@ next_steps() {
   title "Dépendances et suite"
   has_word "$CLIENTS" claude && ! have claude && say "  - Claude Code : https://claude.com/claude-code"
   has_word "$CLIENTS" codex && ! have codex && say "  - Codex : npm install -g @openai/codex"
+  has_word "$CLIENTS" gemini && ! have gemini && say "  - Gemini CLI : npm install -g @google/gemini-cli"
   has_word "$HOOKS" synapse && ! have "${SY_BIN:-sy}" && say "  - Synapse (sy) : https://github.com/9Chrk/synapse (just cli, puis copier target/release/sy dans ~/.local/bin)"
   { has_word "$SKILLS" web || [ "$SKILLS" = all ]; } && ! have agent-browser && say "  - agent-browser : npm install -g agent-browser && agent-browser install"
   [ "$MCP" = yes ] && ! have npx && say "  - Node.js (npx) pour mcp-obsidian"

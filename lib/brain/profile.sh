@@ -8,6 +8,7 @@ detect_clients() {
   _c=""
   { have claude || [ -d "$CLAUDE_HOME" ]; } && _c="claude"
   { have codex || [ -d "$CODEX_DIR" ]; } && _c=$(add_word "$_c" codex)
+  { have gemini || [ -d "$GEMINI_HOME" ]; } && _c=$(add_word "$_c" gemini)
   printf '%s' "${_c:-claude}"
 }
 
@@ -16,6 +17,34 @@ read_conf_val() { # read_conf_val FICHIER CLE [DEFAUT] : lit KEY=value sans exé
   _rcv=$(grep -E "^[[:space:]]*$2[[:space:]]*=" "$1" 2>/dev/null | tail -n 1 || true)
   [ -n "$_rcv" ] || { printf '%s' "${3:-}"; return 0; }
   printf '%s' "${_rcv#*=}" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'$/\1/"
+}
+
+origin_github_user() {
+  _ogu_url=$(git -C "$AGENTS_HOME" remote get-url origin 2>/dev/null || true)
+  case "$_ogu_url" in
+    *github.com[/:]*)
+      printf '%s\n' "$_ogu_url" | sed -n -E 's#.*github\.com[/:]([^/:]+)/.*#\1#p' | head -n 1
+      ;;
+  esac
+}
+
+is_fork_unconfigured() {
+  _ifu_match=0
+  if [ "${BRAIN_FORCE_FORK_SCREEN:-0}" = 1 ]; then
+    _ifu_match=1
+  else
+    _ifu_url=$(git -C "$AGENTS_HOME" remote get-url origin 2>/dev/null || true)
+    if [ -n "$_ifu_url" ]; then
+      case "$_ifu_url" in
+        *9Chrk/agent-brain*) ;;
+        *) _ifu_match=1 ;;
+      esac
+    fi
+  fi
+  [ "$_ifu_match" = 1 ] || return 1
+  _ifu_gh=$(read_conf_val "$BRAIN_CONF" GITHUB_USER "")
+  _ifu_au=$(read_conf_val "$BRAIN_CONF" AUTHOR_NAME "")
+  [ "$_ifu_gh" = "9Chrk" ] || [ "$_ifu_au" = "Jawad" ]
 }
 
 defaults() {
@@ -52,7 +81,7 @@ save_profile() {
   cat >"$PROFILE" <<EOF
 # Profil agent-brain : généré par \`brain setup\` le $(date '+%Y-%m-%d %H:%M').
 # Modifiable à la main, puis \`brain apply\`. Les listes sont séparées par des espaces.
-CLIENTS=$(q "$CLIENTS")                 # claude codex
+CLIENTS=$(q "$CLIENTS")                 # claude codex gemini cursor agents
 CHARTER=$(q "$CHARTER")                 # core conventions routing browser (obsidian, personal, synapse, guards : déduits)
 DA_MODE=$(q "$DA_MODE")                 # repo | local-starter | local-blank
 GITHUB_USER=$(q "$GITHUB_USER")         # identifiant GitHub utilisé dans les gabarits (vide = valeur de brain.conf)
@@ -97,8 +126,8 @@ normalize() {
     SKILLS=$(add_word "$(printf '%s' "$SKILLS" | sed 's/^none$//')" web)
     say "${D}ℹ module navigateur : pack de skills « web » ajouté${N}"
   fi
-  for _cl in $CLIENTS; do case "$_cl" in claude | codex) ;; *) die "client inconnu : $_cl (claude ou codex)" ;; esac; done
-  [ -n "$CLIENTS" ] || die "aucun client choisi (claude et / ou codex)"
+  for _cl in $CLIENTS; do case "$_cl" in claude | codex | gemini | cursor | agents) ;; *) die "client inconnu : $_cl (claude, codex, gemini, cursor ou agents)" ;; esac; done
+  [ -n "$CLIENTS" ] || die "aucun client choisi (claude, codex, gemini, cursor ou agents)"
 }
 
 # ───────────────────────────── packs de skills ─────────────────────────────

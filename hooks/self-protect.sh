@@ -95,9 +95,9 @@ check_command() {
   # Seule l'exécution compte : lire, chercher ou compter install.sh / brain reste permis.
   printf '%s' "$_cc" | grep -Eq "$(run_pattern 'install\.sh([[:space:];&|)`"'"'"']|$)')" &&
     ! printf '%s' "$_cc" | grep -Eq 'install\.sh[^;&|]*(--dry-run|--no-hooks)' && echo "block commande"
-  # Même chose pour le CLI brain : setup / apply / uninstall / update réécrivent les hooks des
+  # Même chose pour le CLI brain : setup / apply / uninstall / update / upgrade réécrivent les hooks des
   # agents. update ne tourne que lancé par le hook de démarrage, jamais par l'agent.
-  printf '%s' "$_cc" | grep -Eq "$(run_pattern 'brain[[:space:]]+(setup|apply|uninstall|update)')" &&
+  printf '%s' "$_cc" | grep -Eq "$(run_pattern 'brain[[:space:]]+(setup|apply|uninstall|update|upgrade)')" &&
     ! printf '%s' "$_cc" | grep -Eq 'brain[[:space:]][^;&|]*(--dry-run|--no-hooks)' && echo "block commande"
   # Le marqueur n'est signalé que s'il est écrit : le citer (grep, cat, texte d'un doc) ne compte pas.
   printf '%s' "$_cc_w" | grep -Eq '\.agent-brain/exempt' && printf '%s' "$_cc_w" | grep -Eq "$_cc_mut" &&

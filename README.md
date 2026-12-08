@@ -61,7 +61,7 @@ Sans terminal interactif (`TERM=dumb`, tests), ou avec `BRAIN_PLAIN=1`, il bascu
 
 Les étapes :
 
-1. **Agents** à configurer : Claude Code, Codex (détectés automatiquement).
+1. **Agents** à configurer : Claude Code, Codex, Gemini CLI (détectés automatiquement), Cursor ou cible générique `agents` (`~/.config/agents/`).
 2. **Règles** à ajouter à la charte de base : conventions de projet, routage des modèles de sous-agents, navigation web headless (et toute règle déposée dans `charter/`).
 3. **Mémoire Obsidian** : aucune, un coffre de mémoire technique, ou mémoire technique + coffre personnel. Pour chaque coffre : son nom, et l’URL git d’un coffre existant à cloner (sinon un coffre neuf est créé depuis un gabarit). Option : brancher les coffres aux agents via MCP (`mcp-obsidian`).
 4. **Synapse** : capture automatique des sessions vers les coffres (proposé seulement si un coffre est choisi).
@@ -104,7 +104,7 @@ Pour voir ce qui serait fait sans rien toucher : `~/.agents/brain setup --dry-ru
 | `browser` | Charte : navigation web headless uniquement ; ajoute le pack de skills `web` | `agent-browser` ou Playwright |
 | `obsidian` | Coffre de mémoire technique + règles de maillage des notes | Obsidian (facultatif pour l’agent) |
 | `personal` | Coffre personnel : préférences, cours, idées | idem |
-| MCP | Serveurs `obsidian` et `personal-vault` (`mcp-obsidian`) dans Claude Code et Codex | Node.js (`npx`) |
+| MCP | Serveurs `obsidian` et `personal-vault` (`mcp-obsidian`) dans Claude Code, Codex, Gemini CLI et Cursor | Node.js (`npx`) |
 | Hooks `format` | Formate le fichier écrit (ruff, prettier, rustfmt, gofmt, shfmt) | les formateurs voulus |
 | Hooks `guards` | Garde-fous v2, synchro de `~/.agents` et contexte projet au démarrage + la règle de charte qui les explique | `jq` |
 | Hooks `synapse` | Garde-fou `sy guard`, capture des sessions + règles du pipeline (la fiche Synapse s’ajoute au contexte de démarrage si `sy` est là) | la CLI `sy` de Synapse |
@@ -121,14 +121,16 @@ Pour voir ce qui serait fait sans rien toucher : `~/.agents/brain setup --dry-ru
 | `brain setup` | Questionnaire → profil → application. Relancé, il repart des réponses précédentes. |
 | `brain apply` | Réapplique le profil sans question (après avoir modifié le profil). Inutile après un merge : la mise à jour automatique le relance seule. |
 | `brain update` | Mise à jour automatique, lancée en arrière-plan au démarrage de chaque session : voir plus bas. |
+| `brain upgrade` | Récupère `upstream/main` sur un fork, préserve `brain.conf`, fusionne et réapplique le profil. |
 | `brain status` | Profil, liens, hooks posés et outils présents ou absents. |
+| `brain doctor` | Vérifie les prérequis (OS, `git`, `jq`, `sy`, formateurs), les liens, les JSON et les erreurs hooks. |
 | `brain list` | Modules, packs de skills et hooks disponibles. |
 | `brain skills [status\|verify\|audit\|diff]` | Inventaire par pack (maison vs tierces), intégrité SHA-256 contre `.skill-lock.json`, audit complet et dérives. |
 | `brain uninstall` | Retire les liens et hooks posés par `brain`. Les coffres et le profil sont conservés. |
 
 Options : `--dry-run` (affiche sans écrire), `--yes` (setup avec les valeurs par défaut, sans question), `--profile FICHIER`, `--force` (sauvegarde un fichier existant en `.bak-<date>` puis le remplace par un lien), `--no-hooks` (ne touche pas aux réglages de hooks).
 
-`brain setup`, `apply`, `uninstall` et `update` réécrivent les hooks des agents : un agent ne peut pas les lancer, le hook `self-protect` le refuse (sauf `--dry-run` / `--no-hooks`).
+`brain setup`, `apply`, `uninstall`, `update` et `upgrade` réécrivent les hooks des agents : un agent ne peut pas les lancer, le hook `self-protect` le refuse (sauf `--dry-run` / `--no-hooks`).
 
 ### Mise à jour automatique
 
@@ -149,7 +151,7 @@ Réglage dans le profil : `AUTO_UPDATE='all'` (défaut), `'charter'` (sans touch
 Les réponses sont enregistrées dans `~/.config/agent-brain/profile.conf`, **hors du dépôt** : le dépôt reste générique et chaque machine garde ses choix. Le fichier se modifie à la main, puis `brain apply` :
 
 ```sh
-CLIENTS='claude codex'
+CLIENTS='claude codex'           # claude codex gemini cursor agents
 CHARTER='core conventions routing browser'
 SKILLS='all'                     # all, none, ou des packs : projet method quality agents git web design content tooling
 HOOKS='format guards synapse'
@@ -165,7 +167,7 @@ MCP='yes'
 
 Deux exemples prêts à l’emploi : [`profiles/minimal.conf`](profiles/minimal.conf) et [`profiles/complet.conf`](profiles/complet.conf) (`brain apply --profile profiles/minimal.conf`).
 
-Variables d’environnement : `AGENTS_HOME` (dossier du dépôt, par défaut celui de `brain`), `BRAIN_PROFILE`, `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `SY_BIN`.
+Variables d’environnement : `AGENTS_HOME` (dossier du dépôt, par défaut celui de `brain`), `BRAIN_PROFILE`, `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `GEMINI_HOME`, `CURSOR_DIR`, `AGENTS_DIR`, `SY_BIN`.
 
 <a id="modifications"></a>
 
@@ -174,10 +176,10 @@ Variables d’environnement : `AGENTS_HOME` (dossier du dépôt, par défaut cel
 | Emplacement | Contenu |
 |---|---|
 | `build/AGENTS.md` (dans le dépôt, ignoré par git) | Charte composée à partir des fragments `charter/` choisis |
-| `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md` | Liens vers la charte composée |
-| `~/.claude/skills`, `~/.codex/skills` | Lien vers les skills choisies ; si le dossier existe déjà (skills perso), un lien par skill y est ajouté sans toucher au reste |
+| `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, `~/.gemini/GEMINI.md`, `~/.cursor/rules/agent-brain.mdc`, `~/.config/agents/AGENTS.md` | Liens vers la charte composée (selon les clients choisis) |
+| `~/.claude/skills`, `~/.codex/skills`, `~/.gemini/skills`, `~/.cursor/skills`, `~/.config/agents/skills` | Lien vers les skills choisies ; si le dossier existe déjà (skills perso), un lien par skill y est ajouté sans toucher au reste |
 | `~/.claude/settings.json`, `~/.codex/hooks.json` | Hooks choisis, fusionnés avec `jq` ; les autres réglages et hooks sont conservés, une sauvegarde `.bak-<date>` est faite |
-| `~/.claude.json`, `~/.codex/config.toml` | Serveurs MCP `obsidian` / `personal-vault`, si demandés |
+| `~/.claude.json`, `~/.codex/config.toml`, `~/.gemini/settings.json`, `~/.cursor/mcp.json` | Serveurs MCP `obsidian` / `personal-vault`, si demandés |
 | `~/Obsidian/<coffre>` | Coffres clonés ou créés depuis `vault-templates/` ; jamais modifiés s’ils existent |
 
 Règles de sécurité : un fichier qui n’est pas un lien posé par `brain` n’est jamais remplacé sans `--force` ; un module retiré du profil est débranché au prochain `apply` ; sans `jq`, les hooks ne sont pas fusionnés et `brain` le signale.
