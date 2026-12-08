@@ -303,3 +303,50 @@ ab_command() {
 ab_strip_quotes() {
   printf '%s' "$1" | tr '\n' ' ' | sed -E -e "s/'[^']*'/''/g" -e 's/"([^"\\]|\\.)*"/""/g'
 }
+
+# ab_find_sy : résout le chemin exécutable du binaire `sy` (SY_BIN, PATH, emplacements
+# utilisateur, bundle .app macOS, puis exécutables Windows/WSL). Si SY_BIN est défini,
+# ne retombe jamais sur PATH ni les emplacements système.
+ab_find_sy() {
+  if [ -n "${SY_BIN:-}" ]; then
+    if [ -x "$SY_BIN" ] && [ ! -d "$SY_BIN" ]; then
+      printf '%s\n' "$SY_BIN"
+      return 0
+    fi
+    _afs_cmd=$(command -v "$SY_BIN" 2>/dev/null)
+    if [ -n "$_afs_cmd" ] && [ -x "$_afs_cmd" ] && [ ! -d "$_afs_cmd" ]; then
+      printf '%s\n' "$_afs_cmd"
+      return 0
+    fi
+    return 1
+  fi
+  if command -v sy >/dev/null 2>&1; then
+    _afs_cmd=$(command -v sy)
+    [ ! -d "$_afs_cmd" ] && printf '%s\n' "$_afs_cmd" && return 0
+  fi
+  for _afs_c in \
+    "$HOME/.local/bin/sy" \
+    "$HOME/.cargo/bin/sy" \
+    "/Applications/Synapse.app/Contents/MacOS/sy" \
+    "$HOME/Applications/Synapse.app/Contents/MacOS/sy"; do
+    if [ -x "$_afs_c" ] && [ ! -d "$_afs_c" ]; then
+      printf '%s\n' "$_afs_c"
+      return 0
+    fi
+  done
+  if command -v sy.exe >/dev/null 2>&1; then
+    _afs_cmd=$(command -v sy.exe)
+    [ ! -d "$_afs_cmd" ] && printf '%s\n' "$_afs_cmd" && return 0
+  fi
+  for _afs_c in \
+    "$HOME/.local/bin/sy.exe" \
+    "$HOME/.cargo/bin/sy.exe" \
+    "${LOCALAPPDATA:-}/Programs/Synapse/sy.exe" \
+    "${LOCALAPPDATA:-}/Synapse/sy.exe"; do
+    if [ -n "$_afs_c" ] && [ -x "$_afs_c" ] && [ ! -d "$_afs_c" ]; then
+      printf '%s\n' "$_afs_c"
+      return 0
+    fi
+  done
+  return 1
+}

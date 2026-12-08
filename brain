@@ -1,14 +1,17 @@
 #!/bin/sh
 # brain : configure agent-brain module par module (charte, skills, hooks, coffres Obsidian, MCP)
-# pour Claude Code et / ou Codex. POSIX sh, sans Python ; jq est facultatif (fusion des hooks).
+# pour Claude Code, Codex, Gemini CLI, Cursor… POSIX sh, sans Python ; jq est facultatif (fusion des hooks).
 #
 #   brain setup      questionnaire interactif → profil → application
 #   brain apply      réapplique le profil sans poser de question (après un git pull)
 #   brain status     montre ce qui est branché et ce qui manque
+#   brain doctor     vérifie les prérequis, liens, JSON des hooks et diagnostics Synapse
 #   brain list       liste les modules et les packs de skills
 #   brain project    audite un projet (check) ou gère exempt / skip
+#   brain skills     inventaire, intégrité (verify/audit) et dérive (diff) des skills
 #   brain uninstall  retire les liens et hooks posés par brain (ne touche pas aux coffres)
 #   brain update     pull + apply (et recompilation de Synapse) ; lancé seul au démarrage des sessions
+#   brain upgrade    récupère upstream/main, fusionne (protège brain.conf) et réapplique
 #
 # Options : --profile FICHIER   --dry-run   --yes (setup sans question, valeurs par défaut)
 #           --force (sauvegarde un fichier existant en .bak-<date> puis le remplace par un lien)
@@ -19,6 +22,10 @@ BRAIN_DIR=$(cd "$(dirname "$0")" && pwd)
 AGENTS_HOME="${AGENTS_HOME:-$BRAIN_DIR}"
 CLAUDE_HOME="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 CODEX_DIR="${CODEX_HOME:-$HOME/.codex}"
+GEMINI_HOME="${GEMINI_HOME:-$HOME/.gemini}"
+CURSOR_DIR="${CURSOR_DIR:-$HOME/.cursor}"
+AGENTS_DIR="${AGENTS_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/agents}"
+ALL_CLIENTS="claude codex gemini cursor agents"
 BRAIN_CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/agent-brain"
 PROFILE="${BRAIN_PROFILE:-$BRAIN_CONFIG_DIR/profile.conf}"
 BRAIN_CONF="$AGENTS_HOME/brain.conf"
@@ -26,7 +33,7 @@ BUILD="$AGENTS_HOME/build"
 PACKS_FILE="$AGENTS_HOME/modules/skill-packs.txt"
 STAMP=$(date +%Y%m%d-%H%M%S)
 
-DRY=0 YES=0 FORCE=0 NOHOOKS=0 CMD="" SKILLS_LIST=/dev/null
+DRY=0 YES=0 FORCE=0 NOHOOKS=0 CMD="" SUBCMD="" SKILLS_LIST=/dev/null
 WARNINGS=""
 
 BRAIN_LIB="$BRAIN_DIR/lib/brain"
@@ -45,23 +52,44 @@ BRAIN_LIB="$BRAIN_DIR/lib/brain"
 . "$BRAIN_LIB/commands.sh"
 # shellcheck source=lib/brain/project.sh
 . "$BRAIN_LIB/project.sh"
+# shellcheck source=lib/brain/skills_cmd.sh
+. "$BRAIN_LIB/skills_cmd.sh"
+# shellcheck source=lib/brain/doctor.sh
+. "$BRAIN_LIB/doctor.sh"
+# shellcheck source=lib/brain/fork.sh
+. "$BRAIN_LIB/fork.sh"
 # shellcheck source=lib/brain/update.sh
 . "$BRAIN_LIB/update.sh"
 
-usage() { sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; }
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    project) CMD=project; shift; break ;;
-    setup | apply | status | list | uninstall | update | help) CMD=$1 ;;
+    project) [ -z "$CMD" ] || die "argument inconnu : $1 (brain help)"; CMD=project; shift; break ;;
+    skills) [ -z "$CMD" ] || die "argument inconnu : $1 (brain help)"; CMD=skills ;;
+    setup | apply | doctor | list | uninstall | update | upgrade | help)
+      [ -z "$CMD" ] || die "argument inconnu : $1 (brain help)"
+      CMD=$1
+      ;;
+    status)
+      if [ -z "$CMD" ]; then CMD=status
+      elif [ "$CMD" = skills ] && [ -z "$SUBCMD" ]; then SUBCMD=status
+      else die "argument inconnu : $1 (brain help)"; fi
+      ;;
     --profile) [ $# -ge 2 ] || die "--profile attend un fichier"; PROFILE=$2; shift ;;
     --profile=*) PROFILE=${1#--profile=} ;;
     --dry-run | -n) DRY=1 ;;
     --yes | -y) YES=1 ;;
     --force) FORCE=1 ;;
     --no-hooks) NOHOOKS=1 ;;
-    -h | --help) CMD=help ;;
-    *) die "argument inconnu : $1 (brain help)" ;;
+    -h | --help) if [ "$CMD" = skills ] && [ -z "$SUBCMD" ]; then SUBCMD=help; else CMD=help; fi ;;
+    *)
+      if [ "$CMD" = skills ] && [ -z "$SUBCMD" ]; then
+        SUBCMD=$1
+      else
+        die "argument inconnu : $1 (brain help)"
+      fi
+      ;;
   esac
   shift
 done
@@ -70,9 +98,12 @@ case "${CMD:-setup}" in
   setup) cmd_setup ;;
   apply) cmd_apply ;;
   status) cmd_status ;;
+  doctor) cmd_doctor ;;
   list) cmd_list ;;
   project) cmd_project "$@" ;;
+  skills) cmd_skills "${SUBCMD:-status}" ;;
   uninstall) cmd_uninstall ;;
   update) cmd_update ;;
+  upgrade) cmd_upgrade ;;
   help) usage ;;
 esac
