@@ -2,7 +2,7 @@
 
 Quand j'implémente une fonctionnalité, je ne m'arrête pas à son périmètre strict. Une fois faite, j'élargis pour vérifier **tout ce qui s'y rattache**, comme le ferait un ingénieur logiciel sans IA : structuré, cohérent, articulé avec le reste.
 
-## Exemple vécu (lic-booking)
+## Exemple vécu (application de réservation)
 
 L'annulation de réservation fonctionnait : l'appel API passait, la base était à jour. Mais l'écran après annulation était faux : la liste n'était pas rechargée et affichait encore la réservation annulée.
 

@@ -1,5 +1,5 @@
 // Picture events for the score, read from the film's own modules (one source of truth):
-//   node lic-launch/audio/events.mjs   -> lic-launch/audio/events.json (all times in beats)
+//   node demo-launch/audio/events.mjs   -> demo-launch/audio/events.json (all times in beats)
 globalThis.location = { search: '' };
 const { VO, S } = await import('../timing.js');
 const A1 = await import('../scenes/act1.js');

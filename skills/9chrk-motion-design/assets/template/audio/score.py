@@ -2,9 +2,9 @@
 # requires-python = ">=3.10"
 # dependencies = ["librosa>=0.10", "numpy", "scipy", "soundfile"]
 # ///
-"""LIC Booking — « Pendant que tu dors »: bespoke score + bespoke SFX, locked to the picture's own events.
+"""DemoBook — « Pendant que tu dors »: bespoke score + bespoke SFX, locked to the picture's own events.
 
-    node lic-launch/audio/events.mjs && MOTION_REEL_SKILL=<skill> uv run lic-launch/audio/score.py
+    node demo-launch/audio/events.mjs && MOTION_REEL_SKILL=<skill> uv run demo-launch/audio/score.py
 
 Reads  audio/events.json (beats exported from timing.js + the scenes: clock ticks, 08:00, tile flips, the
        loss, snoreAt(k), mineAt(i), the logo, the placed VO phrases)
@@ -196,7 +196,7 @@ def build():
     next_vo = lambda b: min([a for a, _ in vo_spans if a > b], default=1e9)
 
     def under(sig, beat, depth=None):
-        """No automatic ducking under the voice (Jawad, 18 nov.): beds keep a fixed level; the mix
+        """No automatic ducking under the voice: beds keep a fixed level; the mix
         makes room for the voice with static gains and EQ (mixdown.py)."""
         return sig
 
@@ -263,7 +263,7 @@ def build():
     for b in EV["snores"]:
         if b - 0.42 / B < dors - 0.1:                                  # nothing before the cut to the sleeper
             continue
-        g = 1.25 if b < S["veille"][0] else 2.0                      # loud and clear (Jawad, 18 nov.): ~+8 dB vs v3
+        g = 1.25 if b < S["veille"][0] else 2.0                      # loud and clear: ~+8 dB vs v3
         ln = 1.05
         if not under_vo(b):                                           # between two lines: end before the next
             ln = float(np.clip(sec(next_vo(b) - b) / 0.6 - 0.05, 0.7, 1.05))

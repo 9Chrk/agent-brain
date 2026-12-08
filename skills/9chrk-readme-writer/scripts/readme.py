@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Vérifie qu'un README suit la DA des dépôts 9Chrk, et génère le bloc de palette figé.
+"""Vérifie qu'un README suit la DA des dépôts du profil, et génère le bloc de palette figé.
 
 Usage :
   readme.py check   [--root .]                      audit (code 0 = conforme, 1 = erreurs)

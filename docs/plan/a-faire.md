@@ -68,8 +68,8 @@ flowchart LR
 ## À faire
 
 ### T-007 · Écran d’appropriation du fork dans `brain setup` (`brain.conf` interactif)
-- statut : à faire
-- propriétaire : —
+- statut : en revue
+- propriétaire : Jrcanas @ feat/t-007-fork-setup
 - dépend de : —
 - phase : 6
 - critère de fin : `brain setup` détecte un fork (ou des valeurs par défaut `9Chrk`/`Jawad` hors dépôt d’origine), propose un écran pour éditer `brain.conf` sans ouvrir d’éditeur, conserve `9chrk-` dans `HOUSE_SKILL_PREFIXES`, n’écrase rien en `--dry-run`, et `tests/smoke.sh` couvre le parcours complet
@@ -91,8 +91,8 @@ flowchart LR
 ---
 
 ### T-008 · Protéger les personnalisations d’un fork et ajouter `brain upgrade` (synchro upstream)
-- statut : à faire
-- propriétaire : —
+- statut : en revue
+- propriétaire : Jrcanas @ feat/t-008-brain-upgrade
 - dépend de : —
 - phase : 6
 - critère de fin : `.gitattributes` protège `brain.conf` ; `brain upgrade` récupère et fusionne `upstream/main` proprement puis relance `brain apply` ; `brain update` signale (sans jamais fusionner seul) les nouveaux commits disponibles sur `upstream` ; tests dans `tests/smoke.sh` avec deux dépôts bare locaux (`origin` + `upstream`) verts
@@ -186,8 +186,8 @@ flowchart LR
 ---
 
 ### T-012 · Nettoyage complet des références personnelles restantes (skills, gabarits, docs)
-- statut : à faire
-- propriétaire : —
+- statut : en revue
+- propriétaire : Jrcanas @ fix/t-012-clean-personal-refs
 - dépend de : —
 - phase : 6
 - critère de fin : plus aucune mention personnelle (`Jawad`, `ULB`, `ULBVault`, `Arkanoid`, `ULB-StudyShare`, `LIC Booking`) hors `brain.conf`, `LICENSE`, `CHANGELOG.md` et `docs/plan/` ; un contrôle automatique dans `scripts/skills-audit.sh` empêche les régressions ; tous les tests verts
@@ -234,8 +234,8 @@ flowchart LR
 ---
 
 ### T-014 · Audit & robustesse des hooks multi-plateformes (`sy-session-start`, `sy-capture`, `sy-guard`)
-- statut : à faire
-- propriétaire : —
+- statut : en revue
+- propriétaire : Jrcanas @ fix/t-014-hooks-robustness
 - dépend de : —
 - phase : 6
 - critère de fin : tous les hooks Synapse (`sy-session-start.sh`, `sy-capture.sh`, `sy-guard.sh`) partagent la même résolution robuste du binaire `sy` (incluant le bundle `.app` macOS et Windows/WSL), ne bloquent jamais le démarrage de session même sans réseau, gèrent proprement un `update-note` volumineux ou concurrent, et `sh hooks/tests/run.sh` (avec `shellcheck`) est vert

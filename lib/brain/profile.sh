@@ -18,6 +18,34 @@ read_conf_val() { # read_conf_val FICHIER CLE [DEFAUT] : lit KEY=value sans exé
   printf '%s' "${_rcv#*=}" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'$/\1/"
 }
 
+origin_github_user() {
+  _ogu_url=$(git -C "$AGENTS_HOME" remote get-url origin 2>/dev/null || true)
+  case "$_ogu_url" in
+    *github.com[/:]*)
+      printf '%s\n' "$_ogu_url" | sed -n -E 's#.*github\.com[/:]([^/:]+)/.*#\1#p' | head -n 1
+      ;;
+  esac
+}
+
+is_fork_unconfigured() {
+  _ifu_match=0
+  if [ "${BRAIN_FORCE_FORK_SCREEN:-0}" = 1 ]; then
+    _ifu_match=1
+  else
+    _ifu_url=$(git -C "$AGENTS_HOME" remote get-url origin 2>/dev/null || true)
+    if [ -n "$_ifu_url" ]; then
+      case "$_ifu_url" in
+        *9Chrk/agent-brain*) ;;
+        *) _ifu_match=1 ;;
+      esac
+    fi
+  fi
+  [ "$_ifu_match" = 1 ] || return 1
+  _ifu_gh=$(read_conf_val "$BRAIN_CONF" GITHUB_USER "")
+  _ifu_au=$(read_conf_val "$BRAIN_CONF" AUTHOR_NAME "")
+  [ "$_ifu_gh" = "9Chrk" ] || [ "$_ifu_au" = "Jawad" ]
+}
+
 defaults() {
   CLIENTS=$(detect_clients)
   CHARTER="core"

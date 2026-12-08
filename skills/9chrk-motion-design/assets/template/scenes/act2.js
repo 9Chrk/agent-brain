@@ -87,7 +87,7 @@ export function sVeille(ctx, u, IMG) {
   }
   // words, left column
   words(ctx, u, 'La veille,', 120, 300, 76, { at: VO.veille.at, w: VO.veille.w?.slice(0, 2), wb: WB, color: C.ink, exit: S.ouverture[0] - 0.4 });
-  words(ctx, u, 'tu dis à LIC Booking', 120, 372, 44, { at: VO.veille.at + 1.4, w: VO.veille.w?.slice(2, 7), wb: WB, color: C.body, weight: 560, exit: S.ouverture[0] - 0.4 });
+  words(ctx, u, 'tu dis à DemoBook', 120, 372, 44, { at: VO.veille.at + 1.4, w: VO.veille.w?.slice(2, 7), wb: WB, color: C.body, weight: 560, exit: S.ouverture[0] - 0.4 });
   words(ctx, u, 'ce que tu veux.', 120, 428, 44, { at: VO.veille.at + 4.2, w: VO.veille.w?.slice(7, 11), wb: WB, color: C.body, weight: 560, exit: S.ouverture[0] - 0.4 });
   words(ctx, u, VO.usalle.text, 120, 590, 60, { at: VO.usalle.at, w: VO.usalle.w, wb: WB, hl: { 1: C.blue }, exit: S.ouverture[0] - 0.4 });
   words(ctx, u, VO.uheure.text, 120, 670, 60, { at: VO.uheure.at, w: VO.uheure.w, wb: WB, hl: { 1: C.blue }, exit: S.ouverture[0] - 0.4 });
@@ -245,11 +245,11 @@ export function sEnd(ctx, u) {
     rrect(ctx, x, y, w, h, h / 2); ctx.fillStyle = M.mix(C.own[0], '#FFFFFF', clamp(p * 1.4)); ctx.fill();
   });
   const size = LOGO.size, lx = LOGO.x, ly = LOGO.y;
-  words(ctx, u, 'LIC Booking', lx + size + 52, ly + 146, 124, { at: VO.brand.at, w: VO.brand.w, wb: 0.5, color: C.ink, weight: 660, track: -0.03 });
+  words(ctx, u, 'DemoBook', lx + size + 52, ly + 146, 124, { at: VO.brand.at, w: VO.brand.w, wb: 0.5, color: C.ink, weight: 660, track: -0.03 });
   words(ctx, u, VO.tagline.text, lx + 4, ly + 350, 66, { at: VO.tagline.at, w: VO.tagline.w, wb: WB, color: C.ink, serif: true });
   const tp = E.outCubic(prog(u, VO.tagline.at + 3.5, VO.tagline.at + 4.5));
   if (tp > 0) {
     ctx.save(); ctx.globalAlpha = tp; ctx.font = font(42, 540, DISPLAY); ctx.fillStyle = C.blue;
-    ctx.fillText('lic-booking-app.vercel.app', lx + 4, ly + 470 + (1 - tp) * 20); ctx.restore();
+    ctx.fillText('demo-app.example.com', lx + 4, ly + 470 + (1 - tp) * 20); ctx.restore();
   }
 }

@@ -57,4 +57,27 @@ assert "sy-session-start : brain update lancé" grep -qx "update" "$SANDBOX/brai
 printf -- '- agent-brain à jour (abc1234) et réappliqué\n' >"$AB_STATE_DIR/update-note"
 AGENT_BRAIN_NO_PULL=1 t "note de mise à jour signalée" sy-session-start session-start.json 0 "Mises à jour automatiques.*abc1234"
 AGENT_BRAIN_NO_PULL=1 t_not "note dite une seule fois" sy-session-start session-start.json "abc1234"
+
+# Note volumineuse (> 10 lignes) : consommation atomique, bornée à 10 lignes et nettoyée.
+_i=1
+: >"$AB_STATE_DIR/update-note"
+while [ "$_i" -le 15 ]; do
+  printf -- '- ligne-%s\n' "$_i" >>"$AB_STATE_DIR/update-note"
+  _i=$((_i + 1))
+done
+AGENT_BRAIN_NO_PULL=1 t "note volumineuse bornée à 10 lignes" sy-session-start session-start.json 0 "ligne-1.*ligne-10"
+assert "update-note consommé sans résidu temporaire" test ! -e "$AB_STATE_DIR/update-note"
+AGENT_BRAIN_NO_PULL=1 t_not "ligne-15 tronquée et absente au tour suivant" sy-session-start session-start.json "ligne-15"
+
+# Détachement de sync_brain : un `brain` lent ou lisant stdin ne bloque pas le hook.
+cat <<'EOS' >"$AGENTS_HOME/brain"
+#!/bin/sh
+cat >/dev/null
+sleep 2
+EOS
+chmod +x "$AGENTS_HOME/brain"
+_t0=$(date +%s)
+t "sync_brain détaché ne bloque pas session-start" sy-session-start session-start.json 0 "Branche : main"
+_t1=$(date +%s)
+assert "session-start non bloquant même avec brain lent" test "$((_t1 - _t0))" -lt 2
 unset AGENT_BRAIN_NO_PULL

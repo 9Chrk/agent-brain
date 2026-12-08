@@ -43,6 +43,25 @@ ff_pull() {
   git -C "$1" rev-list --count "$_fp..HEAD"
 }
 
+# check_upstream_updates : fetch upstream/main silencieusement (sans fusionner) et notifie une fois par SHA.
+check_upstream_updates() {
+  git -C "$AGENTS_HOME" remote get-url upstream >/dev/null 2>&1 || return 0
+  if have timeout; then
+    timeout 15 env GIT_TERMINAL_PROMPT=0 git -C "$AGENTS_HOME" fetch upstream main --quiet >/dev/null 2>&1 || return 0
+  elif have gtimeout; then
+    gtimeout 15 env GIT_TERMINAL_PROMPT=0 git -C "$AGENTS_HOME" fetch upstream main --quiet >/dev/null 2>&1 || return 0
+  else
+    GIT_TERMINAL_PROMPT=0 git -C "$AGENTS_HOME" fetch upstream main --quiet >/dev/null 2>&1 || return 0
+  fi
+  _cu_cnt=$(git -C "$AGENTS_HOME" rev-list --count HEAD..upstream/main 2>/dev/null || echo 0)
+  [ "${_cu_cnt:-0}" -gt 0 ] || return 0
+  _cu_sha=$(git -C "$AGENTS_HOME" rev-parse upstream/main 2>/dev/null || return 0)
+  [ "$_cu_sha" != "$(cat "$UP_STATE/upstream-notified" 2>/dev/null)" ] || return 0
+  mkdir -p "$UP_STATE"
+  printf '%s\n' "$_cu_sha" >"$UP_STATE/upstream-notified"
+  up_note "agent-brain : $_cu_cnt amélioration(s) disponible(s) sur upstream — lance ~/.agents/brain upgrade"
+}
+
 # update_brain : met ~/.agents à jour puis réapplique le profil (hooks compris si AUTO_UPDATE=all).
 update_brain() {
   if ! repo_ready "$AGENTS_HOME"; then
@@ -53,17 +72,19 @@ update_brain() {
   # On réapplique dès que le commit en place n'est pas celui du dernier apply réussi : cela couvre
   # aussi un pull fait ailleurs (à la main, ou par une ancienne version du hook).
   _ub_head=$(git -C "$AGENTS_HOME" rev-parse HEAD)
-  [ "$_ub_head" != "$(cat "$UP_STATE/brain-applied" 2>/dev/null)" ] || return 0
-  _ub_sha=$(git -C "$AGENTS_HOME" log -1 --format=%h)
-  _ub_args=""
-  [ "$AUTO_UPDATE" = charter ] && _ub_args="--no-hooks"
-  # Le nouveau code est relancé dans un processus neuf : ce shell a sourcé l'ancien.
-  # shellcheck disable=SC2086 # option vide ou unique, découpage voulu
-  if sh "$AGENTS_HOME/brain" apply $_ub_args --profile "$PROFILE" >>"$UP_LOG" 2>&1; then
-    up_note "agent-brain à jour ($_ub_sha) et réappliqué${_ub_args:+ sans les hooks}"
-  else
-    up_note "agent-brain : brain apply a échoué sur $_ub_sha ; voir $(tilde "$UP_LOG")"
+  if [ "$_ub_head" != "$(cat "$UP_STATE/brain-applied" 2>/dev/null)" ]; then
+    _ub_sha=$(git -C "$AGENTS_HOME" log -1 --format=%h)
+    _ub_args=""
+    [ "$AUTO_UPDATE" = charter ] && _ub_args="--no-hooks"
+    # Le nouveau code est relancé dans un processus neuf : ce shell a sourcé l'ancien.
+    # shellcheck disable=SC2086 # option vide ou unique, découpage voulu
+    if sh "$AGENTS_HOME/brain" apply $_ub_args --profile "$PROFILE" >>"$UP_LOG" 2>&1; then
+      up_note "agent-brain à jour ($_ub_sha) et réappliqué${_ub_args:+ sans les hooks}"
+    else
+      up_note "agent-brain : brain apply a échoué sur $_ub_sha ; voir $(tilde "$UP_LOG")"
+    fi
   fi
+  check_upstream_updates
 }
 
 # sy_destination : binaire sy à remplacer (celui du PATH, sinon ~/.local/bin/sy).
@@ -101,6 +122,43 @@ cmd_update() {
   up_lock || { say "Une mise à jour est déjà en cours."; return 0; }
   update_brain
   update_synapse
+}
+
+# cmd_upgrade : récupère upstream/main, prévisualise (--dry-run), fusionne et réapplique.
+cmd_upgrade() {
+  repo_ready "$AGENTS_HOME" || die "clone modifié ou hors de main ($(tilde "$AGENTS_HOME")) : commite ou range tes changements avant « brain upgrade »"
+  _ug_ref=upstream _ug_target="upstream/main"
+  if ! git -C "$AGENTS_HOME" remote get-url upstream >/dev/null 2>&1; then
+    _ug_orig=$(git -C "$AGENTS_HOME" remote get-url origin 2>/dev/null || true)
+    case "$_ug_orig" in *9Chrk/agent-brain*) die "dépôt d'origine détecté : utilise plutôt « brain update »" ;; esac
+    _ug_url="${AGENT_BRAIN_UPSTREAM:-https://github.com/9Chrk/agent-brain.git}"
+    if [ "$DRY" = 1 ]; then
+      say "${D}[dry-run] ajouterait le remote upstream : $_ug_url${N}"
+      _ug_ref="$_ug_url" _ug_target="FETCH_HEAD"
+    else
+      git -C "$AGENTS_HOME" remote add upstream "$_ug_url" && ok "remote upstream ajouté : $_ug_url"
+    fi
+  fi
+  if [ "$(git -C "$AGENTS_HOME" rev-parse --is-shallow-repository 2>/dev/null || echo false)" = true ] && [ "$DRY" != 1 ]; then
+    say "Historique incomplet détecté : récupération complète (--unshallow)…"
+    GIT_TERMINAL_PROMPT=0 git -C "$AGENTS_HOME" fetch --unshallow "$_ug_ref" || die "impossible de récupérer l'historique complet"
+  fi
+  GIT_TERMINAL_PROMPT=0 git -C "$AGENTS_HOME" fetch "$_ug_ref" main || die "impossible de joindre upstream"
+  _ug_in=$(git -C "$AGENTS_HOME" log --oneline "HEAD..$_ug_target" 2>/dev/null || true)
+  if [ -z "$_ug_in" ]; then ok "déjà à jour avec upstream/main"; return 0; fi
+  title "Améliorations disponibles sur upstream/main"
+  printf '%s\n' "$_ug_in"
+  if [ "$DRY" = 1 ]; then say "${D}[dry-run] aucune fusion effectuée${N}"; return 0; fi
+  ensure_merge_driver
+  if ! git -C "$AGENTS_HOME" merge --no-edit "$_ug_target"; then
+    warn "Conflit lors de la fusion avec $_ug_target."
+    say "  • Annuler : git -C $(tilde "$AGENTS_HOME") merge --abort"
+    say "  • Résoudre puis : git -C $(tilde "$AGENTS_HOME") commit && sh $AGENTS_HOME/brain apply"
+    exit 1
+  fi
+  ok "upstream/main fusionné proprement"
+  [ ! -f "$PROFILE" ] || sh "$AGENTS_HOME/brain" apply --profile "$PROFILE"
+  say "Pense à lancer : git -C $(tilde "$AGENTS_HOME") push   (pour propager aux autres machines)"
 }
 
 # record_applied : note le commit appliqué par brain apply, pour que brain update ne le

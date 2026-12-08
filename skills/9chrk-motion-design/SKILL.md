@@ -1,6 +1,6 @@
 ---
 name: 9chrk-motion-design
-description: Workflow complet et éprouvé de Jawad (9chrk) pour produire une vidéo motion design de présentation d'app (promo, démo produit, lancement, teaser) — animation en code (moteur motion-reel), personnages et UI reconstruits en code, VFX (lumière, optique), voix off (ElevenLabs ou Fish Audio, voix homme charismatique), partition et SFX sur mesure non génériques, mix mesuré, ffmpeg. À utiliser dès que l'utilisateur parle de vidéo de présentation, motion design, promo d'app, teaser, démo animée, vidéo de lancement, vidéo pour le site, Remotion, HyperFrames, voix off, ou sound design pour une vidéo, même sans nommer ce skill.
+description: Workflow complet et éprouvé pour produire une vidéo motion design de présentation d'app (promo, démo produit, lancement, teaser) — animation en code (moteur motion-reel), personnages et UI reconstruits en code, VFX (lumière, optique), voix off (ElevenLabs ou Fish Audio, voix homme charismatique), partition et SFX sur mesure non génériques, mix mesuré, ffmpeg. À utiliser dès que l'utilisateur parle de vidéo de présentation, motion design, promo d'app, teaser, démo animée, vidéo de lancement, vidéo pour le site, Remotion, HyperFrames, voix off, ou sound design pour une vidéo, même sans nommer ce skill.
 ---
 
 # 9chrk-motion-design
@@ -10,9 +10,8 @@ Voie retenue : **E, hybride** — motion écrit en code (rendu déterministe, im
 mix statique mesuré, ffmpeg. L'UI montrée est celle du vrai produit ; les fragments reconstruits en code
 reprennent ses couleurs mesurées.
 
-Projet de référence (vidéo LIC Booking « Pendant que tu dors », 45 s, validée et en ligne le 18 nov. 2026) :
-`~/Documents/ChatGPT/9chrk-motion-design-prototype/lic-launch/`. Gabarit copié dans `assets/template/`
-(même code, utilisable si le prototype a disparu). Note Obsidian : `02-Architecture/skill-9chrk-motion-design`.
+Projet de référence (vidéo de démonstration « Pendant que tu dors », 45 s, validée) :
+gabarit complet copié dans `assets/template/`. Note Obsidian : `02-Architecture/skill-9chrk-motion-design`.
 
 ## Fichiers de référence (lire au bon moment)
 - `references/setup.md` — prérequis, installation, vérification (avant tout).
@@ -25,20 +24,20 @@ Projet de référence (vidéo LIC Booking « Pendant que tu dors », 45 s, valid
 ## Workflow (ordre éprouvé)
 
 1. **Brief en un seul tour** : produit + URL, durée (30 s–1 min, défaut 45 s), format (16:9 défaut), ton,
-   message en une phrase, 2-3 vidéos de référence (Jawad aime Insyder : typo cinétique, UI réelle, curseurs).
-   Pré-remplir avec Obsidian `02-Architecture/gouts-design-jawad` ; ne pas reproposer ce qui a été rejeté.
+   message en une phrase, 2-3 vidéos de référence (style Insyder : typo cinétique, UI réelle, curseurs).
+   Pré-remplir avec Obsidian `02-Architecture/gouts-design` ; ne pas reproposer ce qui a été rejeté.
 2. **Analyser la référence** : `reference.mjs` de motion-reel (plans, rythme, `cuts.json`) → `docs/style_guide.md`
    en valeurs mesurables (durée médiane de plan, tailles de texte, easing), pas en adjectifs.
 3. **Assets réels** : captures 2x depuis un banc d'aperçu à données simulées (jamais le compte réel de
    l'utilisateur), couleurs lues dans le DOM (`getComputedStyle`, en parcourant les `shadowRoot`), polices et
    logo de la marque. Mention discrète « Interface réelle · données de démonstration » sur les plans d'UI.
 4. **Récit** : un contraste avant/après fort (ex. nuit/rouge/angoisse → jour/bleu/calme), une signature
-   visuelle qui boucle (ex. 3 blocs réservés → 3 barres du logo). Promesses marketing : c'est Jawad qui
+   visuelle qui boucle (ex. 3 blocs réservés → 3 barres du logo). Promesses marketing : c'est l'utilisateur qui
    tranche le wording ; jamais de chiffre inventé à l'écran.
 5. **Script VO** (~2,5 mots/s, une idée par phrase) + **shot list** (temps, asset, mouvement, transition, son).
    STOP : faire valider script + storyboard.
 6. **Brouillon muet** sur timings estimés (30 fps, sans flou) : c'est le vrai point de validation visuelle —
-   Jawad valide sur un rendu, pas sur une description. Envoyer le MP4 (SendUserFile).
+   l'utilisateur valide sur un rendu, pas sur une description. Envoyer le MP4 (SendUserFile).
 7. **Audio d'abord pour la suite** : générer la voix, l'aligner (Whisper), la placer phrase par phrase sur les
    cibles de `timing.js` (sans accélérer > 1,1x), recaler toute l'image sur les mots mesurés.
 8. **Retravailler les scènes** selon les retours (ex. acte 1 « plus alarmiste avec des yeux »).
@@ -49,7 +48,7 @@ Projet de référence (vidéo LIC Booking « Pendant que tu dors », 45 s, valid
 11. **Rendu final** 60 fps avec flou, -14 LUFS / -1 dBTP, jumeau sans SFX, poster, version légère pour le
     web ; copie dans `~/Desktop/<Projet>-video-drafts/`. Intégration site : `<video preload="none" poster>`.
 12. **Livraison** : chemins, scores du dernier tour, ce qui reste ; dire clairement que le son est vérifié par
-    mesure (Whisper sur le mix, `sync.py`) et que Jawad doit l'écouter.
+    mesure (Whisper sur le mix, `sync.py`) et que l'utilisateur doit l'écouter.
 
 ## Architecture du code (à reproduire)
 ```
@@ -81,9 +80,9 @@ Projet de référence (vidéo LIC Booking « Pendant que tu dors », 45 s, valid
   éclats), et dessiné SOUS l'UI ; sur fond noir le `multiply` ne se voit pas → liseré coloré dédié.
 - Un impact sonore sur une plosive masque le mot (« Partie » entendu « T'arri ») : impact 75 ms avant le mot,
   choc ~50 ms après, sur la voyelle.
-- Ducking = effets étouffés et pompage (refusé par Jawad) : mix statique.
-- Sigle lu comme un mot par le TTS (« LIC » → « lik ») : l'écrire « L.I.C. » dans le texte TTS ; vérifier
-  au Whisper (« League Booking » = mal prononcé).
+- Ducking = effets étouffés et pompage (à éviter) : mix statique.
+- Sigle lu comme un mot par le TTS (ex. « DMO » → « dmo ») : l'écrire lettre par lettre (« D.M.O. ») dans le texte TTS ; vérifier
+  au Whisper.
 - Connecteur « connecté » mais tous les appels échouent : ne pas boucler ; nouvelle session ou Fish Audio.
 - Crédits ElevenLabs/Fish : une génération à la fois, jamais relancer pour « réessayer ».
 - Captures d'une app userscript : shadow DOM ; arrêter tout serveur d'aperçu lancé.

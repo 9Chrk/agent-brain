@@ -3,7 +3,7 @@
 # dependencies = ["soundfile", "numpy", "scipy", "faster-whisper>=1.1", "certifi"]
 # ///
 """Intelligibility check, by measurement: transcribe the MIX (music + SFX under the voice) and diff it
-against audio/script.txt word by word.   uv run lic-launch/audio/vo_check.py [audio/mix.wav]"""
+against audio/script.txt word by word.   uv run demo-launch/audio/vo_check.py [audio/mix.wav]"""
 import difflib
 import os
 import re
