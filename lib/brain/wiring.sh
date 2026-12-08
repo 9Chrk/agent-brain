@@ -90,7 +90,16 @@ hook_scripts() { # hook_scripts [GROUPE] : scripts cités par les gabarits
     while IFS= read -r _s; do [ -z "${1:-}" ] || [ "$(hook_group "$_s")" = "$1" ] && printf '%s\n' "$_s"; done
   return 0
 }
-sy_present() { have "${SY_BIN:-sy}" || [ -x "$HOME/.local/bin/sy" ] || [ -x "$HOME/.cargo/bin/sy" ]; }
+sy_present() {
+  have "${SY_BIN:-sy}" && return 0
+  for _sp_c in "$HOME/.local/bin/sy" "$HOME/.cargo/bin/sy" \
+    "${SYNAPSE_APP_DIR:+$SYNAPSE_APP_DIR/Contents/MacOS/sy}" \
+    "/Applications/Synapse.app/Contents/MacOS/sy" \
+    "$HOME/Applications/Synapse.app/Contents/MacOS/sy"; do
+    [ -n "$_sp_c" ] && [ -x "$_sp_c" ] && [ ! -d "$_sp_c" ] && return 0
+  done
+  return 1
+}
 
 hooks_json() { # hooks_json claude|codex : objet JSON des hooks retenus (jq requis)
   _tpl=$(hook_template "$1")
@@ -157,7 +166,7 @@ next_steps() {
   has_word "$CLIENTS" claude && ! have claude && say "  - Claude Code : https://claude.com/claude-code"
   has_word "$CLIENTS" codex && ! have codex && say "  - Codex : npm install -g @openai/codex"
   has_word "$CLIENTS" gemini && ! have gemini && say "  - Gemini CLI : npm install -g @google/gemini-cli"
-  has_word "$HOOKS" synapse && ! have "${SY_BIN:-sy}" && say "  - Synapse (sy) : https://github.com/9Chrk/synapse (just cli, puis copier target/release/sy dans ~/.local/bin)"
+  has_word "$HOOKS" synapse && ! sy_present && say "  - Synapse (sy) : $(tilde "$BRAIN_DIR")/brain install-sy  (ou https://github.com/9Chrk/synapse)"
   { has_word "$SKILLS" web || [ "$SKILLS" = all ]; } && ! have agent-browser && say "  - agent-browser : npm install -g agent-browser && agent-browser install"
   [ "$MCP" = yes ] && ! have npx && say "  - Node.js (npx) pour mcp-obsidian"
   say "  - Modifier un choix : $(tilde "$BRAIN_DIR")/brain setup   ·   après un git pull à la main : $(tilde "$BRAIN_DIR")/brain apply (le démarrage de session lance brain update seul)"

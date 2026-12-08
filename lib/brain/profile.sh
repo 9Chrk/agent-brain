@@ -62,6 +62,7 @@ defaults() {
   MCP="no"
   AUTO_UPDATE="all"
   SYNAPSE_SRC=""
+  SYNAPSE_CHANNEL="auto"
 }
 
 load_profile() {
@@ -97,6 +98,7 @@ EXTRA_VAULTS=$(q "$EXTRA_VAULTS")       # coffres vides supplémentaires
 MCP=$(q "$MCP")                         # yes : branche les coffres aux agents via mcp-obsidian
 AUTO_UPDATE=$(q "$AUTO_UPDATE")         # all : au démarrage d'une session, pull + apply complet · charter : sans les hooks · off
 SYNAPSE_SRC=$(q "$(tilde "$SYNAPSE_SRC")")  # clone Synapse à tenir à jour (pull + recompilation de sy) ; vide = non suivi
+SYNAPSE_CHANNEL=$(q "$SYNAPSE_CHANNEL") # auto : .app ou binaire release (ou source si SYNAPSE_SRC défini) · release · source · off
 EOF
   ok "profil écrit : $(tilde "$PROFILE")"
 }
@@ -116,6 +118,7 @@ normalize() {
   esac
   case "$DA_MODE" in repo | local-starter | local-blank) ;; *) die "DA_MODE inconnu : $DA_MODE (repo, local-starter ou local-blank)" ;; esac
   case "$AUTO_UPDATE" in all | charter | off) ;; *) die "AUTO_UPDATE inconnu : $AUTO_UPDATE (all, charter ou off)" ;; esac
+  case "$SYNAPSE_CHANNEL" in auto | release | source | off) ;; *) die "SYNAPSE_CHANNEL inconnu : $SYNAPSE_CHANNEL (auto, release, source ou off)" ;; esac
   [ "$SYNAPSE_SRC" != "-" ] || SYNAPSE_SRC=""
   if has_word "$HOOKS" synapse; then
     [ "$MEMORY" != none ] || die "le module synapse demande un coffre (MEMORY=agent ou agent+personal)"

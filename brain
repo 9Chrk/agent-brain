@@ -10,7 +10,8 @@
 #   brain project    audite un projet (check) ou gère exempt / skip
 #   brain skills     inventaire, intégrité (verify/audit) et dérive (diff) des skills
 #   brain uninstall  retire les liens et hooks posés par brain (ne touche pas aux coffres)
-#   brain update     pull + apply (et recompilation de Synapse) ; lancé seul au démarrage des sessions
+#   brain update     pull + apply (et mise à jour de Synapse) ; lancé seul au démarrage des sessions
+#   brain install-sy installe ou met à jour le binaire sy (vérifié par SHA-256)
 #   brain upgrade    récupère upstream/main, fusionne (protège brain.conf) et réapplique
 #
 # Options : --profile FICHIER   --dry-run   --yes (setup sans question, valeurs par défaut)
@@ -58,16 +59,18 @@ BRAIN_LIB="$BRAIN_DIR/lib/brain"
 . "$BRAIN_LIB/doctor.sh"
 # shellcheck source=lib/brain/fork.sh
 . "$BRAIN_LIB/fork.sh"
+# shellcheck source=lib/brain/synapse.sh
+. "$BRAIN_LIB/synapse.sh"
 # shellcheck source=lib/brain/update.sh
 . "$BRAIN_LIB/update.sh"
 
-usage() { sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; }
 
 while [ $# -gt 0 ]; do
   case "$1" in
     project) [ -z "$CMD" ] || die "argument inconnu : $1 (brain help)"; CMD=project; shift; break ;;
     skills) [ -z "$CMD" ] || die "argument inconnu : $1 (brain help)"; CMD=skills ;;
-    setup | apply | doctor | list | uninstall | update | upgrade | help)
+    setup | apply | doctor | list | uninstall | update | upgrade | install-sy | help)
       [ -z "$CMD" ] || die "argument inconnu : $1 (brain help)"
       CMD=$1
       ;;
@@ -105,5 +108,6 @@ case "${CMD:-setup}" in
   uninstall) cmd_uninstall ;;
   update) cmd_update ;;
   upgrade) cmd_upgrade ;;
+  install-sy) cmd_install_sy ;;
   help) usage ;;
 esac

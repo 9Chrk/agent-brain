@@ -40,7 +40,7 @@ timeline
 - [x] Écran d’appropriation du fork (`brain.conf` interactif) dans `brain setup` — `T-007`
 - [x] Protection `.gitattributes` + `brain upgrade` (synchro upstream + notif douce) — `T-008`
 - [x] Commande `brain doctor` + vérification guidée des prérequis (`jq`, etc.) — `T-009`
-- [ ] Téléchargement & mise à jour de `sy` précompilé (vérifié `SHA256SUMS`, sans Rust) — `T-010`
+- [x] Téléchargement & mise à jour de `sy` précompilé (vérifié `SHA256SUMS`, sans Rust) — `T-010`
 - [x] Nettoyage complet des dernières références personnelles + garde-fou d’audit — `T-012`
 - [x] Audit & robustesse multi-plateformes des hooks (`ab_find_sy`, `update-note` atomique) — `T-014`
 - [ ] Préréglages de profil au 1er lancement & `brain profile` — `T-019`

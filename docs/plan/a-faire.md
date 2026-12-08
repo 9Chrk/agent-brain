@@ -67,33 +67,6 @@ flowchart LR
 
 ## À faire
 
-### T-010 · Téléchargement & mise à jour de `sy` sans compiler Rust (mode release binaire)
-- statut : à faire
-- propriétaire : —
-- dépend de : Synapse T-001 (pour que le binaire release `sy` contienne `presets/` embarqués)
-- phase : 6
-- critère de fin : `brain install-sy` et `brain update` (mode release) téléchargent `sy` depuis les Releases GitHub, vérifient obligatoirement `SHA256SUMS`, n’écrasent jamais un `sy` géré par l’app desktop Synapse, et installent atomiquement dans `~/.local/bin/sy` ; tests offline (serveur/fichiers locaux mockés via `SYNAPSE_RELEASE_BASE_URL`) verts dans `tests/smoke.sh`
-- notes : résout le constat C-004 ; aucune exigence de Rust/Cargo pour un utilisateur final
-
-**Plan d’implémentation** :
-1. **Détection de l’app desktop Synapse** (`lib/brain/update.sh`, `lib/brain/wiring.sh`) :
-   - Ajouter une fonction `sy_managed_by_app()` qui vérifie si `sy` (ou le lien `~/.local/bin/sy`) pointe dans `/Applications/Synapse.app/` ou `~/Applications/Synapse.app/` (ou si le binaire sidecar de l’app existe).
-   - Dans `sy_present()` et `hooks/sy-session-start.sh` / `hooks/sy-capture.sh` / `hooks/sy-guard.sh`, chercher aussi `/Applications/Synapse.app/Contents/MacOS/sy` et `~/Applications/Synapse.app/Contents/MacOS/sy` en plus du `PATH` et `~/.local/bin/sy`.
-   - Si `sy` est géré par l’app desktop, `update_synapse` ne touche à rien et note simplement : *« géré par l’application Synapse »*.
-2. **Profil (`lib/brain/profile.sh`)** :
-   - Ajouter `SYNAPSE_CHANNEL='auto'` (`auto` | `release` | `source` | `off`).
-   - En `auto` : si `SYNAPSE_SRC` est renseigné → comportement actuel (`git pull` + `cargo build`) ; sinon si `sy_managed_by_app` → laisser l’app gérer ; sinon si `HOOKS` contient `synapse` → mode `release`.
-3. **Téléchargement vérifié (`lib/brain/update.sh`)** :
-   - Ajouter `brain install-sy` (et l’appeler depuis `update_synapse` en mode `release`).
-   - Résoudre la plateforme : `Darwin` → `sy-macos-universal.tar.gz`, `Linux` (`x86_64`) → `sy-linux-x86_64.tar.gz` (message explicite pour architectures non publiées).
-   - Télécharger l’archive + `SHA256SUMS` depuis `${SYNAPSE_RELEASE_BASE_URL:-https://github.com/9Chrk/synapse/releases/latest/download}` (avec `curl -fsSL` ou `wget -qO-`, timeout 30s).
-   - **Vérification SHA-256 obligatoire** (`shasum -a 256` ou `sha256sum`) : si la somme ne correspond pas, supprimer le fichier temporaire, journaliser l’erreur et abandonner sans rien remplacer.
-   - Comparer la version (`sy --version` ou tag stocké dans `$UP_STATE/synapse-release-tag`) pour ne télécharger que lors d’une nouvelle version.
-   - Extraction dans un `mktemp -d`, puis installation atomique `cp ... "$dest.new" && chmod +x "$dest.new" && mv -f "$dest.new" "$dest"`.
-4. **Tests sans réseau (`tests/smoke.sh`)** : tester avec `SYNAPSE_RELEASE_BASE_URL="file://$TMPDIR/fake-release"` : cas nominal (checksum valide → `sy` installé et exécutable), cas checksum corrompu (rejeté, binaire existant intact), cas `sy` géré par `.app` (non écrasé).
-
----
-
 ### T-011 · Basculer le câblage MCP vers `sy mcp` natif (avec fallback `mcp-obsidian`)
 - statut : à faire
 - propriétaire : —

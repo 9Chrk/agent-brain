@@ -40,8 +40,9 @@ doc_find_sy() {
   fi
   have sy && { command -v sy; return 0; }
   for _dfs_c in "$HOME/.local/bin/sy" "$HOME/.cargo/bin/sy" \
+    "${SYNAPSE_APP_DIR:+$SYNAPSE_APP_DIR/Contents/MacOS/sy}" \
     "/Applications/Synapse.app/Contents/MacOS/sy" "$HOME/Applications/Synapse.app/Contents/MacOS/sy"; do
-    [ -x "$_dfs_c" ] && [ ! -d "$_dfs_c" ] && { printf '%s' "$_dfs_c"; return 0; }
+    [ -n "$_dfs_c" ] && [ -x "$_dfs_c" ] && [ ! -d "$_dfs_c" ] && { printf '%s' "$_dfs_c"; return 0; }
   done
   return 1
 }
@@ -49,7 +50,7 @@ doc_find_sy() {
 doc_check_sy() {
   _dcs_sy=$(doc_find_sy) || {
     if has_word "$HOOKS" synapse; then
-      warn "sy : introuvable (requis par le groupe synapse ; https://github.com/9Chrk/synapse)"
+      warn "sy : introuvable (requis par le groupe synapse ; lance « brain install-sy » ou https://github.com/9Chrk/synapse)"
     else
       skip "sy : non installé (optionnel tant que synapse est désactivé)"
     fi

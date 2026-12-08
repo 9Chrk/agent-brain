@@ -6,11 +6,11 @@
 - constat : dans `install.sh` ligne 25, `git clone --depth 1 "$REPO" "$DEST"` empêche ensuite un fork de fusionner facilement l’historique d’`upstream` (`refusing to merge unrelated histories` ou erreurs de shallow clone).
 - piste : `brain upgrade` (T-008, #59) gère déjà `--unshallow` avant fusion ; reste à retirer `--depth 1` dans `install.sh` (T-013).
 
-### C-004 · `brain update` ne met `sy` à jour que si `SYNAPSE_SRC` et `cargo` sont présents
-- constat : un utilisateur final qui ne veut pas installer Rust ni cloner Synapse n’a aujourd’hui aucun moyen automatisé d’installer ou de tenir à jour la CLI `sy` depuis `brain` (`lib/brain/update.sh`).
-- piste : détecter `sy` embarqué par l’app desktop Synapse, sinon proposer un téléchargement binaire vérifié par `SHA256SUMS` depuis les Releases GitHub (T-010).
-
 ## Résolus
+
+### C-004 · `brain update` ne met `sy` à jour que si `SYNAPSE_SRC` et `cargo` sont présents
+- constat : un utilisateur final qui ne veut pas installer Rust ni cloner Synapse n’avait aucun moyen automatisé d’installer ou de tenir à jour la CLI `sy` depuis `brain` (`lib/brain/update.sh`).
+- résolu par : T-010 (`brain install-sy`, `SYNAPSE_CHANNEL=auto|release|source|off`, vérification `SHA256SUMS` et protection `.app`)
 
 ### C-005 · Références personnelles restantes hors `brain.conf`
 - constat : certaines skills (`9chrk-motion-design`, `9chrk-project-bootstrap`, `9chrk-readme-writer`), gabarits (`templates/README.md.template`) et l’exemple `EXTRA_VAULTS='ULBVault'` dans `README.md` mentionnent encore `Jawad`, `ULB`, `Arkanoid`, `ULB-StudyShare` ou `LIC Booking`.

@@ -87,15 +87,13 @@ update_brain() {
   check_upstream_updates
 }
 
-# sy_destination : binaire sy à remplacer (celui du PATH, sinon ~/.local/bin/sy).
-sy_destination() {
-  _sd=$(command -v sy 2>/dev/null) || _sd="$HOME/.local/bin/sy"
-  printf '%s' "$_sd"
-}
-
-# update_synapse : met à jour le clone Synapse et recompile sy si son code a changé.
-update_synapse() {
+# update_synapse_source : met à jour le clone Synapse et recompile sy si son code a changé.
+update_synapse_source() {
   [ -n "$SYNAPSE_SRC" ] || return 0
+  if _uss_app=$(sy_managed_by_app); then
+    up_log "Synapse : géré par $(tilde "$_uss_app"), recompilation source sautée"
+    return 0
+  fi
   _us=$(expand_path "$SYNAPSE_SRC")
   repo_ready "$_us" || { up_log "Synapse : $(tilde "$_us") modifié ou hors de main, mise à jour sautée"; return 0; }
   ff_pull "$_us" >/dev/null || { up_log "Synapse : git pull impossible (réseau ?)"; return 0; }
@@ -105,13 +103,31 @@ update_synapse() {
   [ -x "$_us_cargo" ] || { up_note "Synapse : cargo introuvable, sy n'a pas été recompilé"; return 0; }
   _us_dest=$(sy_destination)
   if (cd "$_us" && nice "$_us_cargo" build --release --locked -p sy-cli) >>"$UP_LOG" 2>&1 &&
-    mkdir -p "$(dirname "$_us_dest")" && cp "$_us/target/release/sy" "$_us_dest.new" && mv -f "$_us_dest.new" "$_us_dest"; then
+    mkdir -p "$(dirname "$_us_dest")" && cp "$_us/target/release/sy" "$_us_dest.new" && chmod +x "$_us_dest.new" && mv -f "$_us_dest.new" "$_us_dest"; then
     printf '%s\n' "$_us_head" >"$UP_STATE/synapse-built"
     up_note "Synapse recompilé ($(git -C "$_us" log -1 --format=%h)) et installé dans $(tilde "$_us_dest")"
   else
     rm -f "$_us_dest.new"
     up_note "Synapse : la compilation de sy a échoué ; voir $(tilde "$UP_LOG")"
   fi
+}
+
+# update_synapse : met à jour sy selon SYNAPSE_CHANNEL (auto, release, source, off).
+update_synapse() {
+  case "${SYNAPSE_CHANNEL:-auto}" in
+    off) return 0 ;;
+    source) update_synapse_source ;;
+    release) install_sy_release update ;;
+    auto)
+      if sy_managed_by_app >/dev/null; then
+        return 0
+      elif [ -n "$SYNAPSE_SRC" ]; then
+        update_synapse_source
+      elif has_word "${HOOKS:-}" synapse || [ -x "$(sy_install_dest)" ]; then
+        install_sy_release update
+      fi
+      ;;
+  esac
 }
 
 # cmd_update : brain update, lancé en arrière-plan par le hook de démarrage de session.
@@ -174,6 +190,13 @@ record_applied() {
 update_status() {
   title "Mise à jour automatique"
   say "  mode : $AUTO_UPDATE (all : charte, skills et hooks · charter : sans les hooks · off)"
-  say "  Synapse : ${SYNAPSE_SRC:-non suivi (SYNAPSE_SRC vide)}"
+  if _us_app=$(sy_managed_by_app 2>/dev/null); then
+    say "  Synapse : canal ${SYNAPSE_CHANNEL:-auto} · géré par $(tilde "$_us_app")"
+  elif [ -n "$SYNAPSE_SRC" ]; then
+    say "  Synapse : canal ${SYNAPSE_CHANNEL:-auto} · sources $(tilde "$SYNAPSE_SRC")"
+  else
+    _us_sha=$(cat "$UP_STATE/synapse-release-sha" 2>/dev/null || true)
+    say "  Synapse : canal ${SYNAPSE_CHANNEL:-auto}${_us_sha:+ · release $(printf '%.12s' "$_us_sha")}"
+  fi
   if [ -s "$UP_LOG" ]; then say "  dernier événement : $(tail -n 1 "$UP_LOG")"; else say "  aucun événement journalisé"; fi
 }
