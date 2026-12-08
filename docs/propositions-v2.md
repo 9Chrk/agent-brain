@@ -332,7 +332,7 @@ Pourquoi découper : la charte est chargée **à chaque session** ; y mettre 500
 ### A. Vision & périmètre
 - **A1.** Ces règles s'appliquent à **tous** tes projets, ou seulement aux nouveaux ? Que fait-on des projets existants (Synapse…) : migration, ou règles seulement pour le nouveau code ?
   → R :
-- **A2.** Y a-t-il des types de projets exemptés (scripts jetables, cours ULB, prototypes) ? Comment l'agent les reconnaît-il (fichier marqueur, dossier) ?
+- **A2.** Y a-t-il des types de projets exemptés (scripts jetables, cours universitaires, prototypes) ? Comment l'agent les reconnaît-il (fichier marqueur, dossier) ?
   → R :
 - **A3.** Quelles sont tes stacks principales aujourd'hui ? (Rust/Tauri pour Synapse, TS/React, Python… ) Les règles doivent-elles être déclinées par langage ?
   → R :

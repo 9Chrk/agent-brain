@@ -1,9 +1,9 @@
 # Prérequis et diagnostic
 
-Installés sur le Mac de Jawad depuis le 18 nov. 2026 (Homebrew) : `ffmpeg`/`ffprobe` 9, `uv`, `pnpm` ; `node` 26
+Installés sur le poste de montage (Homebrew sur macOS) : `ffmpeg`/`ffprobe` 9, `uv`, `pnpm` ; `node` 26
 (nvm) ; Playwright + Chromium dans le dossier du projet vidéo. Les scripts Python (`uv run`) installent leurs
 dépendances eux-mêmes (librosa, faster-whisper…). Réinstaller seulement si la vérification échoue, et avec
-l'accord de Jawad.
+l'accord de l'utilisateur.
 
 ## Vérification
 ```bash

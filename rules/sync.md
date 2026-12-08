@@ -35,6 +35,6 @@ agent-brain suit `git.md` comme n'importe quel dépôt : branche + PR, jamais di
 Pour qu'un ami ou collègue adopte ce cerveau sans partager le même dépôt :
 
 1. **Forker** `agent-brain` sur son compte GitHub et cloner **son** fork dans `~/.agents` (`brain update` ne tire que son propre `origin/main`).
-2. Personnaliser **`brain.conf`** (1 seul fichier : `GITHUB_USER`, `AUTHOR_NAME`, `HOUSE_SKILL_PREFIXES`, `NEW_SKILL_PREFIX`, `EXEMPT_PATHS`). Les skills créées par Jawad gardent leur préfixe `9chrk-`, et les nouvelles skills créées sur le fork utilisent `NEW_SKILL_PREFIX`.
+2. Personnaliser **`brain.conf`** (1 seul fichier : `GITHUB_USER`, `AUTHOR_NAME`, `HOUSE_SKILL_PREFIXES`, `NEW_SKILL_PREFIX`, `EXEMPT_PATHS`). Les skills d'origine gardent leur préfixe `9chrk-`, et les nouvelles skills créées sur le fork utilisent `NEW_SKILL_PREFIX`.
 3. Lancer `brain setup` : choisir ses clients, ses coffres Obsidian vierges (`vault-templates/`) et sa DA personnelle (garder celle de départ ou partir d'une copie locale / vierge).
 4. Pour récupérer ponctuellement les améliorations du dépôt d'origine : `git remote add upstream https://github.com/9Chrk/agent-brain.git`, puis `git fetch upstream && git merge upstream/main`.

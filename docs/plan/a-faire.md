@@ -186,8 +186,8 @@ flowchart LR
 ---
 
 ### T-012 · Nettoyage complet des références personnelles restantes (skills, gabarits, docs)
-- statut : à faire
-- propriétaire : —
+- statut : en revue
+- propriétaire : Jrcanas @ fix/t-012-clean-personal-refs
 - dépend de : —
 - phase : 6
 - critère de fin : plus aucune mention personnelle (`Jawad`, `ULB`, `ULBVault`, `Arkanoid`, `ULB-StudyShare`, `LIC Booking`) hors `brain.conf`, `LICENSE`, `CHANGELOG.md` et `docs/plan/` ; un contrôle automatique dans `scripts/skills-audit.sh` empêche les régressions ; tous les tests verts
@@ -234,8 +234,8 @@ flowchart LR
 ---
 
 ### T-014 · Audit & robustesse des hooks multi-plateformes (`sy-session-start`, `sy-capture`, `sy-guard`)
-- statut : à faire
-- propriétaire : —
+- statut : en revue
+- propriétaire : Jrcanas @ fix/t-014-hooks-robustness
 - dépend de : —
 - phase : 6
 - critère de fin : tous les hooks Synapse (`sy-session-start.sh`, `sy-capture.sh`, `sy-guard.sh`) partagent la même résolution robuste du binaire `sy` (incluant le bundle `.app` macOS et Windows/WSL), ne bloquent jamais le démarrage de session même sans réseau, gèrent proprement un `update-note` volumineux ou concurrent, et `sh hooks/tests/run.sh` (avec `shellcheck`) est vert

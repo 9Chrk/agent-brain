@@ -1,4 +1,4 @@
-# Structure et DA des README (références : 9Chrk/Arkanoid, 9Chrk/ULB-StudyShare, agent-brain)
+# Structure et DA des README (références : le README d'agent-brain et un dépôt de référence du profil)
 
 Gabarit canonique : `${AGENTS_HOME:-$HOME/.agents}/templates/README.md.template` (+ `templates/readme/`
 pour les variantes). Règles détaillées : `rules/readme.md`. Ce fichier résume ce que la skill applique.

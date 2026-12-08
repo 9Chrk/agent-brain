@@ -15,13 +15,13 @@ FORGE="${AGENTS_HOME:-$HOME/.agents}/skills/9chrk-skill-forge/scripts"
 ## 1. Repérer la récurrence
 Chaque fois que tu refais un travail déjà fait ailleurs (même démarche, mêmes pièges, mêmes commandes) :
 ```sh
-sh "$FORGE/recur.sh" note video-presentation "promo lic-booking : voix off + sous-titres"
+sh "$FORGE/recur.sh" note video-presentation "promo mon-app : voix off + sous-titres"
 ```
 À 3 occurrences, le script le signale. Vérifie aussi Obsidian (notes de session Synapse) : une récurrence
 peut avoir eu lieu sur une autre machine. Ne crée rien à ce stade.
 
 ## 2. Proposer (jamais créer d'office)
-> « C'est la 3ᵉ fois qu'on fait X (lic-booking, Synapse, Shift Manager). Je propose une skill
+> « C'est la 3ᵉ fois qu'on fait X (mon-app, Synapse, Shift Manager). Je propose une skill
 > `9chrk-x` : elle se déclencherait quand …, avec un script pour … Je la crée ? »
 
 Pas de proposition si : un seul projet concerné, ou une skill existante couvre déjà le besoin (l'améliorer

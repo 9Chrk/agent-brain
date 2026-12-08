@@ -1,12 +1,12 @@
 # Pipeline : commandes exactes
 
 `<skill>` = dossier du skill motion-reel (affiché à son chargement). Lancer depuis le dossier qui contient le
-film (ex. `~/Documents/ChatGPT/9chrk-motion-design-prototype/`). `export PATH=/opt/homebrew/bin:$PATH`.
+film (ex. `~/Videos/demo-video/`). `export PATH=/opt/homebrew/bin:$PATH`.
 
 ## Démarrer
 ```bash
 node <skill>/scripts/scaffold.mjs <film> --title "..." --duration 45 --formats 16x9
-cp -R ~/.claude/skills/9chrk-motion-design/assets/template/. <film>/   # gabarit LIC (puis changer le récit)
+cp -R ~/.claude/skills/9chrk-motion-design/assets/template/. <film>/   # gabarit de démonstration (puis changer le récit)
 node <skill>/scripts/reference.mjs <video_reference.mp4> <film>        # rythme de la référence
 uv run <skill>/scripts/beats.py <film> --synth --bpm 120 --tonic D --mode minor   # grille provisoire
 ```

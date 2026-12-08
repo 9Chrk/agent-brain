@@ -5,7 +5,7 @@ description: À utiliser juste après avoir implémenté ou modifié une fonctio
 
 # 9chrk-impact-review
 
-Une fonctionnalité ne s'arrête pas à son périmètre strict (principe J). Exemple vécu (lic-booking) :
+Une fonctionnalité ne s'arrête pas à son périmètre strict (principe J). Exemple vécu (application de réservation) :
 l'annulation de réservation fonctionnait, mais **l'écran après annulation était faux** — les données
 n'étaient pas rechargées. L'état « après » fait partie de la fonctionnalité. Travailler comme un ingénieur
 le ferait sans IA : structuré, cohérent, articulé avec le reste.

@@ -213,6 +213,24 @@ check_dangerous() {
   done < "$AUDIT_TMP/patterns.tsv"
 }
 
+# Vérifie l'absence de références personnelles dans les skills (hors 9chrk-* comme préfixe).
+check_personal_refs() {
+  section "Références personnelles"
+  (cd "$SKILLS_DIR" && grep -rniIE --exclude='*.csv' \
+    -e '(jawad|ulbvault|lic[- ]booking|arkanoid|ulb-studyshare|(^|[^a-z])ulb([^a-z]|$))' . 2>/dev/null) |
+    sed 's|^\./||' | awk -F : '!seen[$1]++' > "$AUDIT_TMP/personal.txt"
+  (cd "$SKILLS_DIR" && grep -rnIE --exclude='*.csv' \
+    -e '(^|[^A-Za-z0-9_:])/Users/[A-Za-z][A-Za-z0-9._-]+/' . 2>/dev/null) |
+    grep -Ev '/Users/(user|username|yourname|alice|bob|you|example|test|runner|admin|vscode|codespace)/' |
+    sed 's|^\./||' | awk -F : '!seen[$1]++' >> "$AUDIT_TMP/personal.txt"
+  while IFS= read -r pr_hit; do
+    pr_where=$(printf '%s\n' "$pr_hit" | cut -d : -f 1,2)
+    is_allowed "$pr_where" && continue
+    pr_text=$(printf '%s\n' "$pr_hit" | cut -d : -f 3- | sed 's/^[[:space:]]*//' | cut -c 1-110)
+    err "référence personnelle : skills/$pr_where : $pr_text"
+  done < "$AUDIT_TMP/personal.txt"
+}
+
 # Lance l'audit complet et affiche le bilan ; sort en 1 s'il y a des erreurs.
 run_audit() {
   printf 'Audit des skills : %s\n' "$SKILLS_DIR"
@@ -223,6 +241,7 @@ run_audit() {
   check_lock_coherence
   check_pins
   check_dangerous
+  check_personal_refs
   printf '\nBilan : %s erreur(s), %s avertissement(s).\n' "$AUDIT_ERRORS" "$AUDIT_WARNINGS"
   [ "$AUDIT_ERRORS" -eq 0 ]
 }
