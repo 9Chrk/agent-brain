@@ -125,6 +125,7 @@ Pour voir ce qui serait fait sans rien toucher : `~/.agents/brain setup --dry-ru
 | `brain status` | Profil, liens, hooks posés et outils présents ou absents. |
 | `brain doctor` | Vérifie les prérequis (OS, `git`, `jq`, `sy`, formateurs), les liens, les JSON et les erreurs hooks. |
 | `brain list` | Modules, packs de skills et hooks disponibles. |
+| `brain skills [status\|verify\|audit\|diff]` | Inventaire par pack (maison vs tierces), intégrité SHA-256 contre `.skill-lock.json`, audit complet et dérives. |
 | `brain uninstall` | Retire les liens et hooks posés par `brain`. Les coffres et le profil sont conservés. |
 
 Options : `--dry-run` (affiche sans écrire), `--yes` (setup avec les valeurs par défaut, sans question), `--profile FICHIER`, `--force` (sauvegarde un fichier existant en `.bak-<date>` puis le remplace par un lien), `--no-hooks` (ne touche pas aux réglages de hooks).
