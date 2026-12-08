@@ -18,6 +18,7 @@ for t in jq git sed awk grep find sort tr wc cut date mktemp readlink dirname ba
   p=$(command -v "$t" 2>/dev/null || true)
   [ -n "$p" ] && [ -x "$p" ] && ln -sf "$p" "$BIN/$t"
 done
+for _tp in /usr/bin/true /bin/true; do [ -x "$_tp" ] && ln -sf "$_tp" "$BIN/true" && break; done
 newhome() { H="$T/home$1"; mkdir -p "$H"; }
 brain() { env -i HOME="$H" PATH="$BIN" TMPDIR="$T" NO_COLOR=1 AGENTS_HOME="$ROOT" sh "$ROOT/brain" "$@"; }
 
@@ -188,8 +189,105 @@ printf "AUTO_UPDATE='off'\n" >>"$T/up.conf"
 up
 check "AUTO_UPDATE=off : rien" 'tail -n 1 "$T/out11" | grep -q "désactivée"'
 
-echo "── multi-clients étendu (Claude + Codex + Gemini + Cursor + agents)"
+echo "── appropriation du fork : brain setup sur un fork non personnalisé"
 newhome 13
+F13="$T/fork13"
+mkdir -p "$F13"
+for d in brain brain.conf .skill-lock.json lib charter modules skills templates rules hooks vault-templates profiles scripts; do cp -R "$ROOT/$d" "$F13/"; done
+cat <<'EOS' >"$F13/brain.conf"
+GITHUB_USER="9Chrk"
+AUTHOR_NAME="Jawad"
+HOUSE_SKILL_PREFIXES="9chrk-"
+NEW_SKILL_PREFIX="9chrk-"
+EXEMPT_PATHS="*/ULB/*:*/ulb-*:*/ULBVault/*"
+EOS
+git -C "$F13" init -q -b main && git -C "$F13" add -A
+git -C "$F13" config user.email "alex@example.com"
+git -C "$F13" config user.name "Alex Martin"
+git -C "$F13" commit -q -m "seed fork"
+git -C "$F13" remote add origin https://github.com/alex/agent-brain.git
+env -i HOME="$H" PATH="$BIN" TMPDIR="$T" NO_COLOR=1 AGENTS_HOME="$F13" sh "$F13/brain" setup --yes --dry-run >"$T/out13dry" 2>&1 || { cat "$T/out13dry"; exit 1; }
+check "fork --dry-run ne modifie pas brain.conf" 'grep -q "GITHUB_USER=\"9Chrk\"" "$F13/brain.conf"'
+# 5 écrans fork (Entrée x4, 2=commit oui) + minimal (Claude, core, repo, none, method, rien, confirmer)
+printf '\n\n\n\n2\n1\n1\n1\n1\n1\nrien\n\n' >"$T/answers13"
+env -i HOME="$H" PATH="$BIN" TMPDIR="$T" NO_COLOR=1 AGENTS_HOME="$F13" BRAIN_TTY="$T/answers13" sh "$F13/brain" setup >"$T/out13" 2>&1 || { cat "$T/out13"; exit 1; }
+check "fork : GITHUB_USER et AUTHOR_NAME mis à jour" 'grep -q "^GITHUB_USER=\"alex\"" "$F13/brain.conf" && grep -q "^AUTHOR_NAME=\"Alex Martin\"" "$F13/brain.conf"'
+check "fork : HOUSE_SKILL_PREFIXES garde 9chrk- + alex-" 'grep -q "^HOUSE_SKILL_PREFIXES=\"9chrk- alex-\"" "$F13/brain.conf" && grep -q "^NEW_SKILL_PREFIX=\"alex-\"" "$F13/brain.conf"'
+check "fork : ULB absent des EXEMPT_PATHS" '! grep -q "ULB" "$F13/brain.conf"'
+check "fork : commit local créé pour brain.conf" 'git -C "$F13" log -1 --pretty=%s | grep -q "chore: personnalise brain.conf pour alex"'
+check "fork : audit des skills vert après personnalisation" 'AUDIT_ROOT="$F13" sh "$F13/scripts/skills-audit.sh" >/dev/null 2>&1'
+
+echo "── brain upgrade : protection brain.conf et synchro upstream sans auto-fusion"
+newhome 14
+mkdir -p "$T/wt14"
+for d in .gitattributes brain brain.conf lib charter modules skills templates rules hooks vault-templates profiles scripts; do cp -R "$ROOT/$d" "$T/wt14/"; done
+git -C "$T/wt14" init -q -b main && git -C "$T/wt14" add -A
+git -C "$T/wt14" -c user.email=u@e -c user.name=Upstream commit -q -m "base upstream"
+git clone -q --bare "$T/wt14" "$T/upstream14.git"
+git clone -q --bare "$T/wt14" "$T/fork-orig14.git"
+git clone -q "$T/fork-orig14.git" "$H/.agents"
+sed 's/^GITHUB_USER=.*/GITHUB_USER="alex"/' "$H/.agents/brain.conf" >"$H/.agents/brain.conf.tmp" && mv "$H/.agents/brain.conf.tmp" "$H/.agents/brain.conf"
+git -C "$H/.agents" add brain.conf && git -C "$H/.agents" -c user.email=a@e -c user.name=Alex commit -q -m "fork brain.conf"
+git -C "$H/.agents" push -q origin HEAD:main 2>/dev/null
+git -C "$H/.agents" remote add upstream "$T/upstream14.git"
+printf "CLIENTS='claude'\nCHARTER='core'\nSKILLS='method'\nHOOKS='guards'\nMEMORY='none'\n" >"$T/up14.conf"
+env -i HOME="$H" PATH="$BIN" TMPDIR="$T" NO_COLOR=1 AGENTS_HOME="$H/.agents" sh "$H/.agents/brain" apply --profile "$T/up14.conf" >/dev/null 2>&1
+check "merge.ours.driver=true configuré par apply" '[ "$(git -C "$H/.agents" config --get merge.ours.driver)" = true ]'
+git clone -q "$T/upstream14.git" "$T/updev14"
+printf '\n- Règle upstream T-008 : toujours tracer.\n' >>"$T/updev14/charter/10-core.md"
+sed 's/^GITHUB_USER=.*/GITHUB_USER="upstream-mod"/' "$T/updev14/brain.conf" >"$T/updev14/brain.conf.tmp" && mv "$T/updev14/brain.conf.tmp" "$T/updev14/brain.conf"
+git -C "$T/updev14" add charter/10-core.md brain.conf && git -C "$T/updev14" -c user.email=u@e -c user.name=Upstream commit -q -m "upstream rule + brain.conf"
+git -C "$T/updev14" push -q origin main 2>/dev/null
+ST14="$H/.local/state/agent-brain"
+rm -f "$ST14/update-note"
+env -i HOME="$H" PATH="$BIN" TMPDIR="$T" NO_COLOR=1 AGENTS_HOME="$H/.agents" BRAIN_PROFILE="$T/up14.conf" sh "$H/.agents/brain" update >"$T/out14up" 2>&1
+check "update signale upstream sans fusionner" 'grep -q "brain upgrade" "$ST14/update-note" && ! grep -q "Règle upstream T-008" "$H/.agents/charter/10-core.md"'
+rm -f "$ST14/update-note"
+env -i HOME="$H" PATH="$BIN" TMPDIR="$T" NO_COLOR=1 AGENTS_HOME="$H/.agents" BRAIN_PROFILE="$T/up14.conf" sh "$H/.agents/brain" update >"$T/out14up2" 2>&1
+check "notification upstream non dupliquée pour le même SHA" '[ ! -e "$ST14/update-note" ]'
+env -i HOME="$H" PATH="$BIN" TMPDIR="$T" NO_COLOR=1 AGENTS_HOME="$H/.agents" BRAIN_PROFILE="$T/up14.conf" sh "$H/.agents/brain" upgrade --dry-run >"$T/out14dry" 2>&1
+check "upgrade --dry-run liste le commit sans fusionner" 'grep -q "upstream rule + brain.conf" "$T/out14dry" && ! grep -q "Règle upstream T-008" "$H/.agents/charter/10-core.md"'
+env -i HOME="$H" PATH="$BIN" TMPDIR="$T" NO_COLOR=1 AGENTS_HOME="$H/.agents" BRAIN_PROFILE="$T/up14.conf" sh "$H/.agents/brain" upgrade >"$T/out14" 2>&1 || { cat "$T/out14"; exit 1; }
+check "upgrade fusionne sans écraser brain.conf (merge=ours)" 'grep -q "^GITHUB_USER=\"alex\"" "$H/.agents/brain.conf"'
+check "upgrade intègre la charte upstream et réapplique" 'grep -q "Règle upstream T-008" "$H/.agents/build/AGENTS.md"'
+
+echo "── brain doctor : prérequis, absence de jq, JSON corrompu et alerte setup"
+newhome 15
+printf "CLIENTS='claude'\nCHARTER='core'\nSKILLS='method'\nHOOKS='format'\nMEMORY='none'\n" >"$T/doc15.conf"
+brain apply --profile "$T/doc15.conf" >/dev/null 2>&1
+env -i HOME="$H" PATH="$BIN" TMPDIR="$T" NO_COLOR=1 AGENTS_HOME="$ROOT" BRAIN_PROFILE="$T/doc15.conf" \
+  sh "$ROOT/brain" doctor >"$T/out15ok" 2>&1
+check "brain doctor sain sort en 0" 'grep -q "Diagnostic sain" "$T/out15ok"'
+
+BIN_NOJQ="$T/bin-nojq"
+mkdir -p "$BIN_NOJQ"
+for _f in "$BIN"/*; do
+  [ "$(basename "$_f")" = "jq" ] && continue
+  ln -sf "$_f" "$BIN_NOJQ/$(basename "$_f")"
+done
+printf '#!/bin/sh\nexit 0\n' >"$BIN_NOJQ/apt-get" && chmod +x "$BIN_NOJQ/apt-get"
+if env -i HOME="$H" PATH="$BIN_NOJQ" TMPDIR="$T" NO_COLOR=1 AGENTS_HOME="$ROOT" BRAIN_PROFILE="$T/doc15.conf" \
+  sh "$ROOT/brain" doctor >"$T/out15nojq" 2>&1; then
+  fail "brain doctor sans jq (hooks actifs) doit sortir en 1"
+else
+  check "brain doctor sans jq propose la commande d'installation" 'grep -q "sudo apt install jq" "$T/out15nojq"'
+fi
+
+printf '1\n\n1\n1\n\nrien\n\n' >"$T/ans15"
+env -i HOME="$H" PATH="$BIN_NOJQ" TMPDIR="$T" NO_COLOR=1 AGENTS_HOME="$ROOT" BRAIN_TTY="$T/ans15" \
+  sh "$ROOT/brain" setup --dry-run >"$T/out15setup" 2>&1 </dev/null || true
+check "brain setup sans jq affiche une alerte précoce" 'grep -q "jq absent" "$T/out15setup" && grep -q "sudo apt install jq" "$T/out15setup"'
+
+printf '{json-invalide\n' >"$H/.claude/settings.json"
+if env -i HOME="$H" PATH="$BIN" TMPDIR="$T" NO_COLOR=1 AGENTS_HOME="$ROOT" BRAIN_PROFILE="$T/doc15.conf" \
+  sh "$ROOT/brain" doctor >"$T/out15badjson" 2>&1; then
+  fail "brain doctor avec settings.json corrompu doit sortir en 1"
+else
+  check "brain doctor détecte settings.json corrompu" 'grep -q "JSON corrompu" "$T/out15badjson"'
+fi
+
+echo "── multi-clients étendu (Claude + Codex + Gemini + Cursor + agents)"
+newhome 16
 cat >"$T/mc.conf" <<'EOF'
 CLIENTS='claude codex gemini cursor agents'
 CHARTER='core'
@@ -198,17 +296,17 @@ HOOKS=''
 MEMORY='agent'
 MCP='yes'
 EOF
-brain apply --profile "$T/mc.conf" >"$T/out13" 2>&1 || { cat "$T/out13"; exit 1; }
+brain apply --profile "$T/mc.conf" >"$T/out16" 2>&1 || { cat "$T/out16"; exit 1; }
 check "multi-clients : liens charte créés" '[ -L "$H/.gemini/GEMINI.md" ] && [ -L "$H/.cursor/rules/agent-brain.mdc" ] && [ -L "$H/.config/agents/AGENTS.md" ]'
 check "multi-clients : liens skills créés" '[ -L "$H/.gemini/skills" ] && [ -L "$H/.cursor/skills" ] && [ -L "$H/.config/agents/skills" ]'
 check "multi-clients : CLIENTS_LABEL contient Gemini CLI" 'grep -q "Gemini CLI" "$ROOT/build/AGENTS.md"'
 check "multi-clients : MCP écrit pour Gemini et Cursor" 'jq -e ".mcpServers.obsidian.args[-1] == \"$H/Obsidian/AgentVault\"" "$H/.gemini/settings.json" >/dev/null && jq -e ".mcpServers.obsidian.args[-1] == \"$H/Obsidian/AgentVault\"" "$H/.cursor/mcp.json" >/dev/null'
 cp "$H/.gemini/settings.json" "$T/gem.before"
-brain apply --profile "$T/mc.conf" >"$T/out13b" 2>&1 || { cat "$T/out13b"; exit 1; }
-check "multi-clients : idempotence au second passage" '! grep -q "^✓" "$T/out13b" && cmp -s "$T/gem.before" "$H/.gemini/settings.json"'
+brain apply --profile "$T/mc.conf" >"$T/out16b" 2>&1 || { cat "$T/out16b"; exit 1; }
+check "multi-clients : idempotence au second passage" '! grep -q "^✓" "$T/out16b" && cmp -s "$T/gem.before" "$H/.gemini/settings.json"'
 rm "$H/.gemini/GEMINI.md" && echo "perso" >"$H/.gemini/GEMINI.md"
-brain apply --profile "$T/mc.conf" >"$T/out13c" 2>&1 || { cat "$T/out13c"; exit 1; }
-check "multi-clients : GEMINI.md perso intact sans --force" '[ ! -L "$H/.gemini/GEMINI.md" ] && grep -q "n.est pas géré par brain" "$T/out13c"'
+brain apply --profile "$T/mc.conf" >"$T/out16c" 2>&1 || { cat "$T/out16c"; exit 1; }
+check "multi-clients : GEMINI.md perso intact sans --force" '[ ! -L "$H/.gemini/GEMINI.md" ] && grep -q "n.est pas géré par brain" "$T/out16c"'
 brain apply --force --profile "$T/mc.conf" >/dev/null 2>&1
 check "multi-clients : --force sauvegarde puis relie GEMINI.md" '[ -L "$H/.gemini/GEMINI.md" ] && ls "$H/.gemini/" | grep -q "GEMINI\.md\.bak-"'
 brain apply --profile "$ROOT/profiles/minimal.conf" >/dev/null 2>&1
@@ -217,10 +315,10 @@ brain apply --profile "$T/mc.conf" >/dev/null 2>&1
 echo "perso-cursor" >"$H/.cursor/rules/autre.mdc"
 brain uninstall >/dev/null 2>&1
 check "multi-clients : uninstall retire uniquement les liens owned" '[ ! -e "$H/.gemini/GEMINI.md" ] && [ ! -e "$H/.cursor/rules/agent-brain.mdc" ] && [ ! -e "$H/.config/agents/AGENTS.md" ] && [ -f "$H/.cursor/rules/autre.mdc" ]'
-newhome 14
+newhome 17
 mkdir -p "$H/.gemini"
-brain setup --yes --dry-run >"$T/out14" 2>&1 || { cat "$T/out14"; exit 1; }
-check "détection auto de gemini quand ~/.gemini existe" 'grep -q "Clients.*gemini" "$T/out14"'
+brain setup --yes --dry-run >"$T/out17" 2>&1 || { cat "$T/out17"; exit 1; }
+check "détection auto de gemini quand ~/.gemini existe" 'grep -q "Clients.*gemini" "$T/out17"'
 
 echo
 if [ "$fails" = 0 ]; then echo "tous les tests passent"; else echo "$fails échec(s)" >&2; exit 1; fi

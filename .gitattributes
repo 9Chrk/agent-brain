@@ -2,3 +2,7 @@
 # pour que contentHash de .skill-lock.json reste identique sur macOS, Linux et Windows.
 skills/** -text
 .skill-lock.json text eol=lf
+
+# Protège les personnalisations locales d'un fork lors de `brain upgrade` (fusion avec upstream).
+# `brain apply` et `brain upgrade` activent `merge.ours.driver = true` dans la configuration git locale.
+brain.conf merge=ours
