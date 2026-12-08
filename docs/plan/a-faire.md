@@ -256,8 +256,8 @@ flowchart LR
 ## Vague 2 — Multi-clients, Gestion des skills, Projets & Observabilité (V2)
 
 ### T-015 · Support multi-clients étendu (Gemini CLI, Cursor, agents compatibles `AGENTS.md`)
-- statut : à faire
-- propriétaire : —
+- statut : en revue
+- propriétaire : Jrcanas @ feat/t-015-multi-clients
 - dépend de : —
 - phase : 6
 - critère de fin : `brain setup` et `brain apply` savent détecter, relier et débrancher proprement (`brain uninstall`) des clients supplémentaires (Gemini CLI `~/.gemini/GEMINI.md` + skills, et cible générique `agents` `~/.config/agents/` ou Cursor rules) sans jamais écraser de fichier non géré sans `--force` ; couvert dans `tests/smoke.sh` et `shellcheck` vert
