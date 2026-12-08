@@ -2,6 +2,7 @@
 
 | Id | Tâche | Statut | Date | PR | Notes |
 | --- | --- | --- | --- | --- | --- |
+| T-010 | Téléchargement & mise à jour de `sy` sans compiler Rust (`brain install-sy`, `SYNAPSE_CHANNEL`) | fait | 2026-12-08 | — | Vérification `SHA256SUMS`, protection `.app`, C-004 résolu |
 | T-018 | Commandes projet (`brain project check`, `exempt`, `skip`) + protection `self-protect` | fait | 2026-12-08 | #63 | Module `lib/brain/project.sh` |
 | T-017 | Gestion avancée des skills (`brain skills status/verify/audit/diff`) | fait | 2026-12-08 | #62 | Module `lib/brain/skills_cmd.sh` |
 | T-015 | Support multi-clients étendu (Gemini CLI, Cursor, agents `AGENTS.md`) | fait | 2026-12-08 | #61 | Liens charte, skills & MCP |

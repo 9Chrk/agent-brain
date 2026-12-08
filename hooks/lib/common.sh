@@ -327,9 +327,10 @@ ab_find_sy() {
   for _afs_c in \
     "$HOME/.local/bin/sy" \
     "$HOME/.cargo/bin/sy" \
+    "${SYNAPSE_APP_DIR:+$SYNAPSE_APP_DIR/Contents/MacOS/sy}" \
     "/Applications/Synapse.app/Contents/MacOS/sy" \
     "$HOME/Applications/Synapse.app/Contents/MacOS/sy"; do
-    if [ -x "$_afs_c" ] && [ ! -d "$_afs_c" ]; then
+    if [ -n "$_afs_c" ] && [ -x "$_afs_c" ] && [ ! -d "$_afs_c" ]; then
       printf '%s\n' "$_afs_c"
       return 0
     fi

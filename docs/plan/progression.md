@@ -1,5 +1,11 @@
 # Progression — agent-brain
 
+## 2026-12-08 · `T-010` (`brain install-sy` & canal release vérifié pour `sy`)
+
+- **Fait** : ajout de `brain install-sy`, du paramètre `SYNAPSE_CHANNEL` (`auto` | `release` | `source` | `off`), du module `lib/brain/synapse.sh` pour le téléchargement vérifié obligatoirement par `SHA256SUMS` (`sy_download`, `sy_sha256`, `install_sy_release`) avec installation atomique dans `~/.local/bin/sy`, et de la détection/protection du bundle desktop `Synapse.app` (`sy_managed_by_app` + `SYNAPSE_APP_DIR`) dans `synapse.sh`, `update.sh`, `wiring.sh`, `doctor.sh` et `hooks/lib/common.sh`. Résout le constat `C-004`.
+- **Vérifié** : `sh -n`, `jq empty`, `sh tests/smoke.sh` (groupe 20 offline avec `file://` : install, idempotence, rejet checksum invalide, protection `.app`, `brain update` release), `sh hooks/tests/run.sh` (`shellcheck` inclus) et `sh scripts/skills-audit.sh`.
+- **Suite** : après `Synapse T-006` (`sy mcp`), enchaîner `T-011`, `T-019`, `T-020`, `T-016`, `T-021`, `T-013`, `T-022`.
+
 ## 2026-12-08 · Intégration des PR #56 à #63 (`T-007`, `T-008`, `T-009`, `T-012`, `T-014`, `T-015`, `T-017`, `T-018`)
 
 - **Fait** : résolution des conflits, validation complète et fusion sur `main` des PR #57 (`T-014`), #58 (`T-007`), #59 (`T-008`), #60 (`T-009`), #61 (`T-015`), #62 (`T-017`) et #63 (`T-018`), et synchronisation de `docs/plan/` avec la #56 (`T-012`) déjà mergée (`fait.md`, `phases.md`, `constats.md`, `a-faire.md`).

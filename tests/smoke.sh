@@ -14,7 +14,7 @@ check() { if eval "$2"; then pass "$1"; else fail "$1"; fi; }
 # PATH réduit : ni claude, ni codex, ni sy, pour ne rien toucher de réel.
 BIN="$T/bin"
 mkdir -p "$BIN"
-for t in jq git sed awk grep find sort tr wc cut date mktemp readlink dirname basename cat cp mv rm ln mkdir rmdir ls head tail touch printf sh env nice chmod sha256sum shasum openssl; do
+for t in jq git sed awk grep find sort tr wc cut date mktemp readlink dirname basename cat cp mv rm ln mkdir rmdir ls head tail touch printf sh env nice chmod sha256sum shasum openssl tar gzip uname; do
   p=$(command -v "$t" 2>/dev/null || true)
   [ -n "$p" ] && [ -x "$p" ] && ln -sf "$p" "$BIN/$t"
 done
@@ -377,6 +377,66 @@ check "project skip : ajoute dérogation avec date" 'grep -q "^size-guard : lega
 check "project skip : refuse self-protect" '! brain project skip self-protect "non" -C "$P3" >/dev/null 2>&1'
 brain project skip --clear size-guard -C "$P3" >/dev/null 2>&1
 check "project skip --clear : retire la dérogation" '[ ! -e "$P3/.agent-brain/skip" ]'
+
+echo "── brain install-sy et mise à jour release Synapse (T-010)"
+mkdir -p "$T/fake-bin-src" "$T/fake-release"
+printf '#!/bin/sh\necho "sy v1.0.0-test"\n' >"$T/fake-bin-src/sy"
+chmod +x "$T/fake-bin-src/sy"
+tar -czf "$T/fake-release/sy-linux-x86_64.tar.gz" -C "$T/fake-bin-src" sy
+_sha20=$(if command -v sha256sum >/dev/null 2>&1; then sha256sum "$T/fake-release/sy-linux-x86_64.tar.gz" | awk '{print $1}'; else shasum -a 256 "$T/fake-release/sy-linux-x86_64.tar.gz" | awk '{print $1}'; fi)
+printf '%s  %s\n' "$_sha20" "sy-linux-x86_64.tar.gz" >"$T/fake-release/SHA256SUMS"
+
+newhome 20
+env -i HOME="$H" PATH="$BIN" TMPDIR="$T" NO_COLOR=1 AGENTS_HOME="$ROOT" \
+  SYNAPSE_RELEASE_BASE_URL="file://$T/fake-release" SYNAPSE_PLATFORM="Linux:x86_64" \
+  sh "$ROOT/brain" install-sy >"$T/out20a" 2>&1 || { cat "$T/out20a"; exit 1; }
+check "install-sy : binaire installé et SHA-256 vérifié" '[ -x "$H/.local/bin/sy" ] && "$H/.local/bin/sy" | grep -q "sy v1.0.0-test" && grep -q "SHA-256 vérifié" "$T/out20a"'
+env -i HOME="$H" PATH="$BIN" TMPDIR="$T" NO_COLOR=1 AGENTS_HOME="$ROOT" \
+  SYNAPSE_RELEASE_BASE_URL="file://$T/fake-release" SYNAPSE_PLATFORM="Linux:x86_64" \
+  sh "$ROOT/brain" install-sy >"$T/out20a2" 2>&1 || { cat "$T/out20a2"; exit 1; }
+check "install-sy : second passage idempotent" 'grep -q "déjà à jour" "$T/out20a2"'
+
+printf '%064d  %s\n' 0 "sy-linux-x86_64.tar.gz" >"$T/fake-release/SHA256SUMS"
+if env -i HOME="$H" PATH="$BIN" TMPDIR="$T" NO_COLOR=1 AGENTS_HOME="$ROOT" \
+  SYNAPSE_RELEASE_BASE_URL="file://$T/fake-release" SYNAPSE_PLATFORM="Linux:x86_64" \
+  sh "$ROOT/brain" install-sy >"$T/out20b" 2>&1; then
+  fail "install-sy : doit refuser une empreinte SHA-256 invalide"
+else
+  check "install-sy : empreinte invalide refusée sans écraser l'existant" '"$H/.local/bin/sy" | grep -q "sy v1.0.0-test" && grep -q "SHA-256 invalide" "$T/out20b"'
+fi
+
+printf '%s  %s\n' "$_sha20" "sy-linux-x86_64.tar.gz" >"$T/fake-release/SHA256SUMS"
+mkdir -p "$T/Synapse.app/Contents/MacOS"
+printf '#!/bin/sh\necho "sy app-bundle"\n' >"$T/Synapse.app/Contents/MacOS/sy"
+chmod +x "$T/Synapse.app/Contents/MacOS/sy"
+printf '#!/bin/sh\necho "sy sentinel"\n' >"$H/.local/bin/sy"
+chmod +x "$H/.local/bin/sy"
+env -i HOME="$H" PATH="$BIN" TMPDIR="$T" NO_COLOR=1 AGENTS_HOME="$ROOT" \
+  SYNAPSE_RELEASE_BASE_URL="file://$T/fake-release" SYNAPSE_PLATFORM="Linux:x86_64" \
+  SYNAPSE_APP_DIR="$T/Synapse.app" \
+  sh "$ROOT/brain" install-sy >"$T/out20c" 2>&1 || { cat "$T/out20c"; exit 1; }
+check "install-sy : bundle .app respecté sans écrasement" '"$H/.local/bin/sy" | grep -q "sy sentinel" && "$T/Synapse.app/Contents/MacOS/sy" | grep -q "sy app-bundle" && grep -q "app desktop Synapse" "$T/out20c"'
+
+printf '#!/bin/sh\necho "sy v2.0.0-test"\n' >"$T/fake-bin-src/sy"
+chmod +x "$T/fake-bin-src/sy"
+tar -czf "$T/fake-release/sy-linux-x86_64.tar.gz" -C "$T/fake-bin-src" sy
+_sha20v2=$(if command -v sha256sum >/dev/null 2>&1; then sha256sum "$T/fake-release/sy-linux-x86_64.tar.gz" | awk '{print $1}'; else shasum -a 256 "$T/fake-release/sy-linux-x86_64.tar.gz" | awk '{print $1}'; fi)
+printf '%s  %s\n' "$_sha20v2" "sy-linux-x86_64.tar.gz" >"$T/fake-release/SHA256SUMS"
+
+newhome 20u
+mkdir -p "$T/wt20"
+for d in .gitattributes brain brain.conf lib charter modules skills templates rules hooks vault-templates profiles scripts; do cp -R "$ROOT/$d" "$T/wt20/"; done
+git -C "$T/wt20" init -q -b main && git -C "$T/wt20" add -A
+git -C "$T/wt20" -c user.email=u@e -c user.name=Test commit -q -m "seed update 20"
+git clone -q --bare "$T/wt20" "$T/orig20.git"
+git clone -q "$T/orig20.git" "$H/.agents"
+printf "CLIENTS='claude'\nCHARTER='core'\nSKILLS='method'\nHOOKS='synapse'\nMEMORY='agent'\nSYNAPSE_SRC=''\nSYNAPSE_CHANNEL='auto'\n" >"$T/up20.conf"
+env -i HOME="$H" PATH="$BIN" TMPDIR="$T" NO_COLOR=1 AGENTS_HOME="$H/.agents" \
+  sh "$H/.agents/brain" apply --profile "$T/up20.conf" >/dev/null 2>&1
+env -i HOME="$H" PATH="$BIN" TMPDIR="$T" NO_COLOR=1 AGENTS_HOME="$H/.agents" BRAIN_PROFILE="$T/up20.conf" \
+  SYNAPSE_RELEASE_BASE_URL="file://$T/fake-release" SYNAPSE_PLATFORM="Linux:x86_64" \
+  sh "$H/.agents/brain" update >"$T/out20d" 2>&1 || { cat "$T/out20d"; exit 1; }
+check "brain update : canal auto installe sy release quand SYNAPSE_SRC est vide" '[ -x "$H/.local/bin/sy" ] && "$H/.local/bin/sy" | grep -q "sy v2.0.0-test" && grep -q "SHA-256 vérifié" "$H/.local/state/agent-brain/update-note"'
 
 echo
 if [ "$fails" = 0 ]; then echo "tous les tests passent"; else echo "$fails échec(s)" >&2; exit 1; fi
