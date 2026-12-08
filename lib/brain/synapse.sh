@@ -192,3 +192,26 @@ cmd_install_sy() {
   load_profile >/dev/null 2>&1 || defaults
   install_sy_release direct
 }
+
+# sy_bin_path : retourne le chemin exécutable de sy (SY_BIN, PATH, ~/.local/bin, ~/.cargo/bin ou .app).
+sy_bin_path() {
+  if [ -n "${SY_BIN:-}" ]; then
+    [ -x "$SY_BIN" ] && [ ! -d "$SY_BIN" ] && { printf '%s' "$SY_BIN"; return 0; }
+    have "$SY_BIN" && { command -v "$SY_BIN"; return 0; }
+    return 1
+  fi
+  have sy && { _sbp=$(command -v sy); [ ! -d "$_sbp" ] && { printf '%s' "$_sbp"; return 0; }; }
+  for _sbp_c in "$HOME/.local/bin/sy" "$HOME/.cargo/bin/sy" \
+    "${SYNAPSE_APP_DIR:+$SYNAPSE_APP_DIR/Contents/MacOS/sy}" \
+    "/Applications/Synapse.app/Contents/MacOS/sy" \
+    "$HOME/Applications/Synapse.app/Contents/MacOS/sy"; do
+    [ -n "$_sbp_c" ] && [ -x "$_sbp_c" ] && [ ! -d "$_sbp_c" ] && { printf '%s' "$_sbp_c"; return 0; }
+  done
+  return 1
+}
+
+# sy_supports_mcp : vrai (0) si le binaire sy expose le serveur MCP natif (`sy mcp`).
+sy_supports_mcp() {
+  _ssm_sy=$(sy_bin_path) || return 1
+  "$_ssm_sy" mcp --help >/dev/null 2>&1
+}

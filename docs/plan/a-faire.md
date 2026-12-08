@@ -67,29 +67,6 @@ flowchart LR
 
 ## À faire
 
-### T-011 · Basculer le câblage MCP vers `sy mcp` natif (avec fallback `mcp-obsidian`)
-- statut : à faire
-- propriétaire : —
-- dépend de : Synapse T-006 (`sy mcp`)
-- phase : 6
-- critère de fin : `brain apply` branche le serveur MCP natif `synapse` (`sy mcp`) dans Claude Code et Codex dès que `sy` supporte `mcp`, garde le fallback `npx -y mcp-obsidian` quand `sy` est absent, met à jour la charte et `rules/obsidian.md`, et `tests/smoke.sh` valide les deux modes
-- notes : élimine la dépendance à Node.js/`npx`, apporte la recherche FTS5/hybride et sécurise les écritures via `WritePlan`
-
-**Plan d’implémentation** :
-1. **Détection** (`lib/brain/wiring.sh`) : fonction `sy_supports_mcp()` qui trouve le binaire `sy` et teste `"$sy_bin" mcp --help >/dev/null 2>&1`.
-2. **Câblage MCP** (`lib/brain/wiring.sh`) :
-   - Dans `setup_mcp()` :
-     - Si `sy_supports_mcp` est vrai (et `MCP=yes`) : enregistrer un serveur MCP unique `synapse` (`claude mcp add -s user synapse -- <sy_bin> mcp`, et `[mcp_servers.synapse]` dans `~/.codex/config.toml` avec `command = "<sy_bin>"` et `args = ["mcp"]`). Ne plus exiger `npx` ni afficher d’avertissement Node.js !
-     - Si d’anciens serveurs `obsidian` / `personal-vault` (`npx -y mcp-obsidian`) posés par `brain` existent encore lors de la migration, proposer/nettoyer proprement ou documenter la transition sans supprimer de serveur perso inconnu.
-     - Si `sy` est absent ou trop ancien : conserver le fallback actuel `mcp-obsidian` avec un indice clair.
-   - Dans `setup_screen` (écran 11 dans `lib/brain/commands.sh`), adapter le libellé : proposer le MCP natif `synapse` quand `sy` est présent (zéro Node requis), sinon `mcp-obsidian`.
-3. **Charte et règles** (`charter/40-obsidian.md`, `charter/60-synapse.md`, `rules/obsidian.md`) :
-   - Indiquer aux agents d’utiliser en priorité les outils MCP `synapse` (`search_memory`, `get_project_context`, `read_note`, `propose_note`) plutôt que l’écriture brute de fichiers ou `mcp-obsidian`.
-   - Rappeler que `propose_note` passe par `WritePlan` / `sy-vault` (masquage secrets + undo).
-4. **Tests** (`tests/smoke.sh`) : simuler un faux binaire `sy` répondant à `mcp --help` → vérifier l’ajout de `[mcp_servers.synapse]` pour Codex et l’appel `claude mcp add` mocké ; tester ensuite sans `sy` → vérifier le fallback `mcp-obsidian`.
-
----
-
 ### T-013 · `install.sh` fork-aware (sans `--depth 1`) + guide unifié « Démarrer en 5 minutes »
 - statut : à faire
 - propriétaire : —

@@ -1,6 +1,6 @@
 # Obsidian : Synapse automatique, écriture manuelle annoncée
 
-Deux niveaux de mémoire seulement : **ma mémoire native** (comment travailler avec le développeur) et **les coffres** (stockage partagé). Synapse, le MCP `obsidian` / `personal-vault` ou les fichiers ne sont que des accès au même contenu.
+Deux niveaux de mémoire seulement : **ma mémoire native** (comment travailler avec le développeur) et **les coffres** (stockage partagé). Le serveur MCP natif `synapse` (`sy mcp`), `sy`, ou en repli `mcp-obsidian` / fichiers directs donnent tous accès au même contenu.
 
 ## 1. Capture automatique (rien à faire)
 
@@ -10,11 +10,11 @@ Deux niveaux de mémoire seulement : **ma mémoire native** (comment travailler 
 
 ## 2. Lire avant de concevoir
 
-Avant une architecture ou un bug complexe, je cherche dans les coffres (MCP `obsidian`, en commençant par `00-Index/MEMORY.md`, ou `sy`) si un pattern, une config d'API ou un runbook existe déjà.
+Avant une architecture ou un bug complexe, je cherche dans les coffres en priorité via le MCP natif `synapse` (`search_memory`, `get_project_context`, `list_notes`, `read_note`) ou `sy search`, sinon via `00-Index/MEMORY.md` / `mcp-obsidian`.
 
 ## 3. Écrire à la main : seulement si la capture ne suffit pas, et jamais en silence
 
-J'écris moi-même (MCP `obsidian` / `personal-vault`, ou outils `sy`) uniquement quand une information utile échappe à la capture automatique : décision d'architecture importante, runbook de debug, préférence durable du développeur, notion de cours.
+J'écris moi-même en priorité via `propose_note` du MCP natif `synapse` (`WritePlan` / `sy-vault`, masquage des secrets et annulation `sy undo` garantis ; jamais d'écriture brute si `synapse` est disponible), sinon via `mcp-obsidian` / fichiers directs, uniquement quand une information utile échappe à la capture automatique : décision d'architecture importante, runbook de debug, préférence durable du développeur, notion de cours.
 
 **Jamais en silence** : je dis que j'écris, **où**, et je **montre** ce que j'ai écrit.
 

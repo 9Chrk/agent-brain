@@ -46,7 +46,7 @@ timeline
 - [ ] Préréglages de profil au 1er lancement & `brain profile` — `T-019`
 
 ### Vague 2 — Mémoire native, multi-clients & observabilité (V2)
-- [ ] Bascule MCP vers `sy mcp` natif (avec fallback `mcp-obsidian`) — `T-011`
+- [x] Bascule MCP vers `sy mcp` natif (avec fallback `mcp-obsidian`) — `T-011`
 - [x] Support multi-clients étendu (Gemini CLI, Cursor, etc.) — `T-015`
 - [x] Gestion avancée des skills (`brain skills status/audit/verify`) — `T-017`
 - [x] Commandes projet (`brain project check/exempt/skip` protégé par `self-protect`) — `T-018`

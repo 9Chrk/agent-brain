@@ -60,10 +60,79 @@ mcp_gemini() { mcp_json_merge "$GEMINI_HOME/settings.json" "Gemini" "$1" "$2"; }
 mcp_cursor() { mcp_json_merge "$CURSOR_DIR/mcp.json" "Cursor" "$1" "$2"; }
 mcp_agents() { skip "MCP non géré automatiquement pour la cible générique agents (configure mcp-obsidian dans ton outil)"; }
 
+# mcp_claude_synapse SY_PATH : branche le serveur MCP natif synapse (`sy mcp`) dans Claude Code.
+mcp_claude_synapse() {
+  have claude || { warn "CLI claude introuvable : serveur MCP synapse non ajouté (claude mcp add -s user synapse -- $1 mcp)"; return; }
+  _mcs_cmd="" _mcs_args=""
+  if [ -f "$HOME/.claude.json" ] && have jq; then
+    _mcs_cmd=$(jq -r '.mcpServers.synapse.command // empty' "$HOME/.claude.json" 2>/dev/null || true)
+    _mcs_args=$(jq -r '(.mcpServers.synapse.args // []) | join(" ")' "$HOME/.claude.json" 2>/dev/null || true)
+  fi
+  if [ "$_mcs_cmd" = "$1" ] && [ "$_mcs_args" = "mcp" ]; then skip "MCP Claude synapse déjà branché"; return; fi
+  if [ "$DRY" = 1 ]; then say "${D}[dry-run] brancherait le MCP Claude synapse → $1 mcp${N}"; return; fi
+  if [ -n "$_mcs_cmd" ]; then
+    say "  MCP Claude synapse mis à jour"
+    claude mcp remove -s user synapse >/dev/null 2>&1 || true
+  fi
+  claude mcp add -s user synapse -- "$1" mcp >/dev/null && ok "MCP Claude synapse → $(tilde "$1") mcp"
+  if [ -f "$HOME/.claude.json" ] && have jq && jq -e '.mcpServers | (has("obsidian") or has("personal-vault"))' "$HOME/.claude.json" >/dev/null 2>&1; then
+    say "  • anciens serveurs mcp-obsidian détectés : claude mcp remove -s user obsidian personal-vault (si inutiles)"
+  fi
+}
+
+# mcp_codex_synapse SY_PATH : ajoute [mcp_servers.synapse] dans config.toml de Codex.
+mcp_codex_synapse() {
+  _cfg="$CODEX_DIR/config.toml"
+  if [ -f "$_cfg" ] && grep -q '^\[mcp_servers\.synapse\]' "$_cfg"; then
+    if awk '$0=="[mcp_servers.synapse]"{f=1;next} /^\[/{f=0} f' "$_cfg" | grep -qF "\"$1\"" &&
+      awk '$0=="[mcp_servers.synapse]"{f=1;next} /^\[/{f=0} f' "$_cfg" | grep -qF '"mcp"'; then
+      skip "MCP Codex synapse déjà branché"
+    else
+      warn "MCP Codex synapse existe dans $(tilde "$_cfg") avec une autre config : pointe vers \"$1\" args = [\"mcp\"]"
+    fi
+    return
+  fi
+  if [ "$DRY" = 1 ]; then say "${D}[dry-run] ajouterait [mcp_servers.synapse] à $(tilde "$_cfg")${N}"; return; fi
+  mkdir -p "$CODEX_DIR"
+  printf '\n[mcp_servers.synapse]\ncommand = "%s"\nargs = ["mcp"]\n' "$1" >>"$_cfg"
+  ok "MCP Codex synapse → $(tilde "$1") mcp"
+}
+
+# mcp_json_merge_synapse FICHIER LABEL SY_PATH : fusionne mcpServers.synapse dans une config JSON.
+mcp_json_merge_synapse() {
+  _mjs_f=$1 _mjs_lb=$2 _mjs_s=$3
+  if ! have jq; then warn "jq absent : MCP $_mjs_lb synapse non configuré dans $(tilde "$_mjs_f")"; return 0; fi
+  if [ -f "$_mjs_f" ] && jq -e --arg s "$_mjs_s" '(.mcpServers.synapse.command == $s) and (.mcpServers.synapse.args == ["mcp"])' "$_mjs_f" >/dev/null 2>&1; then
+    skip "MCP $_mjs_lb synapse déjà branché"; return 0
+  fi
+  if [ "$DRY" = 1 ]; then say "${D}[dry-run] brancherait le MCP $_mjs_lb synapse → $_mjs_s mcp${N}"; return 0; fi
+  _mjs_src=$_mjs_f; [ -f "$_mjs_f" ] || _mjs_src=/dev/null
+  _mjs_new=$( { [ "$_mjs_src" = /dev/null ] && echo '{}' || cat "$_mjs_src"; } |
+    jq --arg s "$_mjs_s" '.mcpServers = ((.mcpServers // {}) + {"synapse": {command: $s, args: ["mcp"]}})') || {
+    warn "$(tilde "$_mjs_f") n'est pas un JSON valide : MCP $_mjs_lb synapse non ajouté"; return 0
+  }
+  mkdir -p "$(dirname "$_mjs_f")"
+  [ -f "$_mjs_f" ] && cp "$_mjs_f" "$_mjs_f.bak-$STAMP"
+  printf '%s\n' "$_mjs_new" >"$_mjs_f"
+  ok "MCP $_mjs_lb synapse → $(tilde "$_mjs_s") mcp"
+}
+
+# mcp_gemini_synapse SY_PATH : branche synapse dans Gemini CLI.
+mcp_gemini_synapse() { mcp_json_merge_synapse "$GEMINI_HOME/settings.json" "Gemini" "$1"; }
+# mcp_cursor_synapse SY_PATH : branche synapse dans Cursor.
+mcp_cursor_synapse() { mcp_json_merge_synapse "$CURSOR_DIR/mcp.json" "Cursor" "$1"; }
+# mcp_agents_synapse SY_PATH : indique comment configurer synapse sur AGENTS.md générique.
+mcp_agents_synapse() { skip "MCP natif disponible pour agents : $1 mcp (serveur « synapse »)"; }
+
+# setup_mcp : configure les serveurs MCP (sy mcp natif prioritaire, sinon repli mcp-obsidian).
 setup_mcp() {
   [ "$MCP" = yes ] && [ "$MEMORY" != none ] || return 0
   title "Serveurs MCP"
-  have npx || warn "npx introuvable : installe Node.js pour que mcp-obsidian démarre"
+  if _sm_sy=$(sy_bin_path) && sy_supports_mcp; then
+    for _cl in $CLIENTS; do "mcp_${_cl}_synapse" "$_sm_sy"; done
+    return 0
+  fi
+  have npx || warn "npx introuvable : installe Node.js ou Synapse (« brain install-sy » pour le MCP natif sans Node)"
   for _cl in $CLIENTS; do
     "mcp_$_cl" obsidian "$OBSIDIAN_HOME/$AGENT_VAULT"
     [ "$MEMORY" = agent+personal ] && "mcp_$_cl" personal-vault "$OBSIDIAN_HOME/$PERSONAL_VAULT"
@@ -90,16 +159,7 @@ hook_scripts() { # hook_scripts [GROUPE] : scripts cités par les gabarits
     while IFS= read -r _s; do [ -z "${1:-}" ] || [ "$(hook_group "$_s")" = "$1" ] && printf '%s\n' "$_s"; done
   return 0
 }
-sy_present() {
-  have "${SY_BIN:-sy}" && return 0
-  for _sp_c in "$HOME/.local/bin/sy" "$HOME/.cargo/bin/sy" \
-    "${SYNAPSE_APP_DIR:+$SYNAPSE_APP_DIR/Contents/MacOS/sy}" \
-    "/Applications/Synapse.app/Contents/MacOS/sy" \
-    "$HOME/Applications/Synapse.app/Contents/MacOS/sy"; do
-    [ -n "$_sp_c" ] && [ -x "$_sp_c" ] && [ ! -d "$_sp_c" ] && return 0
-  done
-  return 1
-}
+sy_present() { sy_bin_path >/dev/null 2>&1; }
 
 hooks_json() { # hooks_json claude|codex : objet JSON des hooks retenus (jq requis)
   _tpl=$(hook_template "$1")
@@ -168,7 +228,7 @@ next_steps() {
   has_word "$CLIENTS" gemini && ! have gemini && say "  - Gemini CLI : npm install -g @google/gemini-cli"
   has_word "$HOOKS" synapse && ! sy_present && say "  - Synapse (sy) : $(tilde "$BRAIN_DIR")/brain install-sy  (ou https://github.com/9Chrk/synapse)"
   { has_word "$SKILLS" web || [ "$SKILLS" = all ]; } && ! have agent-browser && say "  - agent-browser : npm install -g agent-browser && agent-browser install"
-  [ "$MCP" = yes ] && ! have npx && say "  - Node.js (npx) pour mcp-obsidian"
+  [ "$MCP" = yes ] && ! sy_supports_mcp && ! have npx && say "  - Node.js (npx) pour mcp-obsidian (ou « $(tilde "$BRAIN_DIR")/brain install-sy » pour MCP natif)"
   say "  - Modifier un choix : $(tilde "$BRAIN_DIR")/brain setup   ·   après un git pull à la main : $(tilde "$BRAIN_DIR")/brain apply (le démarrage de session lance brain update seul)"
   if [ -n "$WARNINGS" ]; then printf '\n%sÀ regarder :%s\n%s' "$Y" "$N" "$WARNINGS"; fi
 }

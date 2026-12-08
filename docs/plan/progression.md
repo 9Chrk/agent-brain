@@ -1,5 +1,11 @@
 # Progression — agent-brain
 
+## 2026-12-08 · `T-011` (Bascule MCP vers `sy mcp` natif avec repli `mcp-obsidian`)
+
+- **Fait** : ajout de `sy_bin_path()` / `sy_supports_mcp()` (`lib/brain/synapse.sh`), câblage du serveur MCP natif `synapse` (`sy mcp`) pour Claude Code, Codex, Gemini CLI et Cursor dans `lib/brain/wiring.sh` avec repli automatique sur `mcp-obsidian`, mise à jour du libellé `setup_screen` (`commands.sh`) et de la charte (`charter/40-obsidian.md`, `charter/60-synapse.md`, `rules/obsidian.md`).
+- **Vérifié** : `wc -l`, `sh -n`, `jq empty`, `sh tests/smoke.sh` (groupe 21 : `sy mcp` natif + idempotence + repli `mcp-obsidian`), `sh hooks/tests/run.sh` (`shellcheck` inclus) et `sh scripts/skills-audit.sh`.
+- **Suite** : enchaîner `T-019`, `T-020`, `T-016`, `T-021`, `T-013`, `T-022`.
+
 ## 2026-12-08 · `T-010` (`brain install-sy` & canal release vérifié pour `sy`)
 
 - **Fait** : ajout de `brain install-sy`, du paramètre `SYNAPSE_CHANNEL` (`auto` | `release` | `source` | `off`), du module `lib/brain/synapse.sh` pour le téléchargement vérifié obligatoirement par `SHA256SUMS` (`sy_download`, `sy_sha256`, `install_sy_release`) avec installation atomique dans `~/.local/bin/sy`, et de la détection/protection du bundle desktop `Synapse.app` (`sy_managed_by_app` + `SYNAPSE_APP_DIR`) dans `synapse.sh`, `update.sh`, `wiring.sh`, `doctor.sh` et `hooks/lib/common.sh`. Résout le constat `C-004`.
