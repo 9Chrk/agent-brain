@@ -346,5 +346,37 @@ rm -rf "$R3/skills/grilling"
 check "skill orpheline dans verrou : verify échoue" '! bsk skills verify >"$T/skv3" 2>&1 && grep -q "grilling" "$T/skv3" && grep -q "orpheline" "$T/skv3"'
 check "skill orpheline dans verrou : status la signale" 'bsk skills status >"$T/sk4" 2>&1 && grep -q "grilling" "$T/sk4"'
 
+echo "── brain project (check, exempt, skip)"
+newhome 19
+P1="$T/proj-ok"
+mkdir -p "$P1/docs/plan" "$P1/docs/design" "$P1/src"
+printf 'CMD_CHECK: `true`\n' >"$P1/AGENTS.md"
+ln -s AGENTS.md "$P1/CLAUDE.md"
+printf -- '---\nphase: 2\n---\n' >"$P1/docs/plan/phases.md"
+printf -- '---\nstatus: validée\n---\n' >"$P1/docs/design/DA.md"
+printf 'echo ok\n' >"$P1/src/run.sh"
+check "project check : projet conforme sort en 0" 'brain project check "$P1" >"$T/pr1" 2>&1 && grep -q "Score : 5/5" "$T/pr1"'
+
+P2="$T/proj-light"
+mkdir -p "$P2/docs/plan"
+printf 'CMD_CHECK=true\n' >"$P2/AGENTS.md"
+ln -s AGENTS.md "$P2/CLAUDE.md"
+printf -- '---\nphase: 1\nmode: leger\n---\n' >"$P2/docs/plan/phases.md"
+check "project check : mode léger sans DA.md sort en 0" 'brain project check "$P2" >"$T/pr2" 2>&1 && grep -q "Score : 4/4" "$T/pr2"'
+
+P3="$T/proj-bad"
+mkdir -p "$P3"
+awk 'BEGIN { for (i = 1; i <= 320; i++) print "echo line_" i }' >"$P3/big.sh"
+check "project check : projet incomplet + >300 lignes échoue" '! brain project check "$P3" >"$T/pr3" 2>&1 && grep -q "AGENTS.md" "$T/pr3" && grep -q "big.sh" "$T/pr3"'
+brain project exempt "prototype jetable" -C "$P3" >"$T/pr4" 2>&1
+check "project exempt : crée .agent-brain/exempt et check passe" 'grep -q "prototype jetable" "$P3/.agent-brain/exempt" && brain project check "$P3" >"$T/pr4b" 2>&1'
+brain project exempt --remove -C "$P3" >/dev/null 2>&1
+check "project exempt --remove : retire le marqueur" '[ ! -e "$P3/.agent-brain/exempt" ]'
+brain project skip size-guard "legacy temporaire" -C "$P3" >/dev/null 2>&1
+check "project skip : ajoute dérogation avec date" 'grep -q "^size-guard : legacy temporaire  # " "$P3/.agent-brain/skip" && brain project skip --list -C "$P3" | grep -q "size-guard"'
+check "project skip : refuse self-protect" '! brain project skip self-protect "non" -C "$P3" >/dev/null 2>&1'
+brain project skip --clear size-guard -C "$P3" >/dev/null 2>&1
+check "project skip --clear : retire la dérogation" '[ ! -e "$P3/.agent-brain/skip" ]'
+
 echo
 if [ "$fails" = 0 ]; then echo "tous les tests passent"; else echo "$fails échec(s)" >&2; exit 1; fi

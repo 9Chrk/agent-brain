@@ -311,8 +311,8 @@ flowchart LR
 ---
 
 ### T-018 · Commandes projet (`brain project check`, `exempt`, `skip`)
-- statut : à faire
-- propriétaire : —
+- statut : en revue
+- propriétaire : Jrcanas @ feat/t-018-brain-project
 - dépend de : —
 - phase : 6
 - critère de fin : `brain project check [dir]` audite en lecture seule la conformité d’un projet au cadre (`AGENTS.md`, `CMD_CHECK`, `docs/plan/`, `docs/design/DA.md`, exemption, hooks actifs, absence de fichiers > seuil) ; `brain project exempt "raison"` et `brain project skip <hook> "raison"` gèrent `.agent-brain/exempt` et `.agent-brain/skip` proprement côté humain tout en restant bloqués pour les agents par `self-protect.sh` ; tests verts dans `tests/smoke.sh` et `hooks/tests/run.sh`
