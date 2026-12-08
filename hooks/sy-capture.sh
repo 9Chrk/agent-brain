@@ -6,6 +6,9 @@
 #   usage (Codex)  : sh ~/.agents/hooks/sy-capture.sh --client codex Stop
 [ -n "${SY_CHILD:-}${KB_CAPTURE_CHILD:-}" ] && exit 0 # agent enfant : pas de boucle
 
+# Source les utilitaires communs sans appeler ab_init (stdin doit rester intact pour `sy capture`).
+. "$(dirname "$0")/lib/common.sh"
+
 CLIENT="${SY_HOOK_CLIENT:-claude}"
 EVENT=""
 while [ $# -gt 0 ]; do
@@ -66,27 +69,7 @@ append_diag() {
   return 0
 }
 
-SY=""
-if [ -n "${SY_BIN:-}" ]; then
-  if [ -x "$SY_BIN" ] && [ ! -d "$SY_BIN" ]; then
-    SY="$SY_BIN"
-  elif command -v "$SY_BIN" >/dev/null 2>&1; then
-    SY=$(command -v "$SY_BIN")
-  fi
-else
-  if command -v sy >/dev/null 2>&1; then
-    SY=$(command -v sy)
-  else
-    for cand in "$HOME/.local/bin/sy" "$HOME/.cargo/bin/sy"; do
-      if [ -x "$cand" ] && [ ! -d "$cand" ]; then
-        SY="$cand"
-        break
-      fi
-    done
-  fi
-fi
-
-if [ -z "$SY" ]; then
+if ! SY=$(ab_find_sy); then
   append_diag "binary_missing"
   exit 0
 fi
@@ -99,10 +82,16 @@ if [ "$LOG_FILE" != "/dev/null" ]; then
   fi
 fi
 
+CAPTURE_TIMEOUT="${SY_CAPTURE_TIMEOUT:-2}"
+SY_HOOK_CLIENT="$CLIENT"
+export SY_HOOK_CLIENT
+
 if [ -n "$ERR_TMP" ]; then
-  SY_HOOK_CLIENT="$CLIENT" "$SY" capture --hook --event "$EVENT" 2>"$ERR_TMP"
+  ab_timeout "$CAPTURE_TIMEOUT" "$SY" capture --hook --event "$EVENT" 2>"$ERR_TMP"
   RC=$?
-  if [ "$RC" -ne 0 ]; then
+  if [ "$RC" -eq 124 ]; then
+    append_diag "capture_timeout" "timeout=${CAPTURE_TIMEOUT}s"
+  elif [ "$RC" -ne 0 ]; then
     append_diag "exec_error" "exit=$RC"
   elif [ -s "$ERR_TMP" ]; then
     _msg=$(head -n 1 "$ERR_TMP" 2>/dev/null | tr '\r\n\t' '   ' | cut -c1-160)
@@ -110,11 +99,17 @@ if [ -n "$ERR_TMP" ]; then
   fi
   rm -f "$ERR_TMP" 2>/dev/null || true
 else
-  SY_HOOK_CLIENT="$CLIENT" "$SY" capture --hook --event "$EVENT" 2>/dev/null || true
+  ab_timeout "$CAPTURE_TIMEOUT" "$SY" capture --hook --event "$EVENT" 2>/dev/null
+  RC=$?
+  if [ "$RC" -eq 124 ]; then
+    append_diag "capture_timeout" "timeout=${CAPTURE_TIMEOUT}s"
+  elif [ "$RC" -ne 0 ]; then
+    append_diag "exec_error" "exit=$RC"
+  fi
 fi
 
 # Sans app ni daemon : SY_CAPTURE_RUN=1 traite la file en arrière-plan.
 if [ "${SY_CAPTURE_RUN:-0}" = "1" ]; then
-  nohup "$SY" run --max 5 >/dev/null 2>&1 &
+  nohup "$SY" run --max 5 </dev/null >/dev/null 2>&1 &
 fi
 exit 0
