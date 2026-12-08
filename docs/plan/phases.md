@@ -37,19 +37,19 @@ timeline
 - [x] Mise à jour automatique au démarrage (`T-005`) et socle `brain.conf` fork-friendly (`T-006`)
 
 ### Vague 1 — Fork zéro friction & autonomie (V1)
-- [ ] Écran d’appropriation du fork (`brain.conf` interactif) dans `brain setup` — `T-007`
-- [ ] Protection `.gitattributes` + `brain upgrade` (synchro upstream + notif douce) — `T-008`
-- [ ] Commande `brain doctor` + vérification guidée des prérequis (`jq`, etc.) — `T-009`
+- [x] Écran d’appropriation du fork (`brain.conf` interactif) dans `brain setup` — `T-007`
+- [x] Protection `.gitattributes` + `brain upgrade` (synchro upstream + notif douce) — `T-008`
+- [x] Commande `brain doctor` + vérification guidée des prérequis (`jq`, etc.) — `T-009`
 - [ ] Téléchargement & mise à jour de `sy` précompilé (vérifié `SHA256SUMS`, sans Rust) — `T-010`
-- [ ] Nettoyage complet des dernières références personnelles + garde-fou d’audit — `T-012`
-- [ ] Audit & robustesse multi-plateformes des hooks (`ab_find_sy`, `update-note` atomique) — `T-014`
+- [x] Nettoyage complet des dernières références personnelles + garde-fou d’audit — `T-012`
+- [x] Audit & robustesse multi-plateformes des hooks (`ab_find_sy`, `update-note` atomique) — `T-014`
 - [ ] Préréglages de profil au 1er lancement & `brain profile` — `T-019`
 
 ### Vague 2 — Mémoire native, multi-clients & observabilité (V2)
 - [ ] Bascule MCP vers `sy mcp` natif (avec fallback `mcp-obsidian`) — `T-011`
-- [ ] Support multi-clients étendu (Gemini CLI, Cursor, etc.) — `T-015`
-- [ ] Gestion avancée des skills (`brain skills status/audit/verify`) — `T-017`
-- [ ] Commandes projet (`brain project check/exempt/skip` protégé par `self-protect`) — `T-018`
+- [x] Support multi-clients étendu (Gemini CLI, Cursor, etc.) — `T-015`
+- [x] Gestion avancée des skills (`brain skills status/audit/verify`) — `T-017`
+- [x] Commandes projet (`brain project check/exempt/skip` protégé par `self-protect`) — `T-018`
 - [ ] Observabilité locale des hooks (`brain stats`, zéro contenu) — `T-020`
 
 ### Vague 3 — Multi-OS & durcissement (V3)

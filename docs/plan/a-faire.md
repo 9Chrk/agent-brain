@@ -67,74 +67,6 @@ flowchart LR
 
 ## À faire
 
-### T-007 · Écran d’appropriation du fork dans `brain setup` (`brain.conf` interactif)
-- statut : en revue
-- propriétaire : Jrcanas @ feat/t-007-fork-setup
-- dépend de : —
-- phase : 6
-- critère de fin : `brain setup` détecte un fork (ou des valeurs par défaut `9Chrk`/`Jawad` hors dépôt d’origine), propose un écran pour éditer `brain.conf` sans ouvrir d’éditeur, conserve `9chrk-` dans `HOUSE_SKILL_PREFIXES`, n’écrase rien en `--dry-run`, et `tests/smoke.sh` couvre le parcours complet
-- notes : évite qu’un ami garde `GITHUB_USER="9Chrk"` et `EXEMPT_PATHS="*/ULB/*"` après son fork
-
-**Plan d’implémentation** :
-1. **Détection** (`lib/brain/profile.sh`) : ajouter une fonction `is_fork_unconfigured()` qui retourne vrai si :
-   - `git -C "$AGENTS_HOME" remote get-url origin` ne contient pas `9Chrk/agent-brain` (ou si la variable de test `BRAIN_FORCE_FORK_SCREEN=1` est posée), **et**
-   - `brain.conf` contient encore `GITHUB_USER="9Chrk"` ou `AUTHOR_NAME="Jawad"`.
-2. **Écran dédié** (`lib/brain/commands.sh`) : insérer un écran conditionnel (`SHOWN=0` si non applicable) au début de `setup_screen` (après `first_run_intro`) demandant :
-   - `GITHUB_USER` (pré-rempli depuis l’URL `origin` si c’est un dépôt GitHub `github.com/<user>/...` !),
-   - `AUTHOR_NAME` (pré-rempli depuis `git config user.name`),
-   - `NEW_SKILL_PREFIX` (ex. `<user_minuscule>-`, vide = garder `9chrk-`),
-   - `EXEMPT_PATHS` (par défaut vide ou `*/cours/*:*/tp-*`, jamais `*/ULB/*` sur un fork).
-3. **Écriture sûre** (`lib/brain/steps.sh`) : fonction `write_brain_conf()` qui écrit `brain.conf` proprement (commentaires préservés, guillemets sûrs) en garantissant que `HOUSE_SKILL_PREFIXES` garde toujours `9chrk-` + le nouveau préfixe (pour ne jamais casser `scripts/skills-audit.sh`). Respecter `DRY=1`.
-4. **Commit optionnel** : proposer (oui/non, défaut non en `--yes`) un commit local `chore: personnalise brain.conf pour <GITHUB_USER>` sur la branche courante afin que la synchro multi-machines propage le fichier dès le premier `git push`.
-5. **Tests** : ajouter un scénario dans `tests/smoke.sh` simulant un fork (remote `origin` factice `https://github.com/alex/agent-brain.git`) qui vérifie que `brain.conf` est mis à jour, que `HOUSE_SKILL_PREFIXES` contient `9chrk- alex-` et que `scripts/skills-audit.sh` reste vert.
-
----
-
-### T-008 · Protéger les personnalisations d’un fork et ajouter `brain upgrade` (synchro upstream)
-- statut : en revue
-- propriétaire : Jrcanas @ feat/t-008-brain-upgrade
-- dépend de : —
-- phase : 6
-- critère de fin : `.gitattributes` protège `brain.conf` ; `brain upgrade` récupère et fusionne `upstream/main` proprement puis relance `brain apply` ; `brain update` signale (sans jamais fusionner seul) les nouveaux commits disponibles sur `upstream` ; tests dans `tests/smoke.sh` avec deux dépôts bare locaux (`origin` + `upstream`) verts
-- notes : lié au constat C-003 ; ne jamais fusionner `upstream` automatiquement sans action de l’utilisateur
-
-**Plan d’implémentation** :
-1. **Protection contre les conflits de merge** :
-   - Ajouter `brain.conf merge=ours` dans `.gitattributes`.
-   - Dans `lib/brain/steps.sh` (lors de `brain apply` / `brain setup`), configurer localement dans le dépôt `~/.agents` : `git -C "$AGENTS_HOME" config merge.ours.driver true` (respecter `DRY=1` et vérifier que `$AGENTS_HOME` est bien un dépôt git).
-2. **Nouvelle commande `brain upgrade`** (`brain`, `lib/brain/update.sh`, `lib/brain/commands.sh`) :
-   - Vérifie `repo_ready "$AGENTS_HOME"` (sur `main` et arbre propre, sinon erreur explicite).
-   - Vérifie si le remote `upstream` existe ; sinon, si `origin` n’est pas `9Chrk/agent-brain`, propose/ajoute `upstream` = `${AGENT_BRAIN_UPSTREAM:-https://github.com/9Chrk/agent-brain.git}`.
-   - Si le clone est superficiel (`git rev-parse --is-shallow-repository` = `true`), lance `git fetch --unshallow` avant le merge (cf. C-003).
-   - Lance `git fetch upstream main`, affiche le résumé des commits entrants (`git log --oneline HEAD..upstream/main`). S’il n’y en a aucun, s’arrête proprement.
-   - Supporte `--dry-run` (affiche les commits sans fusionner).
-   - Sinon exécute `git merge --no-edit upstream/main` ; en cas de conflit, laisse des instructions claires (`git merge --abort` ou résoudre puis `brain apply`) et sort en erreur.
-   - Si le merge réussit, relance `sh "$AGENTS_HOME/brain" apply --profile "$PROFILE"` et rappelle à l’utilisateur de faire `git -C ~/.agents push` pour propager à ses autres machines.
-3. **Notification douce dans `brain update`** (`lib/brain/update.sh`) :
-   - Dans `update_brain()`, si le remote `upstream` existe et que `AUTO_UPDATE != off`, faire un `GIT_TERMINAL_PROMPT=0 git -C "$AGENTS_HOME" fetch upstream main --quiet` (avec garde-fou timeout si disponible).
-   - Compter `git rev-list --count HEAD..upstream/main`. Si > 0 et différent du dernier SHA déjà notifié (`$UP_STATE/upstream-notified`), écrire une seule note dans `UP_NOTE` : `agent-brain : N amélioration(s) disponible(s) sur upstream — lance ~/.agents/brain upgrade`.
-4. **Tests** (`tests/smoke.sh`) : créer deux bare repos locaux (`upstream.git` et `origin.git`), modifier `brain.conf` sur le fork, pousser un commit sur `upstream.git`, vérifier que `brain update` écrit la note sans fusionner, puis que `brain upgrade` fusionne sans conflit sur `brain.conf` et réapplique la charte.
-
----
-
-### T-009 · Commande `brain doctor` et vérification guidée des prérequis
-- statut : en revue
-- propriétaire : Jrcanas @ feat/t-009-brain-doctor
-- dépend de : —
-- phase : 6
-- critère de fin : `brain doctor` affiche l’état complet des prérequis (OS détecté, `git`, `jq`, `claude`, `codex`, `sy`, `npx`/Node, formateurs, `shellcheck`, santé des liens et hooks) avec les commandes d’installation adaptées ; `brain setup` affiche un avertissement clair dès le début si `jq` est absent ; couvert par `tests/smoke.sh` et `shellcheck`
-- notes : réduit fortement la friction des installations partielles (notamment sans `jq`)
-
-**Plan d’implémentation** :
-1. **Détection de gestionnaire de paquets** (`lib/brain/ui.sh` ou `lib/brain/commands.sh`) : détecter `brew`, `apt-get`, `dnf`, `pacman`, `winget` pour proposer la commande exacte d’installation (ex. `brew install jq` sur macOS, `sudo apt install jq` sur Debian/Ubuntu).
-2. **Commande `brain doctor`** (`brain`, `lib/brain/commands.sh`) :
-   - Vérifie : `git` (obligatoire), `jq` (requis pour fusionner les hooks), clients cochés (`claude`, `codex`), `sy` (chemin résolu + version + présence dans le PATH), `agent-browser` si pack `web` actif, formateurs (`ruff`, `prettier`, `rustfmt`, `shfmt`) si groupe `format` actif, santé des symlinks (`CLAUDE.md`, `AGENTS.md`, `skills`), validité JSON de `~/.claude/settings.json` et `~/.codex/hooks.json`, état de `~/.local/state/synapse/hook-diagnostics.log` (signale les erreurs récentes si présentes).
-   - Sort avec code `0` si tout critique est OK, `1` si un prérequis critique manque (`git`, JSON corrompu, ou hooks actifs sans `jq`).
-3. **Intégration dans `brain setup`** : avant de lancer les 7 étapes (sauf `--yes`), si `jq` est absent, afficher une alerte visible expliquant que les hooks ne pourront pas être branchés automatiquement tant que `jq` n’est pas installé, avec la commande d’installation prête à copier.
-4. **Documentation & tests** : ajouter `brain doctor` dans `--help`, `README.md`, et tester dans `tests/smoke.sh` (avec et sans `jq` dans un `PATH` restreint).
-
----
-
 ### T-010 · Téléchargement & mise à jour de `sy` sans compiler Rust (mode release binaire)
 - statut : à faire
 - propriétaire : —
@@ -185,28 +117,6 @@ flowchart LR
 
 ---
 
-### T-012 · Nettoyage complet des références personnelles restantes (skills, gabarits, docs)
-- statut : en revue
-- propriétaire : Jrcanas @ fix/t-012-clean-personal-refs
-- dépend de : —
-- phase : 6
-- critère de fin : plus aucune mention personnelle (`Jawad`, `ULB`, `ULBVault`, `Arkanoid`, `ULB-StudyShare`, `LIC Booking`) hors `brain.conf`, `LICENSE`, `CHANGELOG.md` et `docs/plan/` ; un contrôle automatique dans `scripts/skills-audit.sh` empêche les régressions ; tous les tests verts
-- notes : résout le constat C-005 ; conserver le préfixe `9chrk-` sur les skills d’origine (contrat de `brain.conf`)
-
-**Plan d’implémentation** :
-1. **Skills à nettoyer** :
-   - `skills/9chrk-project-bootstrap/SKILL.md` : remplacer « Cours ULB » par « Projet académique / de cours » et `--author "Jawad"` par `--author "<ton-nom>"` (ou mentionner `brain.conf`).
-   - `skills/9chrk-readme-writer/references/structure.md` et `skills/9chrk-readme-writer/scripts/readme.py` : remplacer les références `9Chrk/Arkanoid` / `9Chrk/ULB-StudyShare` par « le README d’agent-brain » / « un dépôt de référence du profil ».
-   - `skills/9chrk-motion-design/` (`SKILL.md`, `references/*.md`, `assets/template/audio/mixdown.py`, `assets/template/audio/score.py`) : remplacer « Jawad », « Mac de Jawad », « LIC Booking » par des formulations neutres (« l’utilisateur », « le poste de montage », « une app de démonstration »).
-2. **Gabarits et docs** :
-   - `templates/README.md.template` : supprimer `(réf. : Arkanoid, ULB-StudyShare, agent-brain)` → `(réf. : agent-brain)`.
-   - `README.md` : remplacer `EXTRA_VAULTS='ULBVault'` par `EXTRA_VAULTS='CoursVault'`.
-   - `rules/obsidian.md` et `charter/60-synapse.md` : vérifier que les références à Synapse restent neutres (`9Chrk/synapse` est légitime comme URL du projet upstream, ne pas casser le lien).
-3. **Garde-fou anti-régression** :
-   - Ajouter un contrôle dans `scripts/skills-audit.sh` qui vérifie qu’aucune skill ne contient `Jawad`, `ULBVault`, `LIC Booking` ou de chemin `/Users/<nom>/` (hors `9chrk-` en tant que préfixe de skill).
-
----
-
 ### T-013 · `install.sh` fork-aware (sans `--depth 1`) + guide unifié « Démarrer en 5 minutes »
 - statut : à faire
 - propriétaire : —
@@ -233,46 +143,7 @@ flowchart LR
 
 ---
 
-### T-014 · Audit & robustesse des hooks multi-plateformes (`sy-session-start`, `sy-capture`, `sy-guard`)
-- statut : en revue
-- propriétaire : Jrcanas @ fix/t-014-hooks-robustness
-- dépend de : —
-- phase : 6
-- critère de fin : tous les hooks Synapse (`sy-session-start.sh`, `sy-capture.sh`, `sy-guard.sh`) partagent la même résolution robuste du binaire `sy` (incluant le bundle `.app` macOS et Windows/WSL), ne bloquent jamais le démarrage de session même sans réseau, gèrent proprement un `update-note` volumineux ou concurrent, et `sh hooks/tests/run.sh` (avec `shellcheck`) est vert
-- notes : garantit une expérience sans accroc sur macOS, Linux et Git Bash / WSL
-
-**Plan d’implémentation** :
-1. **Résolution unifiée de `sy`** (`hooks/lib/common.sh`) :
-   - Factoriser une fonction `ab_find_sy()` dans `hooks/lib/common.sh` qui teste dans l’ordre : `SY_BIN`, `command -v sy`, `~/.local/bin/sy`, `~/.cargo/bin/sy`, `/Applications/Synapse.app/Contents/MacOS/sy`, `~/Applications/Synapse.app/Contents/MacOS/sy`.
-   - L’utiliser dans `hooks/sy-session-start.sh`, `hooks/sy-capture.sh` et `hooks/sy-guard.sh` (éviter la duplication entre les trois scripts).
-2. **Résilience réseau & concurrence** :
-   - Dans `hooks/sy-session-start.sh`, lire et tronquer `update-note` de façon atomique (`mv` vers fichier temporaire `update-note.$$` avant lecture/suppression) pour ne pas perdre une note écrite en parallèle par `brain update`.
-   - S’assurer que `sync_brain` détache proprement stdin/stdout/stderr (`</dev/null >/dev/null 2>&1 &`) pour éviter qu’un client CLI (Claude Code ou Codex) n’attende la fermeture du descripteur du processus d’arrière-plan !
-   - Vérifier que `sy-capture.sh` ne bloque jamais (> 2s) et journalise un diagnostic clair si `sy` échoue.
-3. **Tests** (`hooks/tests/run.sh`) : ajouter des tests pour `ab_find_sy()`, lecture atomique de `update-note`, non-blocage en l’absence de `sy`, et vérifier `shellcheck` sans aucun avertissement.
-
----
-
 ## Vague 2 — Multi-clients, Gestion des skills, Projets & Observabilité (V2)
-
-### T-015 · Support multi-clients étendu (Gemini CLI, Cursor, agents compatibles `AGENTS.md`)
-- statut : en revue
-- propriétaire : Jrcanas @ feat/t-015-multi-clients
-- dépend de : —
-- phase : 6
-- critère de fin : `brain setup` et `brain apply` savent détecter, relier et débrancher proprement (`brain uninstall`) des clients supplémentaires (Gemini CLI `~/.gemini/GEMINI.md` + skills, et cible générique `agents` `~/.config/agents/` ou Cursor rules) sans jamais écraser de fichier non géré sans `--force` ; couvert dans `tests/smoke.sh` et `shellcheck` vert
-- notes : rend `agent-brain` utile même pour un ami qui n’utilise pas uniquement Claude Code ou Codex
-
-**Plan d’implémentation** :
-1. **Détection & normalisation (`lib/brain/profile.sh`)** :
-   - Étendre `detect_clients()` et `normalize()` pour reconnaître `gemini` (`~/.gemini` ou `command -v gemini`) et `cursor` (si demandé explicitement), tout en conservant `claude` et `codex` par défaut.
-2. **Branchement modulaire (`lib/brain/steps.sh`, `lib/brain/wiring.sh`)** :
-   - `gemini` : lien vers `build/AGENTS.md` dans `${GEMINI_HOME:-$HOME/.gemini}/GEMINI.md`, lien skills dans `${GEMINI_HOME:-$HOME/.gemini}/skills`, et déclaration MCP si supporté (documenté proprement).
-   - `cursor` : règle globale / lien propre documenté sans écraser de config existante.
-   - `brain uninstall` retire uniquement les liens posés par `brain` (`owned`).
-3. **Tests (`tests/smoke.sh`)** : tester `CLIENTS='claude codex gemini'` dans un `HOME` jetable (install, idempotence, retrait d’un client, `uninstall`).
-
----
 
 ### T-016 · Compatibilité Windows complète (Git Bash / WSL) & matrice CI 3 OS
 - statut : à faire
@@ -290,42 +161,6 @@ flowchart LR
 2. **Matrice CI (`.github/workflows/ci.yml` et `hooks-tests.yml`)** :
    - Passer la CI sur `strategy.matrix.os: [ubuntu-latest, macos-latest]` (vérifie les différences BSD `sed`/`find`/`mktemp` vs GNU !) et ajouter un job Windows Git Bash vérifiant `sh -n` et un `brain setup --yes --dry-run`.
 3. **Tests** : ajouter un cas dans `tests/smoke.sh` vérifiant la portabilité BSD/GNU (pas d’options GNU-only comme `sed -i` sans backup ou `readlink -f`).
-
----
-
-### T-017 · Gestion avancée des skills (`brain skills` : inventaire, intégrité & mise à jour contrôlée)
-- statut : en revue
-- propriétaire : Jrcanas @ feat/t-017-brain-skills
-- dépend de : T-012
-- phase : 6
-- critère de fin : `brain skills [status|audit|verify]` liste clairement les skills par pack (maison vs tierces épinglées), vérifie l’empreinte SHA-256 de chaque skill tierce contre `.skill-lock.json`, détecte toute dérive locale ou skill non classée, et `tests/smoke.sh` valide tous les cas (sain, empreinte altérée, skill orpheline)
-- notes : remplace les manipulations manuelles de `.skill-lock.json` par une commande claire
-
-**Plan d’implémentation** :
-1. **Sous-commande `brain skills`** (`brain`, `lib/brain/commands.sh` ou nouveau module `lib/brain/skills_cmd.sh` pour rester sous 300 lignes par fichier !) :
-   - `brain skills` (ou `brain skills status`) : tableau clair par pack, origine (`maison` selon `HOUSE_SKILL_PREFIXES` vs `tierce` épinglée), statut actif/inactif dans le profil courant.
-   - `brain skills verify` / `audit` : appelle `scripts/skills-audit.sh` et vérifie la cohérence des empreintes et du frontmatter.
-   - `brain skills diff` : signale les nouvelles skills ajoutées au dépôt qui ne sont pas encore dans le profil ou pas rangées dans `modules/skill-packs.txt`.
-2. **Tests & doc** : couvrir dans `tests/smoke.sh` + documenter dans `brain --help` et `README.md`.
-
----
-
-### T-018 · Commandes projet (`brain project check`, `exempt`, `skip`)
-- statut : en revue
-- propriétaire : Jrcanas @ feat/t-018-brain-project
-- dépend de : —
-- phase : 6
-- critère de fin : `brain project check [dir]` audite en lecture seule la conformité d’un projet au cadre (`AGENTS.md`, `CMD_CHECK`, `docs/plan/`, `docs/design/DA.md`, exemption, hooks actifs, absence de fichiers > seuil) ; `brain project exempt "raison"` et `brain project skip <hook> "raison"` gèrent `.agent-brain/exempt` et `.agent-brain/skip` proprement côté humain tout en restant bloqués pour les agents par `self-protect.sh` ; tests verts dans `tests/smoke.sh` et `hooks/tests/run.sh`
-- notes : supprime toute édition manuelle de fichiers cachés `.agent-brain/*`
-
-**Plan d’implémentation** :
-1. **Module dédié (`lib/brain/project.sh`)** :
-   - `brain project check [dossier]` : lecture seule, vérifie présence de `AGENTS.md` + lien `CLAUDE.md`, `CMD_CHECK`, `docs/plan/phases.md` (et phase courante / mode léger), `docs/design/DA.md` si non exempté/non léger, présence de `.agent-brain/exempt` ou `.agent-brain/skip`, et affiche un score synthétique actionnable.
-   - `brain project exempt "raison"` (et `--remove`) : crée/supprime `.agent-brain/exempt` proprement.
-   - `brain project skip <nom-hook> "raison"` (et `--list` / `--clear`) : ajoute/liste/nettoie les dérogations dans `.agent-brain/skip` avec horodatage.
-2. **Sécurité (`hooks/self-protect.sh`)** :
-   - S’assurer que `self-protect.sh` bloque tout agent qui tenterait d’exécuter `brain project exempt` ou `brain project skip` (comme il bloque déjà `brain apply` et la modification directe de `.agent-brain/skip`), tout en autorisant `brain project check` (lecture seule).
-3. **Tests** : ajouter tests dans `tests/smoke.sh` et un test dédié dans `hooks/tests/run.sh` prouvant qu’un agent est bloqué sur `brain project exempt`/`skip` mais autorisé sur `brain project check`.
 
 ---
 

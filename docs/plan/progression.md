@@ -1,5 +1,11 @@
 # Progression — agent-brain
 
+## 2026-12-08 · Intégration des PR #56 à #63 (`T-007`, `T-008`, `T-009`, `T-012`, `T-014`, `T-015`, `T-017`, `T-018`)
+
+- **Fait** : résolution des conflits, validation complète et fusion sur `main` des PR #57 (`T-014`), #58 (`T-007`), #59 (`T-008`), #60 (`T-009`), #61 (`T-015`), #62 (`T-017`) et #63 (`T-018`), et synchronisation de `docs/plan/` avec la #56 (`T-012`) déjà mergée (`fait.md`, `phases.md`, `constats.md`, `a-faire.md`).
+- **Vérifié** : `sh -n`, `jq empty`, contrôle d'absence de chemins legacy, `sh tests/smoke.sh` (tous les scénarios dont #13 à #19 verts), `sh hooks/tests/run.sh` avec `shellcheck` (671/671 réussis) et `sh scripts/skills-audit.sh` (0 erreur).
+- **Suite** : après fusion côté `Synapse`, enchaîner les tâches débloquées (`T-016`, `T-019`, `T-020`, `T-021`, puis `T-010`, `T-011`, `T-013`, `T-022`).
+
 ## 2026-12-07 · Extension de la feuille de route complète A → Z (V1 → V3, T-007 à T-022)
 
 - **Fait** : enrichissement de `docs/plan/a-faire.md` et `docs/plan/phases.md` avec l’ensemble des tâches V2 et V3 (`T-015` à `T-022`) : support multi-clients (Gemini CLI, Cursor), compatibilité Windows complète & CI multi-OS, `brain skills`, `brain project check/exempt/skip`, préréglages de profil au 1er lancement, `brain stats` (observabilité locale zéro contenu), durcissement + tests adversariaux des hooks (< 150 ms), et livraison finale `v1.0.0`.
