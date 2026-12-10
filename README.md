@@ -10,8 +10,70 @@ Tout s’installe **module par module** avec le CLI `brain` : on répond à quel
 
 ---
 
+<a id="demo"></a>
+
+## 🖥️ Démo terminal
+
+Sorties réelles sur une machine neuve, après `brain apply --profile profiles/minimal.conf` (sans couleurs, chemins ramenés à `~`). `brain setup` ouvre ensuite un questionnaire plein écran, une étape par écran.
+
+`brain status` : liens posés, mise à jour automatique, outils trouvés.
+
+```text
+$ brain status
+État
+✓ ~/.claude/CLAUDE.md → ~/.agents/build/AGENTS.md
+✓ ~/.claude/skills → ~/.agents/build/skills
+· ~/.codex/AGENTS.md absent
+· ~/.codex/skills absent
+
+Mise à jour automatique
+  mode : all (all : charte, skills et hooks · charter : sans les hooks · off)
+  Synapse : canal auto
+  aucun événement journalisé
+
+Outils
+✓ git
+✓ jq
+· claude absent
+· codex absent
+· gemini absent
+· sy absent
+✓ npx
+· ruff absent
+· prettier absent
+· agent-browser absent
+```
+
+`brain doctor` : prérequis, formateurs et liens, avec la commande d’installation de ce qui manque.
+
+```text
+$ brain doctor
+agent-brain doctor · Darwin arm64 · paquet : brew · profil : aucun (lance brain setup)
+
+Prérequis
+✓ git : git version 2.50.1 (Apple Git-155)
+✓ jq : jq-1.7.1-apple
+· client claude : absent du PATH
+✓ npx / Node : v26.13.0
+· formateur ruff : absent — brew install ruff
+· formateur prettier : absent — npm install -g prettier
+· formateur rustfmt : absent — rustup component add rustfmt
+· formateur shfmt : absent — brew install shfmt
+✓ shellcheck : /opt/homebrew/bin/shellcheck
+
+Synapse, liens et hooks
+· sy : non installé (optionnel tant que synapse est désactivé)
+✓ lien : ~/.claude/CLAUDE.md
+✓ lien : ~/.claude/skills
+✓ journal hooks Synapse : aucune erreur récente
+✓ Diagnostic sain
+```
+
+---
+
 ## 📖 Sommaire
 
+- [Démo terminal](#demo)
 - [Démarrage rapide](#demarrage)
 - [Les modules](#modules)
 - [Commandes](#commandes)
