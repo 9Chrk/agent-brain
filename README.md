@@ -33,6 +33,8 @@ Tout s’installe **module par module** avec le CLI `brain` : on répond à quel
 
 ## 🚀 Démarrage rapide
 
+> **Parcours complet en 5 minutes** (fork, `agent-brain`, Synapse et `sy`, vérification, mises à jour, deuxième machine) : [`docs/demarrage-rapide.md`](docs/demarrage-rapide.md).
+
 Prérequis : `git` et un shell POSIX (macOS, Linux, ou Git Bash / WSL sous Windows). Tout le reste est facultatif et `brain` dit ce qui manque.
 
 ```bash
@@ -45,6 +47,8 @@ Ou, sans rien d’installé, en une ligne (le script clone le dépôt dans `~/.a
 ```bash
 curl -fsSL https://raw.githubusercontent.com/9Chrk/agent-brain/main/install.sh | sh
 ```
+
+Depuis ton fork, ajoute `sh -s -- --repo https://github.com/<toi>/agent-brain.git`. Le clone garde tout l’historique, pour que `brain upgrade` puisse fusionner l’amont.
 
 Le questionnaire pose 7 questions, chacune avec une valeur par défaut (Entrée).
 
@@ -124,6 +128,7 @@ Pour voir ce qui serait fait sans rien toucher : `~/.agents/brain setup --dry-ru
 | `brain upgrade` | Récupère `upstream/main` sur un fork, préserve `brain.conf`, fusionne et réapplique le profil. |
 | `brain status` | Profil, liens, hooks posés et outils présents ou absents. |
 | `brain doctor` | Vérifie les prérequis (OS, `git`, `jq`, `sy`, formateurs), les liens, les JSON et les erreurs hooks. |
+| `brain install-sy` | Installe ou met à jour la CLI `sy` de Synapse (binaire vérifié par SHA-256) dans `~/.local/bin`. Avec `sy mcp` disponible, les coffres sont branchés aux agents par le serveur MCP natif de Synapse, sans Node.js. |
 | `brain list` | Modules, packs de skills et hooks disponibles. |
 | `brain project check\|exempt\|skip` | Audite la conformité d’un projet au cadre (`check`, lecture seule) ou gère `.agent-brain/exempt` et `.agent-brain/skip` (humain uniquement). |
 | `brain profile [list\|show\|use <nom>]` | Préréglages de `profiles/` (Découverte, Dev complet, Tout inclus) : liste, profil actif, bascule (ancien profil sauvegardé) puis réapplication. Le premier `brain setup` propose les mêmes préréglages en écran 0. |
@@ -357,7 +362,7 @@ agent-brain/                       # cloné dans ~/.agents (ou ailleurs)
 ├── brain                          # CLI : setup, apply, status, list, uninstall, update
 ├── brain.conf                     # Identité du fork (GitHub, préfixes skills, exemptions)
 ├── lib/                           # brain/ : modules sourcés par brain (questionnaire, étapes, hooks, mise à jour)
-├── install.sh                     # Point d’entrée machine vierge : clone si besoin, puis brain setup
+├── install.sh                     # Point d’entrée machine vierge : clone complet (--repo pour un fork), puis setup
 ├── charter/                       # Fragments de la charte globale, avec variables {{...}}
 ├── modules/                       # skill-packs.txt : packs de skills du questionnaire
 ├── profiles/                      # Profils d’exemple (minimal, complet)
@@ -368,7 +373,7 @@ agent-brain/                       # cloné dans ~/.agents (ou ailleurs)
 ├── scripts/                       # skills-audit.sh (audit des skills), ci-local.sh (CI locale)
 ├── ci/                            # Recette de la CI locale : local.conf, steps.sh, Dockerfile
 ├── skills/                        # Skills (tierces épinglées + maison 9chrk-*)
-├── docs/                          # Plan du dépôt (plan/), propositions et décisions de la v2
+├── docs/                          # Guide « Démarrer en 5 minutes », CI locale, plan (plan/), décisions de la v2
 ├── tests/                         # smoke.sh : test de bout en bout de brain dans un HOME jetable
 ├── AGENTS.md                      # Instructions pour travailler DANS ce dépôt (pas la charte globale)
 ├── CLAUDE.md                      # Lien vers AGENTS.md

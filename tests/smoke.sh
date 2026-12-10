@@ -541,5 +541,18 @@ brain stats --days 100000 >"$T/out23all" 2>&1 || true
 check "stats --days élargit la période" 'grep -q "secret-guard" "$T/out23all"'
 check "stats --days refuse une valeur invalide" '! brain stats --days abc >/dev/null 2>&1'
 
+echo "── install.sh : clone complet et --repo (T-013)"
+newhome 24
+_src="$T/src24"
+git clone -q "$ROOT" "$_src"
+_dest="$T/dest24"
+_irc=0
+env -i HOME="$H" PATH="$BIN" TMPDIR="$T" NO_COLOR=1 AGENTS_HOME="$_dest" AGENT_BRAIN_REPO="$T/inexistant" \
+  sh -s -- --repo "$_src" --yes --dry-run <"$ROOT/install.sh" >"$T/out24" 2>&1 || _irc=$?
+check "install.sh --repo clone le dépôt donné puis lance setup" '[ "$_irc" = 0 ] && [ -x "$_dest/brain" ]'
+check "install.sh clone tout l'historique (pas de --depth 1)" '[ "$(git -C "$_dest" rev-parse --is-shallow-repository)" = false ]'
+check "install.sh transmet les autres options à brain" 'grep -q "dry-run" "$T/out24"'
+check "install.sh --repo sans URL refuse clairement" '! sh -s -- --repo <"$ROOT/install.sh" >/dev/null 2>&1'
+
 echo
 if [ "$fails" = 0 ]; then echo "tous les tests passent"; else echo "$fails échec(s)" >&2; exit 1; fi

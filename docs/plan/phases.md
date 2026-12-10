@@ -59,6 +59,6 @@ timeline
 
 ## Phase 7 — Livraison finale (`v1.0.0`)
 
-- [ ] `install.sh` fork-aware (sans `--depth 1`) + guide unifié `docs/demarrage-rapide.md` — `T-013`
+- [x] `install.sh` fork-aware (sans `--depth 1`) + guide unifié `docs/demarrage-rapide.md` — `T-013` (#72)
 - [ ] Démo visuelle terminal, audit global `README.md`, `CHANGELOG.md` et tag `v1.0.0` — `T-022`
 - [ ] CI verte sur toutes les branches et tous les OS (`ci.yml`, `hooks-tests.yml`, `skills-audit.yml`)

@@ -41,7 +41,7 @@ flowchart LR
     subgraph V3["Vague 3 · Multi-OS, Sécurité & Livraison V3"]
         T016["T-016 · Compatibilité Windows & CI 3 OS"]
         T021["T-021 · Durcissement & tests adversariaux"]
-        T013["T-013 · install.sh + Guide 5 min"]
+        T013["✓ T-013 · install.sh + Guide 5 min"]
         T022["T-022 · Démo visuelle, Audit final & Tag"]
         T016 --> T022
         T021 --> T022
@@ -66,32 +66,6 @@ flowchart LR
 ---
 
 ## À faire
-
-### T-013 · `install.sh` fork-aware (sans `--depth 1`) + guide unifié « Démarrer en 5 minutes »
-- statut : à faire
-- propriétaire : —
-- dépend de : T-007, T-008, T-009, T-010, T-011, T-012, T-014
-- phase : 7
-- critère de fin : `install.sh` clone avec historique complet (pas `--depth 1`), accepte `--repo <url>`, le guide `docs/demarrage-rapide.md` décrit le parcours complet ami (`agent-brain` + Synapse) de bout en bout, `README.md` et `CHANGELOG.md` sont à jour, et toute la suite de tests est verte
-- notes : dernière étape de livraison côté `agent-brain`
-
-**Plan d’implémentation** :
-1. **`install.sh`** :
-   - Retirer `--depth 1` de `git clone` (cf. C-003) pour que `brain upgrade` (`git merge upstream/main`) fonctionne immédiatement.
-   - Supporter `--repo <url>` (en plus de `AGENT_BRAIN_REPO`) et transmettre les autres options à `brain setup`.
-   - Vérifier la syntaxe POSIX sh et `shellcheck`.
-2. **Guide unifié `docs/demarrage-rapide.md`** :
-   - Rédiger un guide court, étape par étape, en français, aligné sur le parcours complet :
-     1. Forker `agent-brain` et lancer `git clone ... ~/.agents && ~/.agents/brain setup` (incluant personnalisation `brain.conf`).
-     2. Installer l’app Synapse (pré-remplie depuis `agent-brain`), activer le lancement au démarrage et cliquer sur « Installer la CLI `sy` ».
-     3. Lancer une session Claude Code / Codex et vérifier `brain status` + `brain doctor` + `sy doctor`.
-     4. Comprendre les mises à jour automatiques (1 clic sur Synapse, `brain update` auto sur son fork, `brain upgrade` pour tirer l’upstream).
-     5. Ajouter une deuxième machine (multi-machines).
-3. **Mise à jour documentation** :
-   - Mettre en avant `docs/demarrage-rapide.md` en tête du `README.md`, documenter `brain upgrade`, `brain doctor`, `brain install-sy` et `sy mcp`.
-   - Mettre à jour `CHANGELOG.md` et cocher les critères de `docs/plan/phases.md`.
-
----
 
 ## Vague 2 — Multi-clients, Gestion des skills, Projets & Observabilité (V2)
 
