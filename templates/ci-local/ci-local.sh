@@ -1,5 +1,5 @@
 #!/bin/sh
-# shellcheck disable=SC2329,SC2086 # run_<cible> appelée indirectement ; listes de jobs découpées exprès.
+# shellcheck disable=SC2317,SC2329,SC2086 # run_<cible> appelée indirectement ; listes de jobs découpées exprès.
 # CI locale : rejoue la CI du dépôt sans GitHub Actions, sur l'hôte et dans un conteneur
 # Linux (Docker, via Colima sur macOS). Teste un clone propre du commit HEAD (comme une CI),
 # garde les journaux et peut publier le résultat comme statut de commit GitHub (--report).

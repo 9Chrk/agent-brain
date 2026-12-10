@@ -1,6 +1,7 @@
 # Image de la CI locale (scripts/ci-local.sh linux). Copier dans ci/Dockerfile et ne garder
 # que la stack du projet. L'image est reconstruite automatiquement quand ce fichier change.
 FROM debian:bookworm-slim
+ENV LANG=C.UTF-8 LC_ALL=C.UTF-8
 RUN apt-get update \
  && apt-get install -y --no-install-recommends git ca-certificates curl build-essential \
  && rm -rf /var/lib/apt/lists/*
