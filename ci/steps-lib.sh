@@ -5,7 +5,11 @@ FAILED_JOBS=""
 # run_job NOM : exécute la fonction job_NOM et note son résultat.
 run_job() {
   printf '\n▶ %s\n' "$1"
-  if ( set -e; "job_$1" ); then
+  # Sous-shell hors de tout « if » : sinon set -e est ignoré et une étape en échec
+  # au milieu du job passerait inaperçue.
+  ( set -e; "job_$1" )
+  _rj_rc=$?
+  if [ "$_rj_rc" = 0 ]; then
     printf '✓ %s\n' "$1"
   else
     printf '✗ %s\n' "$1"
