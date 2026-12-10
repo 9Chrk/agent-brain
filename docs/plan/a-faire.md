@@ -72,7 +72,7 @@ flowchart LR
 ## Vague 3 — Durcissement de sécurité, Tests adversariaux & Finition V3
 
 ### T-022 · Finition V1/V3 : démo visuelle du terminal, audit global & livraison taguée
-- statut : à faire
+- statut : en attente de validation — démo et audit faits (PR #75) ; reste le tag `v1.0.0`, à poser par le développeur après relecture
 - propriétaire : —
 - dépend de : T-013, T-015, T-016, T-017, T-018, T-019, T-020, T-021
 - phase : 7

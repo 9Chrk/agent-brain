@@ -8,6 +8,7 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le pr
 
 ### Ajouté
 
+- **README** : section « Démo terminal » avec les sorties réelles de `brain status` et `brain doctor` ; ancres et liens internes vérifiés.
 - **Windows / Git Bash** : sans droit de créer des liens symboliques, `brain` pose des copies gérées (manifeste `managed-copies` avec empreinte ; une copie modifiée n'est jamais écrasée ni retirée), `BRAIN_LINK_MODE=copy` pour forcer ce mode ; `.gitattributes` impose LF sur les scripts ; workflow manuel avec jobs macOS et Windows Git Bash.
 - **Suite adversariale des hooks** `hooks/tests/cases/adversarial.sh` : contournements de `self-protect`, `git-guard` et `secret-guard`, chemins hostiles (espaces, apostrophes, `--flag`, Unicode), faux positifs (lockfiles, dossiers générés) et budget de latence < 150 ms par appel (moteurs jq et sed).
 - **Guide « Démarrer en 5 minutes »** `docs/demarrage-rapide.md` : fork, préréglage, Synapse et `sy`, vérification, mises à jour, deuxième machine ; mis en avant en tête du README.
