@@ -25,8 +25,10 @@ sh scripts/ci-local.sh --report     # publie local-ci/<cible> sur le commit (gh 
 sh scripts/ci-local.sh --worktree   # inclut les modifications suivies non commitées
 ```
 
-- **Prérequis** : Docker. Sur macOS, `brew install colima docker docker-buildx` ; le script
-  démarre Colima s'il est arrêté. Sans Docker, la cible `host` fonctionne seule.
+- **Prérequis** : Docker. Sur macOS, `brew install colima docker docker-buildx`, puis
+  déclarer le greffon buildx de Homebrew dans `~/.docker/config.json` :
+  `"cliPluginsExtraDirs": ["/opt/homebrew/lib/docker/cli-plugins"]`. Le script démarre
+  Colima s'il est arrêté. Sans Docker, la cible `host` fonctionne seule.
 - **Fidélité** : le test porte sur un clone propre du commit (pas sur le dossier de travail),
   avec la même URL `origin` qu'un checkout de CI.
 - **Caches** : volume Docker `ci-local-<nom>-cache` et `~/.cache/ci-local/<nom>/host`.
