@@ -8,13 +8,13 @@ printf '#!/bin/sh\necho app-sy\n' >"$HOME/Applications/Synapse.app/Contents/MacO
 chmod +x "$HOME/.local/bin/sy" "$HOME/Applications/Synapse.app/Contents/MacOS/sy"
 
 assert "ab_find_sy échoue si SY_BIN pointe un absent" sh -c '
-  . "$1/lib/common.sh"
+  AB_LIB="$1/lib"; . "$1/lib/common.sh"
   ! ab_find_sy >/dev/null 2>&1
 ' _ "$HOOKS_DIR"
 
 assert "ab_find_sy trouve ~/.local/bin/sy avant .app" sh -c '
   unset SY_BIN
-  . "$1/lib/common.sh"
+  AB_LIB="$1/lib"; . "$1/lib/common.sh"
   _r=$(ab_find_sy)
   [ "$_r" = "$HOME/.local/bin/sy" ]
 ' _ "$HOOKS_DIR"
@@ -22,7 +22,7 @@ assert "ab_find_sy trouve ~/.local/bin/sy avant .app" sh -c '
 rm -f "$HOME/.local/bin/sy"
 assert "ab_find_sy trouve ~/Applications/Synapse.app" sh -c '
   unset SY_BIN
-  . "$1/lib/common.sh"
+  AB_LIB="$1/lib"; . "$1/lib/common.sh"
   _r=$(ab_find_sy)
   [ "$_r" = "$HOME/Applications/Synapse.app/Contents/MacOS/sy" ]
 ' _ "$HOOKS_DIR"

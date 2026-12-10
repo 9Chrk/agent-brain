@@ -9,6 +9,7 @@
 #   brain list       liste les modules et les packs de skills
 #   brain project    audite un projet (check) ou gère exempt / skip
 #   brain profile    préréglages : list, show, use <nom> (bascule puis réapplique)
+#   brain stats      compteurs locaux des hooks (blocages, avertissements) : --days N
 #   brain skills     inventaire, intégrité (verify/audit) et dérive (diff) des skills
 #   brain uninstall  retire les liens et hooks posés par brain (ne touche pas aux coffres)
 #   brain update     pull + apply (et mise à jour de Synapse) ; lancé seul au démarrage des sessions
@@ -66,12 +67,14 @@ BRAIN_LIB="$BRAIN_DIR/lib/brain"
 . "$BRAIN_LIB/update.sh"
 # shellcheck source=lib/brain/profile_cmd.sh
 . "$BRAIN_LIB/profile_cmd.sh"
+# shellcheck source=lib/brain/stats.sh
+. "$BRAIN_LIB/stats.sh"
 
-usage() { sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; }
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    project | profile) [ -z "$CMD" ] || die "argument inconnu : $1 (brain help)"; CMD=$1; shift; break ;;
+    project | profile | stats) [ -z "$CMD" ] || die "argument inconnu : $1 (brain help)"; CMD=$1; shift; break ;;
     skills) [ -z "$CMD" ] || die "argument inconnu : $1 (brain help)"; CMD=skills ;;
     setup | apply | doctor | list | uninstall | update | upgrade | install-sy | help)
       [ -z "$CMD" ] || die "argument inconnu : $1 (brain help)"
@@ -108,6 +111,7 @@ case "${CMD:-setup}" in
   list) cmd_list ;;
   project) cmd_project "$@" ;;
   profile) cmd_profile "$@" ;;
+  stats) cmd_stats "$@" ;;
   skills) cmd_skills "${SUBCMD:-status}" ;;
   uninstall) cmd_uninstall ;;
   update) cmd_update ;;

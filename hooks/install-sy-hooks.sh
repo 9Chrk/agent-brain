@@ -79,7 +79,7 @@ install_one() {
   echo "✓ hooks fusionnés"
 }
 
-for f in sy-capture.sh sy-guard.sh sy-session-start.sh git-guard.sh done-gate.sh lib/common.sh; do
+for f in sy-capture.sh sy-guard.sh sy-session-start.sh git-guard.sh done-gate.sh lib/common.sh lib/journal.sh; do
   [ -f "$home/hooks/$f" ] || echo "⚠ $home/hooks/$f absent : mettez à jour le clone (git -C \"$home\" pull)" >&2
 done
 command -v "${SY_BIN:-sy}" >/dev/null 2>&1 ||

@@ -127,6 +127,7 @@ Pour voir ce qui serait fait sans rien toucher : `~/.agents/brain setup --dry-ru
 | `brain list` | Modules, packs de skills et hooks disponibles. |
 | `brain project check\|exempt\|skip` | Audite la conformité d’un projet au cadre (`check`, lecture seule) ou gère `.agent-brain/exempt` et `.agent-brain/skip` (humain uniquement). |
 | `brain profile [list\|show\|use <nom>]` | Préréglages de `profiles/` (Découverte, Dev complet, Tout inclus) : liste, profil actif, bascule (ancien profil sauvegardé) puis réapplication. Le premier `brain setup` propose les mêmes préréglages en écran 0. |
+| `brain stats [--days N]` | Blocages et avertissements par hook sur les N derniers jours (30 par défaut), lus dans `~/.local/state/agent-brain/hooks-metrics.log` : compteurs locaux (date, hook, résultat ; ni contenu ni chemin), 2000 lignes au plus, coupés par `AGENT_BRAIN_NO_METRICS=1`. |
 | `brain skills [status\|verify\|audit\|diff]` | Inventaire par pack (maison vs tierces), intégrité SHA-256 contre `.skill-lock.json`, audit complet et dérives. |
 | `brain uninstall` | Retire les liens et hooks posés par `brain`. Les coffres et le profil sont conservés. |
 

@@ -50,7 +50,7 @@ timeline
 - [x] Support multi-clients étendu (Gemini CLI, Cursor, etc.) — `T-015`
 - [x] Gestion avancée des skills (`brain skills status/audit/verify`) — `T-017`
 - [x] Commandes projet (`brain project check/exempt/skip` protégé par `self-protect`) — `T-018`
-- [ ] Observabilité locale des hooks (`brain stats`, zéro contenu) — `T-020`
+- [x] Observabilité locale des hooks (`brain stats`, zéro contenu) — `T-020` (#71)
 
 ### Vague 3 — Multi-OS & durcissement (V3)
 - [ ] Compatibilité Windows (Git Bash / WSL, fallback copies gérées) & CI Ubuntu/macOS/Windows — `T-016`
