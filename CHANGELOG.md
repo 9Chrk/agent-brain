@@ -8,6 +8,14 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le pr
 
 ### Ajouté
 
+- **CI locale** `scripts/ci-local.sh` : rejoue la CI sur le poste et dans un conteneur Linux (Docker / Colima), sur un clone propre du commit, et publie les statuts `local-ci/*` sur GitHub (`--report`) ; gabarits `templates/ci-local/` pour les autres projets. Les workflows GitHub passent en déclenchement manuel.
+
+### Corrigé
+
+- Tests isolés du `sy` installé sur le poste ; `brain upgrade` refuse clairement sans identité git ; `readme-drift` accepte les chemins imbriqués (`.github/workflows/`).
+
+### Ajouté (socle)
+
 - Mode **fork-friendly** et multi-machines : `brain.conf` centralise l’identité du fork (`GITHUB_USER`, `AUTHOR_NAME`, `HOUSE_SKILL_PREFIXES`, `NEW_SKILL_PREFIX`, `EXEMPT_PATHS`), synchronisé entre toutes les machines (MacBook, PC fixe…).
 - Accueil concret de premier lancement dans `brain setup` expliquant l’apport des règles, hooks, skills et mémoire Obsidian.
 - Choix de direction artistique personnelle dans `brain setup` (`DA_MODE` : garder la DA de départ du dépôt, la copier en local ou partir du gabarit vierge `templates/da-personnelle.blank.md`).

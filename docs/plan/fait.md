@@ -2,7 +2,8 @@
 
 | Id | Tâche | Statut | Date | PR | Notes |
 | --- | --- | --- | --- | --- | --- |
-| T-011 | Bascule MCP vers `sy mcp` natif (`synapse`) avec repli `mcp-obsidian` | fait | 2026-12-08 | — | Zéro Node quand `sy mcp` disponible ; charte & `rules/obsidian.md` |
+| T-023 | CI locale `scripts/ci-local.sh` (hôte + conteneur Linux, statuts `local-ci/*`) et correctifs des tests (`PATH` isolé, upgrade sans identité git, `readme-drift`) | fait | 2026-12-10 | #67, #68 | Remplace GitHub Actions (quota épuisé) ; workflows en `workflow_dispatch` ; C-007 résolu |
+| T-011 | Bascule MCP vers `sy mcp` natif (`synapse`) avec repli `mcp-obsidian` | fait | 2026-12-08 | #66 | Zéro Node quand `sy mcp` disponible ; charte & `rules/obsidian.md` |
 | T-010 | Téléchargement & mise à jour de `sy` sans compiler Rust (`brain install-sy`, `SYNAPSE_CHANNEL`) | fait | 2026-12-08 | #65 | Vérification `SHA256SUMS`, protection `.app`, C-004 résolu |
 | T-018 | Commandes projet (`brain project check`, `exempt`, `skip`) + protection `self-protect` | fait | 2026-12-08 | #63 | Module `lib/brain/project.sh` |
 | T-017 | Gestion avancée des skills (`brain skills status/verify/audit/diff`) | fait | 2026-12-08 | #62 | Module `lib/brain/skills_cmd.sh` |

@@ -1,24 +1,7 @@
 name: Audit des skills
+# Déclenchement manuel uniquement : la vérification se fait en CI locale
+# (scripts/ci-local.sh, voir docs/ci-locale.md). À lancer quand le quota GitHub le permet.
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'skills/**'
-      - '.skill-lock.json'
-      - '.gitattributes'
-      - 'brain.conf'
-      - 'scripts/skills-audit*'
-      - 'scripts/lib/skills-*'
-      - '.github/workflows/skills-audit.yml'
-  pull_request:
-    paths:
-      - 'skills/**'
-      - '.skill-lock.json'
-      - '.gitattributes'
-      - 'brain.conf'
-      - 'scripts/skills-audit*'
-      - 'scripts/lib/skills-*'
-      - '.github/workflows/skills-audit.yml'
   workflow_dispatch:
 permissions:
   contents: read
