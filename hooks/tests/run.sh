@@ -10,8 +10,25 @@ PASS=0
 FAIL=0
 FAILED=""
 
+# scrub_path : retire du PATH les dossiers qui contiennent un `sy` réel de la machine, pour
+# que les tests ne trouvent que les faux binaires du bac à sable (isolation vis-à-vis du poste).
+scrub_path() {
+  _sp_out=""
+  _sp_ifs=$IFS
+  IFS=:
+  for _sp_dir in $PATH; do
+    [ -n "$_sp_dir" ] || continue
+    if [ -e "$_sp_dir/sy" ] || [ -e "$_sp_dir/sy.exe" ]; then continue; fi
+    _sp_out="${_sp_out:+$_sp_out:}$_sp_dir"
+  done
+  IFS=$_sp_ifs
+  PATH=$_sp_out
+  export PATH
+}
+
 # setup_sandbox : prépare un HOME isolé, l'état et des dépôts git de test.
 setup_sandbox() {
+  scrub_path
   SANDBOX=$(mktemp -d "${TMPDIR:-/tmp}/ab-hooks.XXXXXX")
   export HOME="$SANDBOX/home" AGENTS_HOME="$SANDBOX/home/.agents" AB_STATE_DIR="$SANDBOX/state"
   export SY_BIN="$SANDBOX/no-sy" XDG_STATE_HOME="$SANDBOX/xdg" XDG_CONFIG_HOME="$SANDBOX/home/.config" AGENT_BRAIN_NOTIFY_DRY=1

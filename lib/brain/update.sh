@@ -140,6 +140,12 @@ cmd_update() {
   update_synapse
 }
 
+# git_identity_ready DEPOT : vrai si git peut signer un commit (user.name et user.email
+# résolus) ; évite qu'une fusion échoue avec un faux message de conflit.
+git_identity_ready() {
+  [ -n "$(git -C "$1" config user.name 2>/dev/null)" ] && [ -n "$(git -C "$1" config user.email 2>/dev/null)" ]
+}
+
 # cmd_upgrade : récupère upstream/main, prévisualise (--dry-run), fusionne et réapplique.
 cmd_upgrade() {
   repo_ready "$AGENTS_HOME" || die "clone modifié ou hors de main ($(tilde "$AGENTS_HOME")) : commite ou range tes changements avant « brain upgrade »"
@@ -165,6 +171,7 @@ cmd_upgrade() {
   title "Améliorations disponibles sur upstream/main"
   printf '%s\n' "$_ug_in"
   if [ "$DRY" = 1 ]; then say "${D}[dry-run] aucune fusion effectuée${N}"; return 0; fi
+  git_identity_ready "$AGENTS_HOME" || die "identité git absente : configure-la avant « brain upgrade » (git config --global user.name \"Ton Nom\" && git config --global user.email toi@exemple.com)"
   ensure_merge_driver
   if ! git -C "$AGENTS_HOME" merge --no-edit "$_ug_target"; then
     warn "Conflit lors de la fusion avec $_ug_target."
