@@ -97,7 +97,8 @@ check_command() {
     ! printf '%s' "$_cc" | grep -Eq 'install\.sh[^;&|]*(--dry-run|--no-hooks)' && echo "block commande"
   # Même chose pour le CLI brain : setup / apply / uninstall / update / upgrade réécrivent les hooks des
   # agents. update ne tourne que lancé par le hook de démarrage, jamais par l'agent.
-  printf '%s' "$_cc" | grep -Eq "$(run_pattern 'brain[[:space:]]+(setup|apply|uninstall|update|upgrade)')" &&
+  # brain profile use bascule le profil puis réapplique : même traitement qu'apply.
+  printf '%s' "$_cc" | grep -Eq "$(run_pattern 'brain[[:space:]]+(setup|apply|uninstall|update|upgrade|profile[[:space:]]+use)')" &&
     ! printf '%s' "$_cc" | grep -Eq 'brain[[:space:]][^;&|]*(--dry-run|--no-hooks)' && echo "block commande"
   # L'agent ne peut pas non plus contourner self-protect via brain project exempt|skip (même --dry-run) ;
   # brain project check reste permis en lecture seule.
