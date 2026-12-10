@@ -36,7 +36,7 @@ tui_quit() { tui_end; say "Rien n'a été modifié."; exit 0; }
 row() { printf '%s\033[K\n' "$*"; }
 repeat() { _r="" _n=$2; while [ "$_n" -gt 0 ]; do _r="$_r$1" _n=$((_n - 1)); done; printf '%s' "$_r"; }
 step_name() {
-  case "$STEP" in 0) printf 'Fork' ;; 1) printf 'Agents' ;; 2) printf 'Charte' ;; 3) printf 'Mémoire' ;; 4) printf 'Synapse' ;;
+  case "$STEP" in 0) printf 'Démarrage' ;; 1) printf 'Agents' ;; 2) printf 'Charte' ;; 3) printf 'Mémoire' ;; 4) printf 'Synapse' ;;
     5) printf 'Skills' ;; 6) printf 'Hooks' ;; 7) printf 'Confirmation' ;; esac
 }
 
