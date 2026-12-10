@@ -2,6 +2,7 @@
 
 | Id | Tâche | Statut | Date | PR | Notes |
 | --- | --- | --- | --- | --- | --- |
+| T-013 | install.sh fork-aware (clone complet, --repo) et guide « Démarrer en 5 minutes » | fait | 2026-12-10 | #72 | Résout C-003 ; docs/demarrage-rapide.md |
 | T-020 | `brain stats` : compteurs locaux anonymes des hooks | fait | 2026-12-10 | #71 | `hooks-metrics.log` borné à 2000 lignes, `AGENT_BRAIN_NO_METRICS=1` |
 | T-019 | Préréglages de profil au 1er lancement (`dev-complet`, `minimal`, `complet`) et `brain profile list|show|use` | fait | 2026-12-10 | #70 | Écran 0 du setup ; `profile use` protégé par `self-protect` |
 | T-023 | CI locale `scripts/ci-local.sh` (hôte + conteneur Linux, statuts `local-ci/*`) et correctifs des tests (`PATH` isolé, upgrade sans identité git, `readme-drift`) | fait | 2026-12-10 | #67, #68 | Remplace GitHub Actions (quota épuisé) ; workflows en `workflow_dispatch` ; C-007 résolu |

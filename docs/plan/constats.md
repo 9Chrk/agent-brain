@@ -2,15 +2,16 @@
 
 ## Ouverts
 
-### C-003 · `install.sh` fait un clone superficiel (`--depth 1`) qui casse `git merge upstream/main` sur un fork
-- constat : dans `install.sh` ligne 25, `git clone --depth 1 "$REPO" "$DEST"` empêche ensuite un fork de fusionner facilement l’historique d’`upstream` (`refusing to merge unrelated histories` ou erreurs de shallow clone).
-- piste : `brain upgrade` (T-008, #59) gère déjà `--unshallow` avant fusion ; reste à retirer `--depth 1` dans `install.sh` (T-013).
-
 ### C-006 · `self-protect` bloque une commande qui *cite* une commande brain entre accents graves
 - constat : un texte Markdown passé à une commande (corps de PR, édition de `CHANGELOG.md` par script) contenant « \`brain upgrade\` » est pris pour une exécution, car l'accent grave fait partie des débuts de commande reconnus par `run_pattern`. Contournement : éditer ces fichiers avec l'outil d'édition, passer les corps de PR par fichier.
 - piste : ignorer les accents graves dans un argument entre guillemets ou un heredoc (T-021, durcissement des hooks), avec un cas de test ; modification de hook à valider par le développeur.
 
 ## Résolus
+
+### C-003 · `install.sh` fait un clone superficiel (`--depth 1`) qui casse `git merge upstream/main` sur un fork
+- constat : dans `install.sh` ligne 25, `git clone --depth 1 "$REPO" "$DEST"` empêche ensuite un fork de fusionner facilement l’historique d’`upstream` (`refusing to merge unrelated histories` ou erreurs de shallow clone).
+- piste : `brain upgrade` (T-008, #59) gère déjà `--unshallow` avant fusion ; reste à retirer `--depth 1` dans `install.sh` (T-013).
+- résolu par : T-013 (#72) — `install.sh` clone sans `--depth 1` et accepte `--repo`.
 
 ### C-007 · GitHub Actions ne lance plus aucun job (facturation / quota)
 - constat : depuis le 2026-12-08, tous les jobs échouent en 2 s sans démarrer ; les PR #56 à #66 ont été fusionnées sans CI.
