@@ -18,11 +18,20 @@ lang_of() {
   esac
 }
 
+# generated CHEMIN : vrai si le fichier est dans un dossier généré (GENERATED_DIRS) : pas de signal.
+generated() {
+  for _gd in $(ab_conf GENERATED_DIRS 'dist build target node_modules out coverage .next vendor'); do
+    case "/$1" in */"$_gd"/*) return 0 ;; esac
+  done
+  return 1
+}
+
 # check_file : affiche les dépassements et manques d'un fichier.
 check_file() {
   [ -f "$1" ] || return 0
   ab_in_list "$(ab_ext "$1")" "$(ab_conf CODE_EXTENSIONS 'rs ts tsx js jsx py go sh')" || return 0
   _cf_name=${1#"$AB_PROJECT"/}
+  generated "$_cf_name" && return 0
   _cf_lines=$(wc -l <"$1" | tr -d ' ')
   [ "$_cf_lines" -gt "$MAX_FILE" ] &&
     echo "- $_cf_name : $_cf_lines lignes (max $MAX_FILE) → découpe-le par responsabilité."

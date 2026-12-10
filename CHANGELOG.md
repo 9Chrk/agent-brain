@@ -8,6 +8,7 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le pr
 
 ### Ajouté
 
+- **Suite adversariale des hooks** `hooks/tests/cases/adversarial.sh` : contournements de `self-protect`, `git-guard` et `secret-guard`, chemins hostiles (espaces, apostrophes, `--flag`, Unicode), faux positifs (lockfiles, dossiers générés) et budget de latence < 150 ms par appel (moteurs jq et sed).
 - **Guide « Démarrer en 5 minutes »** `docs/demarrage-rapide.md` : fork, préréglage, Synapse et `sy`, vérification, mises à jour, deuxième machine ; mis en avant en tête du README.
 - `install.sh --repo <url>` (ou `--repo=<url>`) pour installer depuis un fork ; les autres options passent à `brain`.
 - **`brain stats [--days N]`** : compteurs locaux des hooks (blocages, avertissements par hook) dans `hooks-metrics.log`, sans contenu ni chemin, bornés à 2000 lignes ; `AGENT_BRAIN_NO_METRICS=1` les coupe. Les journaux des hooks passent dans `hooks/lib/journal.sh`.
@@ -16,6 +17,9 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le pr
 
 ### Corrigé
 
+- `self-protect` : une barre doublée (`.agent-brain//skip`, `~/.agents//hooks`) ne contourne plus la protection.
+- `size-guard` ignore les dossiers générés (`GENERATED_DIRS` : `dist`, `build`, `target`, `node_modules`…).
+- Hooks plus rapides : la lecture JSON n'est plus lancée pour un champ absent de la charge utile (`ab_has_key`), soit environ deux fois moins d'appels à jq par garde.
 - `install.sh` clone désormais tout l’historique (plus de `--depth 1`) : `brain upgrade` peut fusionner l’amont dès l’installation (C-003).
 - Tests isolés du `sy` installé sur le poste ; `brain upgrade` refuse clairement sans identité git ; `readme-drift` accepte les chemins imbriqués (`.github/workflows/`).
 

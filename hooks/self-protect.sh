@@ -78,7 +78,8 @@ check_command() {
   _cc_e='([^A-Za-z0-9_-]|$)'
   _cc_mut=">|${_cc_b}(tee|mv|cp|rm|ln|chmod|chown|touch|truncate|install|dd|rsync|unlink|rmdir|python3?|node|ruby|perl)${_cc_e}"
   _cc_mut="$_cc_mut|${_cc_b}sed[^|;&]*[[:space:]]-[a-zA-Z]*i|${_cc_b}git[^|;&]*[[:space:]](checkout|restore|reset|rm|mv|apply|am|stash|clean|switch|rebase|merge|cherry-pick)${_cc_e}"
-  _cc_hooks="$(printf '%s' "$AGENTS_HOME/hooks" | sed 's/[.[\*^$]/\\&/g')|\.agents/hooks|AGENTS_HOME[}]?/hooks|\.agent-brain/(skip|hooks\.conf)|\.codex/hooks\.json"
+  # « /+ » : une barre doublée (.agent-brain//skip) vise le même fichier.
+  _cc_hooks="$(printf '%s' "$AGENTS_HOME/hooks" | sed 's/[.[\*^$]/\\&/g')|\.agents/+hooks|AGENTS_HOME[}]?/+hooks|\.agent-brain/+(skip|hooks\.conf)|\.codex/+hooks\.json"
   # Depuis le clone ~/.agents, un chemin relatif « hooks/… » vise aussi les hooks en place.
   case "$AB_CWD/" in "$AGENTS_HOME"/*) _cc_hooks="$_cc_hooks|(^|[[:space:]=/'\"])hooks/" ;; esac
   printf '%s' "$_cc_w" | grep -Eq "cd[[:space:]]+[^;&|]*\.agents/?([[:space:]]|;|&|$)" && _cc_hooks="$_cc_hooks|(^|[[:space:]=/'\"])hooks/"

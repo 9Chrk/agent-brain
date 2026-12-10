@@ -40,7 +40,7 @@ flowchart LR
     end
     subgraph V3["Vague 3 · Multi-OS, Sécurité & Livraison V3"]
         T016["T-016 · Compatibilité Windows & CI 3 OS"]
-        T021["T-021 · Durcissement & tests adversariaux"]
+        T021["✓ T-021 · Durcissement & tests adversariaux"]
         T013["✓ T-013 · install.sh + Guide 5 min"]
         T022["T-022 · Démo visuelle, Audit final & Tag"]
         T016 --> T022
@@ -89,26 +89,6 @@ flowchart LR
 ---
 
 ## Vague 3 — Durcissement de sécurité, Tests adversariaux & Finition V3
-
-### T-021 · Durcissement & suite de tests adversariaux sur tous les hooks (+ budget < 150 ms)
-- statut : à faire
-- propriétaire : —
-- dépend de : T-014, T-018
-- phase : 6
-- critère de fin : `hooks/tests/adversarial.sh` (lancé par `hooks/tests/run.sh`) valide chaque hook contre les chemins hostiles (espaces, apostrophes, `--flag`, Unicode), tentatives de contournement de `self-protect.sh` / `git-guard.sh` / `secret-guard.sh`, et faux positifs sur fichiers de test/lockfiles ; chaque hook critique respecte le budget de latence < 150 ms ; `shellcheck` strict 100 % vert
-- notes : garantit zéro faille d’injection shell et zéro ralentissement ressenti dans Claude Code / Codex
-
-**Plan d’implémentation** :
-1. **Audit de tous les scripts `hooks/*.sh`** :
-   - Vérifier chaque expansion de variable (`"$var"`), utilisation systématique de `--` devant les chemins passés à `grep`/`sed`/`git`/`rm`/`mv`, et absence de `eval` sur des entrées externes.
-   - Vérifier que les fichiers lock (`Cargo.lock`, `package-lock.json`, `pnpm-lock.yaml`, `uv.lock`) et dossiers générés (`dist/`, `target/`, `build/`) sont bien ignorés par `size-guard.sh`, `token-guard.sh` et `arch-guard.sh` (zéro faux positif !).
-2. **Suite adversariale (`hooks/tests/adversarial.sh`)** :
-   - Tester les tentatives de contournement de `self-protect.sh` (chemins relatifs `./.agent-brain/skip`, symlinks, `sed -i` sur `~/.agents/hooks/`, `brain project skip`).
-   - Tester les tentatives de contournement de `git-guard.sh` (`git push -f`, `--force-with-lease` sur `main`, `Co-Authored-By` avec variations de casse, commit sur `main` via `git -C`).
-   - Tester les noms de fichiers avec espaces, guillemets simples/doubles et préfixe `-`.
-   - Ajouter un contrôle de temps d’exécution sur `git-guard.sh`, `secret-guard.sh` et `self-protect.sh` (< 150 ms par appel).
-
----
 
 ### T-022 · Finition V1/V3 : démo visuelle du terminal, audit global & livraison taguée
 - statut : à faire
