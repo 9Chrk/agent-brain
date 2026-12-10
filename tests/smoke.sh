@@ -247,6 +247,9 @@ env -i HOME="$H" PATH="$BIN" TMPDIR="$T" NO_COLOR=1 AGENTS_HOME="$H/.agents" BRA
 check "notification upstream non dupliquée pour le même SHA" '[ ! -e "$ST14/update-note" ]'
 env -i HOME="$H" PATH="$BIN" TMPDIR="$T" NO_COLOR=1 AGENTS_HOME="$H/.agents" BRAIN_PROFILE="$T/up14.conf" sh "$H/.agents/brain" upgrade --dry-run >"$T/out14dry" 2>&1
 check "upgrade --dry-run liste le commit sans fusionner" 'grep -q "upstream rule + brain.conf" "$T/out14dry" && ! grep -q "Règle upstream T-008" "$H/.agents/charter/10-core.md"'
+env -i HOME="$H" PATH="$BIN" TMPDIR="$T" NO_COLOR=1 GIT_CONFIG_NOSYSTEM=1 AGENTS_HOME="$H/.agents" BRAIN_PROFILE="$T/up14.conf" sh "$H/.agents/brain" upgrade >"$T/out14noid" 2>&1 || true
+check "upgrade sans identité git refuse clairement sans fusionner" 'grep -q "identité git absente" "$T/out14noid" && ! grep -q "Règle upstream T-008" "$H/.agents/charter/10-core.md"'
+git -C "$H/.agents" config user.email a@e && git -C "$H/.agents" config user.name Alex
 env -i HOME="$H" PATH="$BIN" TMPDIR="$T" NO_COLOR=1 AGENTS_HOME="$H/.agents" BRAIN_PROFILE="$T/up14.conf" sh "$H/.agents/brain" upgrade >"$T/out14" 2>&1 || { cat "$T/out14"; exit 1; }
 check "upgrade fusionne sans écraser brain.conf (merge=ours)" 'grep -q "^GITHUB_USER=\"alex\"" "$H/.agents/brain.conf"'
 check "upgrade intègre la charte upstream et réapplique" 'grep -q "Règle upstream T-008" "$H/.agents/build/AGENTS.md"'
