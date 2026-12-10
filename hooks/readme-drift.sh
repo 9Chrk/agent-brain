@@ -10,13 +10,14 @@ README="$AB_PROJECT/README.md"
 [ "$(ab_json .stop_hook_active)" = true ] && exit 0
 git -C "$AB_PROJECT" rev-parse --git-dir >/dev/null 2>&1 || exit 0
 
-# documented : entrées de premier niveau listées dans le bloc de code de la section structure.
+# documented : entrées de premier niveau listées dans le bloc de code de la section structure
+# (un chemin imbriqué comme « .github/workflows/ » compte pour son premier segment).
 documented() {
   awk '
     /^#+ / { insec = ($0 ~ /[Ss]tructure/); next }
     insec && /^```/ { if (inblock) exit; inblock = 1; next }
     inblock && /^(├──|└──|\|--|`--)/ {
-      sub(/^(├──|└──|\|--|`--)[ \t]*/, ""); sub(/[ \t]+(#|←|<-|—|-).*$/, ""); sub(/\/$/, ""); print
+      sub(/^(├──|└──|\|--|`--)[ \t]*/, ""); sub(/[ \t]+(#|←|<-|—|-).*$/, ""); sub(/\/.*$/, ""); print
     }' "$README" | grep -v '^$' | sort -u
 }
 
