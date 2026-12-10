@@ -343,7 +343,7 @@ Une skill ajoutée dans `skills/` apparaît toute seule dans `brain setup` et `b
 | `plan/` | `docs/plan/` : phases, à faire, fait, progression, constats |
 | `adr.md.template`, `spec.md.template` | `docs/adr/NNNN-*.md`, `docs/spec.md` |
 | `LICENSE.MIT`, `CHANGELOG.md.template`, `CONTRIBUTING.md.template`, `editorconfig`, `env.example`, `github/` | fichiers racine d’ingénierie (`.editorconfig`, `.env.example`, PR template, `SECURITY.md`) |
-| `check/`, `ci/` | commande de vérification locale unique et workflow GitHub Actions qui l’appelle |
+| `check/`, `ci/`, `ci-local/` | commande de vérification locale unique, workflow GitHub Actions (manuel) et CI locale Docker |
 | `arborescence/` | arborescences types Rust, React, Tauri, Python |
 
 <a id="structure-du-depot"></a>
@@ -363,7 +363,8 @@ agent-brain/                       # cloné dans ~/.agents (ou ailleurs)
 ├── rules/                         # Règles détaillées, une par sujet
 ├── templates/                     # Gabarits de projet
 ├── hooks/                         # Hooks shell, gabarits *.sy.json, hooks.conf, lib/, tests/
-├── scripts/                       # skills-audit.sh : audit des skills
+├── scripts/                       # skills-audit.sh (audit des skills), ci-local.sh (CI locale)
+├── ci/                            # Recette de la CI locale : local.conf, steps.sh, Dockerfile
 ├── skills/                        # Skills (tierces épinglées + maison 9chrk-*)
 ├── docs/                          # Plan du dépôt (plan/), propositions et décisions de la v2
 ├── tests/                         # smoke.sh : test de bout en bout de brain dans un HOME jetable
@@ -381,7 +382,13 @@ agent-brain/                       # cloné dans ~/.agents (ou ailleurs)
 
 ## 🧪 Vérifications
 
-Tout se vérifie en local ; la CI GitHub (`ci.yml`, `hooks-tests.yml`, `skills-audit.yml`) relance les mêmes commandes.
+Tout se vérifie en local. La **CI locale** rejoue l'ensemble sur le poste et dans un conteneur Linux (Docker / Colima), sans dépendre du quota GitHub Actions, et peut publier le résultat sur la PR ([docs/ci-locale.md](docs/ci-locale.md)) :
+
+```bash
+sh scripts/ci-local.sh --report          # hôte + Linux, statuts local-ci/* sur le commit
+```
+
+Les workflows GitHub (`ci.yml`, `hooks-tests.yml`, `skills-audit.yml`) restent disponibles en déclenchement manuel. Les commandes unitaires :
 
 ```bash
 for f in brain lib/brain/*.sh install.sh hooks/*.sh tests/*.sh; do sh -n "$f"; done

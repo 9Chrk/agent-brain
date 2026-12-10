@@ -109,7 +109,7 @@ run_linux() {
   docker_ready || { printf 'Docker indisponible (installe Colima : brew install colima docker)\n' >"$1"; return 1; }
   _rl_img=$(image_tag)
   if [ "$REBUILD" = 1 ] || ! docker image inspect "$_rl_img" >/dev/null 2>&1; then
-    printf '▶ construction de l’image %s\n' "$_rl_img" >"$1"
+    printf "▶ construction de l'image %s\n" "$_rl_img" >"$1"
     docker build -q -t "$_rl_img" -f "$ROOT/ci/Dockerfile" "$ROOT/ci" >>"$1" 2>&1 || return 1
   fi
   _rl_src="$CACHE/src-linux"

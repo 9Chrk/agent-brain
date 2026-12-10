@@ -131,7 +131,7 @@ lint_scripts() {
   fi
   # brain est vérifié avec -x (il suit ses modules), puis chaque module de lib/brain à part.
   _ls_out=$(cd "$HOOKS_DIR/.." && {
-    shellcheck hooks/*.sh hooks/lib/*.sh hooks/tests/*.sh hooks/tests/cases/*.sh install.sh lib/brain/*.sh
+    shellcheck hooks/*.sh hooks/lib/*.sh hooks/tests/*.sh hooks/tests/cases/*.sh install.sh lib/brain/*.sh scripts/ci-local.sh ci/*.sh
     shellcheck -x brain
   } 2>&1)
   assert "shellcheck sans avertissement

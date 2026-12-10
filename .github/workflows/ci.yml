@@ -1,8 +1,8 @@
 name: agent-brain CI
+# Déclenchement manuel uniquement : la vérification se fait en CI locale
+# (scripts/ci-local.sh, voir docs/ci-locale.md). À lancer quand le quota GitHub le permet.
 on:
-  push:
-    branches: [main]
-  pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
 

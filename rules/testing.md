@@ -14,7 +14,8 @@
 
 - Chaque projet expose des commandes **locales** (`test`, `lint`, `typecheck`, `build`, regroupées dans une commande `check` : `just check`, `make check`, `pnpm check`…), notées dans son `AGENTS.md` (gabarits `templates/check/`).
 - **C'est là que je vérifie**, à chaque sous-partie, avant chaque commit significatif.
-- GitHub Actions existe et n'est pas vide (`templates/ci/`), mais ce **n'est pas mon outil de vérification** : lent, coûteux, et je n'attends pas la CI pour savoir si mon code marche.
+- GitHub Actions existe et n'est pas vide (`templates/ci/`), mais ce **n'est pas mon outil de vérification** : lent, coûteux, soumis à un quota, et je n'attends pas la CI pour savoir si mon code marche.
+- **Avant de merger une PR**, je lance la **CI locale** (`sh scripts/ci-local.sh --report`, gabarits `templates/ci-local/`) : la même batterie sur le poste et dans un conteneur Linux, publiée comme statut `local-ci/*` sur le commit. Elle remplace les workflows GitHub, gardés en déclenchement manuel.
 - Je lance d'abord le test ciblé, puis la suite complète ; je tronque les sorties longues.
 
 ✅ `just check` vert avant `git push`.

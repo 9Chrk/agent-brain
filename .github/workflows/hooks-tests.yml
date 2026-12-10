@@ -1,11 +1,10 @@
 name: hooks-tests
 
 # Analyse statique et tests des hooks agent-brain (mêmes commandes qu'en local).
+# Déclenchement manuel uniquement : la vérification se fait en CI locale
+# (scripts/ci-local.sh, voir docs/ci-locale.md). À lancer quand le quota GitHub le permet.
 on:
-  push:
-    paths: ["hooks/**", "brain", "lib/brain/**", "brain.conf", "install.sh", ".github/workflows/hooks-tests.yml"]
-  pull_request:
-    paths: ["hooks/**", "brain", "lib/brain/**", "brain.conf", "install.sh", ".github/workflows/hooks-tests.yml"]
+  workflow_dispatch:
 
 permissions:
   contents: read

@@ -93,7 +93,7 @@
 - **H3 — Branches.** Toujours une branche + une pull request, puis merge. **Jamais d'implémentation directe sur `main`** ; on ne merge sur `main` que ce qui est sûr et carré.
 - **Aucune attribution à une IA.** Interdit : `Co-Authored-By` Claude / Anthropic / Codex / OpenAI / Antigravity / tout agent, mentions « Generated with … » dans les commits, PR ou documents. Seuls des co-auteurs humains réels sont admis. L'agent écrit commits, PR et documents **en mon nom**, du point de vue d'un développeur, jamais du point de vue d'une IA. À faire respecter par un hook bloquant.
 - **H4.** Tableau des bonnes pratiques : libre de l'ajuster.
-- **H5 — Vérifications.** Chaque projet a des commandes **locales** pour tests, build, lint, typecheck : c'est là qu'on vérifie. La CI GitHub Actions existe (pas vide) mais n'est pas l'outil de vérification de l'agent (lent, coûteux en usage, l'agent attend).
+- **H5 — Vérifications.** Chaque projet a des commandes **locales** pour tests, build, lint, typecheck : c'est là qu'on vérifie. La CI GitHub Actions existe (pas vide) mais n'est pas l'outil de vérification de l'agent (lent, coûteux en usage, l'agent attend). *Mise à jour 2026-12-10* : quota Actions épuisé → la CI de référence devient locale (`scripts/ci-local.sh`, hôte + conteneur Linux, statuts `local-ci/*` publiés sur le commit) ; les workflows passent en `workflow_dispatch`.
 - **H6 — Gestionnaires.** Rien d'imposé (pnpm, npm, pip, just, make…), choix intelligent selon le besoin. **Pas `uv`.**
 - **H7 — Dépendances.** Politique équilibrée, ni trop restrictive ni trop ouverte.
 

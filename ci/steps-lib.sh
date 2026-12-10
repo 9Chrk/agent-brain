@@ -1,3 +1,4 @@
+# shellcheck shell=sh
 # --- socle commun des jobs (lancé par scripts/ci-local.sh) ---
 FAILED_JOBS=""
 
