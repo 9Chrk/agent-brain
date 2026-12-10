@@ -8,6 +8,7 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le pr
 
 ### Ajouté
 
+- **Préréglages de profil** : profils `minimal` (Découverte), `dev-complet` (recommandé) et `complet` (Tout inclus) ; écran « Par où commencer ? » au premier `brain setup` qui pré-remplit les écrans suivants ; commande `brain profile list|show|use <nom>` (refusée aux agents par `self-protect`, sauf `--dry-run`).
 - **CI locale** `scripts/ci-local.sh` : rejoue la CI sur le poste et dans un conteneur Linux (Docker / Colima), sur un clone propre du commit, et publie les statuts `local-ci/*` sur GitHub (`--report`) ; gabarits `templates/ci-local/` pour les autres projets. Les workflows GitHub passent en déclenchement manuel.
 
 ### Corrigé

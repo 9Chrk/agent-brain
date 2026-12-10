@@ -63,6 +63,7 @@ defaults() {
   AUTO_UPDATE="all"
   SYNAPSE_SRC=""
   SYNAPSE_CHANNEL="auto"
+  PRESET=""
 }
 
 load_profile() {
@@ -98,6 +99,7 @@ EXTRA_VAULTS=$(q "$EXTRA_VAULTS")       # coffres vides supplémentaires
 MCP=$(q "$MCP")                         # yes : branche les coffres aux agents via mcp-obsidian
 AUTO_UPDATE=$(q "$AUTO_UPDATE")         # all : au démarrage d'une session, pull + apply complet · charter : sans les hooks · off
 SYNAPSE_SRC=$(q "$(tilde "$SYNAPSE_SRC")")  # clone Synapse à tenir à jour (pull + recompilation de sy) ; vide = non suivi
+PRESET=$(q "$PRESET")                   # préréglage de départ (profiles/<nom>.conf), indicatif
 SYNAPSE_CHANNEL=$(q "$SYNAPSE_CHANNEL") # auto : .app ou binaire release (ou source si SYNAPSE_SRC défini) · release · source · off
 EOF
   ok "profil écrit : $(tilde "$PROFILE")"

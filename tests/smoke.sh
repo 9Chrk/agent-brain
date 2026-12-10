@@ -93,9 +93,9 @@ check "liens repointés vers la nouvelle charte" '[ "$(readlink "$H/.claude/CLAU
 
 echo "── questionnaire interactif (réponses au clavier simulées)"
 newhome 5
-# clients=Claude, règles=3 (browser), DA=2 (local-starter), mémoire=2 (agent), dossier, nom, git, extras,
+# préréglage=4 (sur mesure), clients=Claude, règles=3 (browser), DA=2 (local-starter), mémoire=2 (agent), dossier, nom, git, extras,
 # MCP=2 (non), Synapse=1 (non), packs=2 5 (method git), hooks=rien, confirmer=Entrée
-printf '1\n3\n2\n2\n\n\n\n\n2\n1\n2 5\nrien\n\n' >"$T/answers"
+printf '4\n1\n3\n2\n2\n\n\n\n\n2\n1\n2 5\nrien\n\n' >"$T/answers"
 env -i HOME="$H" PATH="$BIN" TMPDIR="$T" NO_COLOR=1 AGENTS_HOME="$ROOT" BRAIN_TTY="$T/answers" sh "$ROOT/brain" setup >"$T/out6" 2>&1 </dev/null || { tail -n 30 "$T/out6"; fail "setup interactif"; }
 P="$H/.config/agent-brain/profile.conf"
 check "accueil premier lancement affiché" 'grep -q "Bienvenue dans agent-brain" "$T/out6"'
@@ -125,8 +125,8 @@ printf 'CLIENTS="claude"\nCHARTER="core maison"\nSKILLS="other"\nHOOKS=""\nMEMOR
 env -i HOME="$H" PATH="$BIN" TMPDIR="$T" NO_COLOR=1 sh "$R2/brain" apply --profile "$T/p8" >"$T/out9" 2>&1 || cat "$T/out9"
 check "pack other installé" '[ -f "$H/.claude/skills/ma-nouvelle-skill/SKILL.md" ]'
 check "règle maison dans la charte, marqueurs retirés" 'grep -q "^## [0-9]*\. Règle maison" "$R2/build/AGENTS.md" && ! grep -q "brain:" "$R2/build/AGENTS.md"'
-# clients=Claude, règles=4 (maison), DA=1 (repo), mémoire=aucune, packs=10 (other), hooks=rien, confirmer
-printf '1\n4\n1\n1\n10\nrien\n\n' >"$T/answers2"
+# préréglage=4 (sur mesure), clients=Claude, règles=4 (maison), DA=1 (repo), mémoire=aucune, packs=10 (other), hooks=rien, confirmer
+printf '4\n1\n4\n1\n1\n10\nrien\n\n' >"$T/answers2"
 newhome 8
 env -i HOME="$H" PATH="$BIN" TMPDIR="$T" NO_COLOR=1 BRAIN_TTY="$T/answers2" sh "$R2/brain" setup --dry-run >"$T/out10" 2>&1 || { tail -n 20 "$T/out10"; fail "setup avec nouveautés"; }
 check "questionnaire : règle maison et pack other proposés" 'grep -q "Règle maison" "$T/out10" && grep -q "Autres skills" "$T/out10"'
@@ -208,8 +208,8 @@ git -C "$F13" commit -q -m "seed fork"
 git -C "$F13" remote add origin https://github.com/alex/agent-brain.git
 env -i HOME="$H" PATH="$BIN" TMPDIR="$T" NO_COLOR=1 AGENTS_HOME="$F13" sh "$F13/brain" setup --yes --dry-run >"$T/out13dry" 2>&1 || { cat "$T/out13dry"; exit 1; }
 check "fork --dry-run ne modifie pas brain.conf" 'grep -q "GITHUB_USER=\"9Chrk\"" "$F13/brain.conf"'
-# 5 écrans fork (Entrée x4, 2=commit oui) + minimal (Claude, core, repo, none, method, rien, confirmer)
-printf '\n\n\n\n2\n1\n1\n1\n1\n1\nrien\n\n' >"$T/answers13"
+# 5 écrans fork (Entrée x4, 2=commit oui) + préréglage 4 (sur mesure) + minimal (Claude, core, repo, none, method, rien, confirmer)
+printf '\n\n\n\n2\n4\n1\n1\n1\n1\n1\nrien\n\n' >"$T/answers13"
 env -i HOME="$H" PATH="$BIN" TMPDIR="$T" NO_COLOR=1 AGENTS_HOME="$F13" BRAIN_TTY="$T/answers13" sh "$F13/brain" setup >"$T/out13" 2>&1 || { cat "$T/out13"; exit 1; }
 check "fork : GITHUB_USER et AUTHOR_NAME mis à jour" 'grep -q "^GITHUB_USER=\"alex\"" "$F13/brain.conf" && grep -q "^AUTHOR_NAME=\"Alex Martin\"" "$F13/brain.conf"'
 check "fork : HOUSE_SKILL_PREFIXES garde 9chrk- + alex-" 'grep -q "^HOUSE_SKILL_PREFIXES=\"9chrk- alex-\"" "$F13/brain.conf" && grep -q "^NEW_SKILL_PREFIX=\"alex-\"" "$F13/brain.conf"'
@@ -276,7 +276,7 @@ else
   check "brain doctor sans jq propose la commande d'installation" 'grep -q "sudo apt install jq" "$T/out15nojq"'
 fi
 
-printf '1\n\n1\n1\n\nrien\n\n' >"$T/ans15"
+printf '4\n1\n\n1\n1\n\nrien\n\n' >"$T/ans15"
 env -i HOME="$H" PATH="$BIN_NOJQ" TMPDIR="$T" NO_COLOR=1 AGENTS_HOME="$ROOT" BRAIN_TTY="$T/ans15" \
   sh "$ROOT/brain" setup --dry-run >"$T/out15setup" 2>&1 </dev/null || true
 check "brain setup sans jq affiche une alerte précoce" 'grep -q "jq absent" "$T/out15setup" && grep -q "sudo apt install jq" "$T/out15setup"'
@@ -496,6 +496,30 @@ env -i HOME="$H" PATH="$BIN" TMPDIR="$T" NO_COLOR=1 AGENTS_HOME="$ROOT" \
   SY_BIN="$T/mock-old-sy/sy" \
   sh "$ROOT/brain" apply --profile "$T/mcp21.conf" >"$T/out21f" 2>&1 || { cat "$T/out21f"; exit 1; }
 check "sy mcp repli : sans sy mcp, mcp-obsidian reste actif" 'grep -q "^\[mcp_servers\.obsidian\]" "$H/.codex/config.toml" && grep -q "npx introuvable" "$T/out21f"'
+
+echo "── préréglages de profil (T-019)"
+newhome 22
+for _pf in "$ROOT"/profiles/*.conf; do
+  _pn=$(basename "$_pf" .conf)
+  _prc=0
+  brain apply --profile "$_pf" --dry-run >"$T/out22-$_pn" 2>&1 || _prc=$?
+  check "préréglage $_pn : apply --dry-run sans erreur" '[ "$_prc" = 0 ] && ! grep -q "✗" "$T/out22-$_pn"'
+done
+brain profile list >"$T/out22list" 2>&1 || true
+check "profile list montre les trois préréglages" 'grep -q "dev-complet" "$T/out22list" && grep -q "minimal" "$T/out22list" && grep -q " complet " "$T/out22list"'
+# Premier lancement : Entrée partout = préréglage « Dev complet » puis valeurs pré-remplies.
+printf '\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n' >"$T/ans22"
+env -i HOME="$H" PATH="$BIN" TMPDIR="$T" NO_COLOR=1 AGENTS_HOME="$ROOT" BRAIN_TTY="$T/ans22" sh "$ROOT/brain" setup --dry-run >"$T/out22setup" 2>&1 </dev/null || true
+check "setup : préréglage Dev complet pré-remplit mémoire et Synapse" 'grep -q "Mémoire *: .*AgentVault" "$T/out22setup" && grep -qi "synapse" "$T/out22setup"'
+brain profile use minimal >"$T/out22use" 2>&1 || cat "$T/out22use"
+check "profile use écrit le préréglage dans le profil" 'grep -q "^PRESET=.minimal." "$H/.config/agent-brain/profile.conf" && grep -q "^MEMORY=.none." "$H/.config/agent-brain/profile.conf"'
+brain profile use dev-complet --dry-run >"$T/out22dry" 2>&1 || cat "$T/out22dry"
+check "profile use --dry-run ne touche pas au profil" 'grep -q "^PRESET=.minimal." "$H/.config/agent-brain/profile.conf"'
+brain profile use complet >"$T/out22use2" 2>&1 || cat "$T/out22use2"
+check "profile use sauvegarde l'ancien profil" 'ls "$H/.config/agent-brain/" | grep -q "profile.conf.bak-"'
+brain profile show >"$T/out22show" 2>&1 || true
+check "profile show indique le préréglage actif" 'grep -q "préréglage : complet" "$T/out22show"'
+check "profile use refuse un nom inconnu" '! brain profile use inexistant >/dev/null 2>&1'
 
 echo
 if [ "$fails" = 0 ]; then echo "tous les tests passent"; else echo "$fails échec(s)" >&2; exit 1; fi

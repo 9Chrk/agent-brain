@@ -29,7 +29,7 @@ flowchart LR
         T010["T-010 · sy précompilé sans Rust"]
         T012["T-012 · Zéro fuite perso"]
         T014["T-014 · Audit & robustesse hooks"]
-        T019["T-019 · Préréglages setup rapide"]
+        T019["✓ T-019 · Préréglages setup rapide"]
     end
     subgraph V2["Vague 2 · Mémoire Native, Multi-clients & Projets (V2)"]
         T011["T-011 · MCP natif sy mcp (Synapse T-006)"]
@@ -111,25 +111,6 @@ flowchart LR
 2. **Matrice CI (`.github/workflows/ci.yml` et `hooks-tests.yml`)** :
    - Passer la CI sur `strategy.matrix.os: [ubuntu-latest, macos-latest]` (vérifie les différences BSD `sed`/`find`/`mktemp` vs GNU !) et ajouter un job Windows Git Bash vérifiant `sh -n` et un `brain setup --yes --dry-run`.
 3. **Tests** : ajouter un cas dans `tests/smoke.sh` vérifiant la portabilité BSD/GNU (pas d’options GNU-only comme `sed -i` sans backup ou `readlink -f`).
-
----
-
-### T-019 · Préréglages de profil au 1er lancement & bascule rapide (`brain profile`)
-- statut : à faire
-- propriétaire : —
-- dépend de : T-007
-- phase : 6
-- critère de fin : `profiles/` fournit 3 profils validés (`minimal.conf`, `dev-complet.conf`, `complet.conf`) ; le premier lancement de `brain setup` propose un écran de choix rapide (Découverte / Dev complet / Tout inclus / Sur mesure) qui pré-remplit tous les écrans suivants ; `brain profile list|show|use <nom>` permet de consulter ou basculer de profil ; couvert par `tests/smoke.sh`
-- notes : permet à un ami pressé de finir le setup en 30 secondes tout en pouvant tout affiner
-
-**Plan d’implémentation** :
-1. **Profils (`profiles/`)** :
-   - Maintenir `profiles/minimal.conf`, créer `profiles/dev-complet.conf` (méthode complète + `AgentVault` + Synapse + packs dev/qualité/git + hooks guards/format), mettre à jour `profiles/complet.conf` (sans aucune mention `ULBVault` !).
-2. **Écran préréglage dans `brain setup` (`lib/brain/commands.sh`)** :
-   - Au premier lancement (ou si demandé), écran 0 : choisir un point de départ (`dev-complet` recommandé, `minimal`, `complet`, `custom`). Les écrans suivants gardent le pré-remplissage modifiable au clavier.
-3. **Sous-commande `brain profile`** (`lib/brain/profile.sh` / `commands.sh`) :
-   - `brain profile show` affiche le profil actif proprement ; `brain profile list` liste `profiles/*.conf`.
-4. **Tests (`tests/smoke.sh`)** : vérifier que chaque fichier de `profiles/*.conf` passe `brain apply --profile <f> --dry-run` sans erreur ni avertissement inattendu.
 
 ---
 

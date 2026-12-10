@@ -43,7 +43,7 @@ timeline
 - [x] Téléchargement & mise à jour de `sy` précompilé (vérifié `SHA256SUMS`, sans Rust) — `T-010`
 - [x] Nettoyage complet des dernières références personnelles + garde-fou d’audit — `T-012`
 - [x] Audit & robustesse multi-plateformes des hooks (`ab_find_sy`, `update-note` atomique) — `T-014`
-- [ ] Préréglages de profil au 1er lancement & `brain profile` — `T-019`
+- [x] Préréglages de profil au 1er lancement & `brain profile` — `T-019` (#70)
 
 ### Vague 2 — Mémoire native, multi-clients & observabilité (V2)
 - [x] Bascule MCP vers `sy mcp` natif (avec fallback `mcp-obsidian`) — `T-011`

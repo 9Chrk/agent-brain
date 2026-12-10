@@ -2,6 +2,7 @@
 
 | Id | Tâche | Statut | Date | PR | Notes |
 | --- | --- | --- | --- | --- | --- |
+| T-019 | Préréglages de profil au 1er lancement (`dev-complet`, `minimal`, `complet`) et `brain profile list|show|use` | fait | 2026-12-10 | #70 | Écran 0 du setup ; `profile use` protégé par `self-protect` |
 | T-023 | CI locale `scripts/ci-local.sh` (hôte + conteneur Linux, statuts `local-ci/*`) et correctifs des tests (`PATH` isolé, upgrade sans identité git, `readme-drift`) | fait | 2026-12-10 | #67, #68 | Remplace GitHub Actions (quota épuisé) ; workflows en `workflow_dispatch` ; C-007 résolu |
 | T-011 | Bascule MCP vers `sy mcp` natif (`synapse`) avec repli `mcp-obsidian` | fait | 2026-12-08 | #66 | Zéro Node quand `sy mcp` disponible ; charte & `rules/obsidian.md` |
 | T-010 | Téléchargement & mise à jour de `sy` sans compiler Rust (`brain install-sy`, `SYNAPSE_CHANNEL`) | fait | 2026-12-08 | #65 | Vérification `SHA256SUMS`, protection `.app`, C-004 résolu |

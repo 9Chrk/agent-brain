@@ -126,12 +126,13 @@ Pour voir ce qui serait fait sans rien toucher : `~/.agents/brain setup --dry-ru
 | `brain doctor` | Vérifie les prérequis (OS, `git`, `jq`, `sy`, formateurs), les liens, les JSON et les erreurs hooks. |
 | `brain list` | Modules, packs de skills et hooks disponibles. |
 | `brain project check\|exempt\|skip` | Audite la conformité d’un projet au cadre (`check`, lecture seule) ou gère `.agent-brain/exempt` et `.agent-brain/skip` (humain uniquement). |
+| `brain profile [list\|show\|use <nom>]` | Préréglages de `profiles/` (Découverte, Dev complet, Tout inclus) : liste, profil actif, bascule (ancien profil sauvegardé) puis réapplication. Le premier `brain setup` propose les mêmes préréglages en écran 0. |
 | `brain skills [status\|verify\|audit\|diff]` | Inventaire par pack (maison vs tierces), intégrité SHA-256 contre `.skill-lock.json`, audit complet et dérives. |
 | `brain uninstall` | Retire les liens et hooks posés par `brain`. Les coffres et le profil sont conservés. |
 
 Options : `--dry-run` (affiche sans écrire), `--yes` (setup avec les valeurs par défaut, sans question), `--profile FICHIER`, `--force` (sauvegarde un fichier existant en `.bak-<date>` puis le remplace par un lien), `--no-hooks` (ne touche pas aux réglages de hooks).
 
-`brain setup`, `apply`, `uninstall`, `update`, `upgrade` et `brain project exempt|skip` réécrivent les hooks ou dérogations : un agent ne peut pas les lancer, le hook `self-protect` le refuse (sauf `--dry-run` / `--no-hooks` hors `exempt|skip` ; `brain project check` reste toujours permis).
+`brain setup`, `apply`, `uninstall`, `update`, `upgrade`, `brain profile use` et `brain project exempt|skip` réécrivent les hooks ou dérogations : un agent ne peut pas les lancer, le hook `self-protect` le refuse (sauf `--dry-run` / `--no-hooks` hors `exempt|skip` ; `brain project check` reste toujours permis).
 
 ### Mise à jour automatique
 
