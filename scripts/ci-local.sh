@@ -1,4 +1,5 @@
 #!/bin/sh
+# shellcheck disable=SC2329,SC2086 # run_<cible> appelée indirectement ; listes de jobs découpées exprès.
 # CI locale : rejoue la CI du dépôt sans GitHub Actions, sur l'hôte et dans un conteneur
 # Linux (Docker, via Colima sur macOS). Teste un clone propre du commit HEAD (comme une CI),
 # garde les journaux et peut publier le résultat comme statut de commit GitHub (--report).
@@ -55,6 +56,9 @@ TESTED=$SHA
 prepare_source() {
   rm -rf "$1"
   git clone -q --no-hardlinks "$ROOT" "$1"
+  # Même origin qu'un checkout de CI : certains comportements dépendent de l'URL du dépôt.
+  _ps_url=$(git -C "$ROOT" remote get-url origin 2>/dev/null || true)
+  [ -z "$_ps_url" ] || git -C "$1" remote set-url origin "$_ps_url"
   if [ "$WORKTREE" = 1 ]; then
     _ps_w=$(git -C "$ROOT" stash create || true)
     if [ -n "$_ps_w" ]; then
