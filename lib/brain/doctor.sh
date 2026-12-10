@@ -67,7 +67,7 @@ doc_check_links() {
     if [ -L "$_dcl_p" ] && [ ! -e "$_dcl_p" ]; then
       warn "lien cassé : $(tilde "$_dcl_p") → $(readlink "$_dcl_p" 2>/dev/null || true)"
     elif owned "$_dcl_p"; then
-      ok "lien : $(tilde "$_dcl_p")"
+      if [ -L "$_dcl_p" ]; then ok "lien : $(tilde "$_dcl_p")"; else ok "copie gérée : $(tilde "$_dcl_p")"; fi
     fi
   done
 }

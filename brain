@@ -47,6 +47,8 @@ BRAIN_LIB="$BRAIN_DIR/lib/brain"
 . "$BRAIN_LIB/tui.sh"
 # shellcheck source=lib/brain/profile.sh
 . "$BRAIN_LIB/profile.sh"
+# shellcheck source=lib/brain/copies.sh
+. "$BRAIN_LIB/copies.sh"
 # shellcheck source=lib/brain/steps.sh
 . "$BRAIN_LIB/steps.sh"
 # shellcheck source=lib/brain/wiring.sh

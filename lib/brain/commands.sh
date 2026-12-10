@@ -225,7 +225,7 @@ cmd_status() {
         ;;
     esac
     for _p in "$(client_charter_path "$_cl")" "$(client_skills_dir "$_cl")"; do
-      if owned "$_p"; then ok "$(tilde "$_p") → $(tilde "$(readlink "$_p")")"
+      if owned "$_p"; then ok "$(tilde "$_p") → $(tilde "$(link_target "$_p")")$([ -L "$_p" ] || printf ' (copie gérée)')"
       elif [ -L "$_p" ]; then skip "$(tilde "$_p") → $(readlink "$_p") (hors brain)"
       elif [ -d "$_p" ]; then skip "$(tilde "$_p") dossier ($(find "$_p" -maxdepth 1 -type l 2>/dev/null | while read -r _l; do owned "$_l" && echo x; done | wc -l | tr -d ' ') skills reliées par brain)"
       elif [ -e "$_p" ]; then skip "$(tilde "$_p") fichier non géré"

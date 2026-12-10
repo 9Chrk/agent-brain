@@ -14,7 +14,7 @@ check() { if eval "$2"; then pass "$1"; else fail "$1"; fi; }
 # PATH réduit : ni claude, ni codex, ni sy, pour ne rien toucher de réel.
 BIN="$T/bin"
 mkdir -p "$BIN"
-for t in jq git sed awk grep find sort tr wc cut date mktemp readlink dirname basename cat cp mv rm ln mkdir rmdir ls head tail touch printf sh env nice chmod sha256sum shasum openssl tar gzip uname; do
+for t in jq git sed awk grep find sort tr wc cut date mktemp readlink dirname basename cat cp mv rm ln mkdir rmdir ls head tail touch printf sh env nice chmod sha256sum shasum openssl tar gzip uname cksum cmp; do
   p=$(command -v "$t" 2>/dev/null || true)
   [ -n "$p" ] && [ -x "$p" ] && ln -sf "$p" "$BIN/$t"
 done
@@ -553,6 +553,24 @@ check "install.sh --repo clone le dépôt donné puis lance setup" '[ "$_irc" = 
 check "install.sh clone tout l'historique (pas de --depth 1)" '[ "$(git -C "$_dest" rev-parse --is-shallow-repository)" = false ]'
 check "install.sh transmet les autres options à brain" 'grep -q "dry-run" "$T/out24"'
 check "install.sh --repo sans URL refuse clairement" '! sh -s -- --repo <"$ROOT/install.sh" >/dev/null 2>&1'
+
+echo "── copies gérées sans liens symboliques (T-016, Windows / Git Bash)"
+newhome 25
+brainc() { env -i HOME="$H" PATH="$BIN" TMPDIR="$T" NO_COLOR=1 AGENTS_HOME="$ROOT" BRAIN_LINK_MODE=copy sh "$ROOT/brain" "$@"; }
+_cm="$H/.claude/CLAUDE.md"
+brainc apply --profile "$ROOT/profiles/minimal.conf" >"$T/out25" 2>&1 || cat "$T/out25"
+check "copie : CLAUDE.md est une copie, pas un lien" '[ -f "$_cm" ] && [ ! -L "$_cm" ] && cmp -s "$_cm" "$ROOT/build/AGENTS.md"'
+check "copie : inscrite au manifeste" 'grep -q "$_cm" "$H/.local/state/agent-brain/managed-copies"'
+check "copie : status la reconnaît" 'brainc status 2>&1 | grep -q "CLAUDE.md.*copie gérée"'
+brainc apply --profile "$ROOT/profiles/minimal.conf" >"$T/out25b" 2>&1 || true
+check "copie : réapplication idempotente" 'grep -q "déjà copié" "$T/out25b"'
+printf '\n# ajout perso\n' >>"$_cm"
+brainc apply --profile "$ROOT/profiles/minimal.conf" >"$T/out25c" 2>&1 || true
+check "copie modifiée par l'utilisateur : jamais écrasée" 'grep -q "ajout perso" "$_cm" && grep -q "copie gérée modifiée" "$T/out25c"'
+brainc uninstall >"$T/out25d" 2>&1 || true
+check "copie modifiée : conservée par uninstall" '[ -f "$_cm" ]'
+check "copie intacte des skills : retirée par uninstall" '[ ! -e "$H/.claude/skills" ]'
+check "fins de ligne LF imposées sur les scripts" 'grep -q "^\*\.sh text eol=lf" "$ROOT/.gitattributes" && grep -q "^brain text eol=lf" "$ROOT/.gitattributes"'
 
 echo
 if [ "$fails" = 0 ]; then echo "tous les tests passent"; else echo "$fails échec(s)" >&2; exit 1; fi
