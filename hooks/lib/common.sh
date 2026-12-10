@@ -250,9 +250,10 @@ ab_abspath() {
 # ab_tool_files : chemins des fichiers ciblés par l'outil (Write/Edit/Read, ou les
 # en-têtes « *** Add/Update/Delete File: » d'un apply_patch Codex), un par ligne.
 ab_tool_files() {
-  _atf=$(ab_json .tool_input.file_path)
-  [ -n "$_atf" ] || _atf=$(ab_json .tool_input.notebook_path)
-  [ -n "$_atf" ] || _atf=$(ab_json .tool_input.path)
+  _atf=""
+  ab_has_key file_path && _atf=$(ab_json .tool_input.file_path)
+  [ -n "$_atf" ] || ! ab_has_key notebook_path || _atf=$(ab_json .tool_input.notebook_path)
+  [ -n "$_atf" ] || ! ab_has_key path || _atf=$(ab_json .tool_input.path)
   if [ -n "$_atf" ]; then
     ab_abspath "$_atf"
     echo
@@ -267,6 +268,8 @@ ab_tool_files() {
 
 # ab_patch_text : texte d'un patch Codex (apply_patch), quel que soit le champ utilisé.
 ab_patch_text() {
+  # Pas de marqueur de patch dans la charge utile : aucun appel au moteur JSON (budget < 150 ms).
+  case "$AB_PAYLOAD" in *"*** Begin Patch"*) ;; *) return 0 ;; esac
   for _apt_f in .tool_input.command .tool_input.patch .tool_input.input; do
     _apt=$(ab_json "$_apt_f")
     case "$_apt" in *"*** Begin Patch"*) printf '%s\n' "$_apt"; return ;; esac
@@ -276,11 +279,20 @@ ab_patch_text() {
 # ab_written_text : contenu écrit par l'outil (Write, Edit, MultiEdit, NotebookEdit,
 # lignes ajoutées d'un apply_patch).
 ab_written_text() {
-  ab_json .tool_input.content
-  ab_json .tool_input.new_string
-  ab_json '.tool_input.edits[].new_string'
-  ab_json .tool_input.new_source
+  ab_has_key content && ab_json .tool_input.content
+  ab_has_key new_string && {
+    ab_json .tool_input.new_string
+    ab_json '.tool_input.edits[].new_string'
+  }
+  ab_has_key new_source && ab_json .tool_input.new_source
   ab_patch_text | sed -n 's/^+//p'
+}
+
+# ab_has_key CLÉ : vrai si la charge utile contient la clé JSON « "CLÉ" » (filtre rapide,
+# sans moteur JSON ; une valeur entre guillemets échappés \"CLÉ\" ne compte pas).
+ab_has_key() {
+  case "$AB_PAYLOAD" in *"\"$1\""*) return 0 ;; esac
+  return 1
 }
 
 # ab_command : commande shell de l'outil (Bash / shell Codex), vide sinon.

@@ -54,7 +54,7 @@ timeline
 
 ### Vague 3 — Multi-OS & durcissement (V3)
 - [ ] Compatibilité Windows (Git Bash / WSL, fallback copies gérées) & CI Ubuntu/macOS/Windows — `T-016`
-- [ ] Durcissement & suite de tests adversariaux sur tous les hooks (< 150 ms) — `T-021`
+- [x] Durcissement & suite de tests adversariaux sur tous les hooks (< 150 ms) — `T-021` (#73)
 - [ ] Aucun constat bloquant ouvert dans `constats.md`
 
 ## Phase 7 — Livraison finale (`v1.0.0`)

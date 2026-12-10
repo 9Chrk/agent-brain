@@ -5,6 +5,7 @@
 ### C-006 · `self-protect` bloque une commande qui *cite* une commande brain entre accents graves
 - constat : un texte Markdown passé à une commande (corps de PR, édition de `CHANGELOG.md` par script) contenant « \`brain upgrade\` » est pris pour une exécution, car l'accent grave fait partie des débuts de commande reconnus par `run_pattern`. Contournement : éditer ces fichiers avec l'outil d'édition, passer les corps de PR par fichier.
 - piste : ignorer les accents graves dans un argument entre guillemets ou un heredoc (T-021, durcissement des hooks), avec un cas de test ; modification de hook à valider par le développeur.
+- proposition (T-021, non appliquée, en attente de validation) : dans `run_pattern`, ne plus compter l'accent grave comme début de commande ; la substitution `$(…)` reste couverte. Risque accepté : une exécution par accents graves (forme obsolète) ne serait plus détectée par cette heuristique, `sy guard` et la protection des chemins restant actifs.
 
 ## Résolus
 
