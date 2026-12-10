@@ -521,5 +521,25 @@ brain profile show >"$T/out22show" 2>&1 || true
 check "profile show indique le préréglage actif" 'grep -q "préréglage : complet" "$T/out22show"'
 check "profile use refuse un nom inconnu" '! brain profile use inexistant >/dev/null 2>&1'
 
+echo "── compteurs locaux des hooks (T-020)"
+newhome 23
+_st="$H/.local/state/agent-brain"
+mkdir -p "$_st"
+brain stats >"$T/out23empty" 2>&1 || true
+check "stats sans journal : message clair" 'grep -q "aucun compteur" "$T/out23empty"'
+_today=$(date -u +%Y-%m-%d)
+{
+  printf '%s hook=git-guard result=block\n' "$_today" "$_today"
+  printf '%s hook=size-guard result=warn\n' "$_today" "$_today" "$_today"
+  printf '2000-01-01 hook=secret-guard result=block\n'
+} >"$_st/hooks-metrics.log"
+brain stats >"$T/out23" 2>&1 || true
+check "stats : blocages par hook" 'grep -Eq "git-guard +2 +0" "$T/out23"'
+check "stats : avertissements par hook" 'grep -Eq "size-guard +0 +3" "$T/out23"'
+check "stats : ignore les entrées hors période" '! grep -q "secret-guard" "$T/out23"'
+brain stats --days 100000 >"$T/out23all" 2>&1 || true
+check "stats --days élargit la période" 'grep -q "secret-guard" "$T/out23all"'
+check "stats --days refuse une valeur invalide" '! brain stats --days abc >/dev/null 2>&1'
+
 echo
 if [ "$fails" = 0 ]; then echo "tous les tests passent"; else echo "$fails échec(s)" >&2; exit 1; fi

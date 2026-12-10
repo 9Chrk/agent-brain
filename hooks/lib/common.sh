@@ -11,6 +11,10 @@ AB_BRAIN_CONF=${AB_BRAIN_CONF:-$AGENTS_HOME/brain.conf}
 AB_STATE=${AB_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/agent-brain}
 export AB_MODE
 
+# Journaux bornés et compteurs locaux (ab_log, ab_metric).
+# shellcheck source=hooks/lib/journal.sh
+. "$AB_LIB/journal.sh"
+
 # ab_init : lit les arguments (--client claude|codex) et le JSON d'entrée, puis
 # calcule le dossier courant et la racine du projet.
 ab_init() {
@@ -132,18 +136,6 @@ ab_conf_global() {
     ab_conf_read "$1" "$AB_CONF_GLOBAL" || printf '%s\n' "${2:-}"
 }
 
-# ab_log : ajoute une ligne horodatée à un journal borné. Usage : ab_log <fichier> <max> <ligne>.
-ab_log() {
-  mkdir -p "$(dirname "$1")" 2>/dev/null || return 0
-  printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$3" >>"$1" 2>/dev/null || return 0
-  _al_n=$(wc -l <"$1" 2>/dev/null | tr -d ' ')
-  if [ "${_al_n:-0}" -gt "$2" ]; then
-    tail -n "$2" "$1" >"$1.tmp.$$" 2>/dev/null && mv "$1.tmp.$$" "$1" 2>/dev/null
-    rm -f "$1.tmp.$$" 2>/dev/null
-  fi
-  return 0
-}
-
 # ab_skipped : vrai si un humain a désactivé ce hook (.agent-brain/skip du projet ou
 # ~/.agents/hooks/skip). Chaque utilisation est journalisée avec la raison.
 ab_skipped() {
@@ -195,6 +187,7 @@ ab_guard_start() {
 ab_block() {
   printf '⛔ agent-brain/%s : %s\n' "$AB_HOOK" "$1" >&2
   ab_log "$AB_STATE/blocks.log" 500 "hook=$AB_HOOK client=$AB_CLIENT project=$AB_PROJECT"
+  ab_metric block
   exit 2
 }
 
@@ -210,6 +203,7 @@ ab_context() {
 
 # ab_warn : avertissement standard d'un hook (préfixé), sans bloquer.
 ab_warn() {
+  ab_metric warn
   ab_context "⚠ agent-brain/$AB_HOOK (avertissement, non bloquant) : $1"
 }
 

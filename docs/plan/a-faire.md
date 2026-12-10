@@ -36,7 +36,7 @@ flowchart LR
         T015["T-015 · Multi-clients (Gemini, Cursor…)"]
         T017["T-017 · brain skills (audit/pin/check)"]
         T018["T-018 · brain project (check/exempt/skip)"]
-        T020["T-020 · brain stats (santé hooks locale)"]
+        T020["✓ T-020 · brain stats (santé hooks locale)"]
     end
     subgraph V3["Vague 3 · Multi-OS, Sécurité & Livraison V3"]
         T016["T-016 · Compatibilité Windows & CI 3 OS"]
@@ -111,24 +111,6 @@ flowchart LR
 2. **Matrice CI (`.github/workflows/ci.yml` et `hooks-tests.yml`)** :
    - Passer la CI sur `strategy.matrix.os: [ubuntu-latest, macos-latest]` (vérifie les différences BSD `sed`/`find`/`mktemp` vs GNU !) et ajouter un job Windows Git Bash vérifiant `sh -n` et un `brain setup --yes --dry-run`.
 3. **Tests** : ajouter un cas dans `tests/smoke.sh` vérifiant la portabilité BSD/GNU (pas d’options GNU-only comme `sed -i` sans backup ou `readlink -f`).
-
----
-
-### T-020 · Observabilité locale des hooks (`brain stats`, 100 % local, zéro contenu)
-- statut : à faire
-- propriétaire : —
-- dépend de : T-014
-- phase : 6
-- critère de fin : `brain stats` lit uniquement les compteurs locaux (aucun contenu de code, prompt ou conversation jamais stocké), affiche sur les 30 derniers jours les blocages sécurité, les avertissements les plus fréquents par hook (pour ajuster `hooks.conf`), l’usage des sous-agents et le taux de succès des captures Synapse ; couvert par `tests/smoke.sh` et `hooks/tests/run.sh`
-- notes : permet d’identifier immédiatement un hook trop bavard ou un garde-fou qui sauve la mise
-
-**Plan d’implémentation** :
-1. **Compteurs minimalistes (`hooks/lib/common.sh`)** :
-   - Écrire une ligne compacte sans aucun contenu (`YYYY-MM-DD hook=<nom> result=<allow|warn|block>`) dans `${AB_STATE}/hooks-metrics.log` (rotatif, borné à 2 000 lignes max, désactivable via `AGENT_BRAIN_NO_METRICS=1`).
-2. **Commande `brain stats`** (`lib/brain/commands.sh` ou module dédié) :
-   - Agrège en pur `awk` POSIX : top hooks bloquants, top hooks avertisseurs, nombre d’appels sous-agents (`subagent-log`), et résumé de `~/.local/state/synapse/hook-diagnostics.log` (captures `queued` / `skipped` / erreurs).
-   - Affiche un conseil concret si un hook a un taux élevé d’avertissements (ex. où ajuster son seuil dans `~/.config/agent-brain/hooks.conf`).
-3. **Tests** : vérifier que `hooks-metrics.log` ne contient jamais le texte d’un secret ni d’un fichier édité, et que `brain stats` fonctionne même avec des journaux absents ou vides.
 
 ---
 
