@@ -6,7 +6,15 @@
 - constat : dans `install.sh` ligne 25, `git clone --depth 1 "$REPO" "$DEST"` empêche ensuite un fork de fusionner facilement l’historique d’`upstream` (`refusing to merge unrelated histories` ou erreurs de shallow clone).
 - piste : `brain upgrade` (T-008, #59) gère déjà `--unshallow` avant fusion ; reste à retirer `--depth 1` dans `install.sh` (T-013).
 
+### C-006 · `self-protect` bloque une commande qui *cite* une commande brain entre accents graves
+- constat : un texte Markdown passé à une commande (corps de PR, édition de `CHANGELOG.md` par script) contenant « \`brain upgrade\` » est pris pour une exécution, car l'accent grave fait partie des débuts de commande reconnus par `run_pattern`. Contournement : éditer ces fichiers avec l'outil d'édition, passer les corps de PR par fichier.
+- piste : ignorer les accents graves dans un argument entre guillemets ou un heredoc (T-021, durcissement des hooks), avec un cas de test ; modification de hook à valider par le développeur.
+
 ## Résolus
+
+### C-007 · GitHub Actions ne lance plus aucun job (facturation / quota)
+- constat : depuis le 2026-12-08, tous les jobs échouent en 2 s sans démarrer ; les PR #56 à #66 ont été fusionnées sans CI.
+- résolu par : T-023 (CI locale `scripts/ci-local.sh`, hôte + conteneur Linux via Colima, statuts `local-ci/*` publiés sur le commit ; workflows en déclenchement manuel).
 
 ### C-004 · `brain update` ne met `sy` à jour que si `SYNAPSE_SRC` et `cargo` sont présents
 - constat : un utilisateur final qui ne veut pas installer Rust ni cloner Synapse n’avait aucun moyen automatisé d’installer ou de tenir à jour la CLI `sy` depuis `brain` (`lib/brain/update.sh`).
