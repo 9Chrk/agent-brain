@@ -3,6 +3,12 @@
 skills/** -text
 .skill-lock.json text eol=lf
 
+# Scripts POSIX : toujours en LF, même sous Windows (core.autocrlf), sinon sh échoue sur \r.
+*.sh text eol=lf
+brain text eol=lf
+*.awk text eol=lf
+*.conf text eol=lf
+
 # Protège les personnalisations locales d'un fork lors de `brain upgrade` (fusion avec upstream).
 # `brain apply` et `brain upgrade` activent `merge.ours.driver = true` dans la configuration git locale.
 brain.conf merge=ours

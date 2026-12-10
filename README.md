@@ -37,6 +37,8 @@ Tout s’installe **module par module** avec le CLI `brain` : on répond à quel
 
 Prérequis : `git` et un shell POSIX (macOS, Linux, ou Git Bash / WSL sous Windows). Tout le reste est facultatif et `brain` dit ce qui manque.
 
+Sous Windows sans droit de créer des liens symboliques (Git Bash par défaut), `brain` pose des **copies gérées** à la place des liens. Elles sont inscrites dans `~/.local/state/agent-brain/managed-copies` avec leur empreinte. Une copie que tu as modifiée n’est jamais écrasée ni retirée. `BRAIN_LINK_MODE=copy` force ce mode.
+
 ```bash
 git clone https://github.com/9Chrk/agent-brain.git ~/.agents
 ~/.agents/brain setup

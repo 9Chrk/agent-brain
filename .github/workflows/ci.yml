@@ -22,3 +22,25 @@ jobs:
           fi
       - name: Installation de bout en bout dans un HOME jetable
         run: sh tests/smoke.sh
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Installation de bout en bout (sed / find / mktemp BSD)
+        run: sh tests/smoke.sh
+
+  windows-git-bash:
+    # Windows n'est pas reproductible sur la CI locale (Mac) : contrôle ici, en Git Bash.
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fins de ligne LF sur les scripts
+        run: if grep -l $'\r' brain lib/brain/*.sh install.sh hooks/*.sh; then echo "CRLF trouvé" >&2; exit 1; fi
+      - name: Syntaxe des scripts shell
+        run: for f in brain lib/brain/*.sh install.sh hooks/*.sh tests/*.sh; do sh -n "$f"; done
+      - name: Questionnaire sans question, sans écrire (copies gérées si pas de liens)
+        run: AGENTS_HOME="$PWD" sh ./brain setup --yes --dry-run

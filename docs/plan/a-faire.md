@@ -39,7 +39,7 @@ flowchart LR
         T020["✓ T-020 · brain stats (santé hooks locale)"]
     end
     subgraph V3["Vague 3 · Multi-OS, Sécurité & Livraison V3"]
-        T016["T-016 · Compatibilité Windows & CI 3 OS"]
+        T016["✓ T-016 · Compatibilité Windows & CI 3 OS"]
         T021["✓ T-021 · Durcissement & tests adversariaux"]
         T013["✓ T-013 · install.sh + Guide 5 min"]
         T022["T-022 · Démo visuelle, Audit final & Tag"]
@@ -68,25 +68,6 @@ flowchart LR
 ## À faire
 
 ## Vague 2 — Multi-clients, Gestion des skills, Projets & Observabilité (V2)
-
-### T-016 · Compatibilité Windows complète (Git Bash / WSL) & matrice CI 3 OS
-- statut : à faire
-- propriétaire : —
-- dépend de : T-014
-- phase : 6
-- critère de fin : `brain` fonctionne sur Windows (Git Bash et WSL) y compris lorsque les symlinks NTFS ne sont pas activés (repli propre en copie gérée avec marqueur `.brain-managed` sans jamais écraser un fichier utilisateur) ; `.gitattributes` garantit des fins de ligne `LF` sur tous les scripts `.sh` ; la CI GitHub exécute `smoke.sh` et `hooks/tests/run.sh` sur `ubuntu-latest` et `macos-latest` (plus vérification Git Bash sur `windows-latest`)
-- notes : évite toute mauvaise surprise si un ami travaille sur PC Windows
-
-**Plan d’implémentation** :
-1. **Fins de ligne & portabilité (`.gitattributes`, `lib/brain/steps.sh`)** :
-   - Déclarer `*.sh text eol=lf` et `brain text eol=lf` dans `.gitattributes`.
-   - Dans `lib/brain/steps.sh` (`link` / `owned`), détecter si `ln -s` échoue faute de privilèges Windows (MSYS/Git Bash) et basculer proprement sur une copie suivie par un fichier manifeste `$UP_STATE/managed-copies` (avec vérification de hash avant écrasement ou `uninstall`).
-   - Détecter `sy.exe` en plus de `sy` dans `ab_find_sy()` et `sy_present()`.
-2. **Matrice CI (`.github/workflows/ci.yml` et `hooks-tests.yml`)** :
-   - Passer la CI sur `strategy.matrix.os: [ubuntu-latest, macos-latest]` (vérifie les différences BSD `sed`/`find`/`mktemp` vs GNU !) et ajouter un job Windows Git Bash vérifiant `sh -n` et un `brain setup --yes --dry-run`.
-3. **Tests** : ajouter un cas dans `tests/smoke.sh` vérifiant la portabilité BSD/GNU (pas d’options GNU-only comme `sed -i` sans backup ou `readlink -f`).
-
----
 
 ## Vague 3 — Durcissement de sécurité, Tests adversariaux & Finition V3
 

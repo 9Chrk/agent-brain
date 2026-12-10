@@ -53,7 +53,7 @@ timeline
 - [x] Observabilité locale des hooks (`brain stats`, zéro contenu) — `T-020` (#71)
 
 ### Vague 3 — Multi-OS & durcissement (V3)
-- [ ] Compatibilité Windows (Git Bash / WSL, fallback copies gérées) & CI Ubuntu/macOS/Windows — `T-016`
+- [x] Compatibilité Windows (Git Bash / WSL, fallback copies gérées) & CI Ubuntu/macOS/Windows — `T-016` (#74)
 - [x] Durcissement & suite de tests adversariaux sur tous les hooks (< 150 ms) — `T-021` (#73)
 - [ ] Aucun constat bloquant ouvert dans `constats.md`
 

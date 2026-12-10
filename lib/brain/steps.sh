@@ -4,8 +4,8 @@
 # sont partagées entre modules, d'où les avertissements SC2034 / SC2119 / SC2120 désactivés.
 
 # ───────────────────────────── liens ─────────────────────────────
-owned() { # le lien $1 pointe-t-il dans AGENTS_HOME (donc posé par nous) ?
-  [ -L "$1" ] || return 1
+owned() { # $1 est-il un lien vers AGENTS_HOME ou une copie gérée intacte (donc posé par nous) ?
+  [ -L "$1" ] || { copy_owned "$1"; return; }
   _t=$(readlink "$1")
   for _h in "$AGENTS_HOME" "$(cd "$AGENTS_HOME" && pwd -P)" "$HOME/.agents"; do
     case "$_t" in "$_h" | "$_h"/*) return 0 ;; esac
@@ -13,22 +13,23 @@ owned() { # le lien $1 pointe-t-il dans AGENTS_HOME (donc posé par nous) ?
   return 1
 }
 
-link() { # link CIBLE LIEN
+link() { # link CIBLE LIEN (lien symbolique, ou copie gérée si les liens sont impossibles)
   if [ -L "$2" ] && [ "$(readlink "$2")" = "$1" ]; then skip "$(tilde "$2") déjà relié"; return; fi
+  if copy_current "$1" "$2"; then skip "$(tilde "$2") déjà copié (copie gérée)"; return; fi
   if owned "$2"; then
-    run ln -sfn "$1" "$2" && ok "$(tilde "$2") → $(tilde "$1") (mis à jour)"
+    replace_owned "$1" "$2" && ok "$(tilde "$2") → $(tilde "$1") (mis à jour)"
   elif [ -e "$2" ] || [ -L "$2" ]; then
     if [ "$FORCE" = 1 ]; then
-      run mv "$2" "$2.bak-$STAMP" && run ln -s "$1" "$2" && ok "$(tilde "$2") → $(tilde "$1") (ancien : .bak-$STAMP)"
+      run mv "$2" "$2.bak-$STAMP" && place_link "$1" "$2" && ok "$(tilde "$2") → $(tilde "$1") (ancien : .bak-$STAMP)"
     else
-      warn "$(tilde "$2") existe déjà et n'est pas géré par brain : laissé tel quel (relancer avec --force pour le sauvegarder et le remplacer)"
+      warn "$(tilde "$2") existe déjà et n'est pas géré par brain (ou copie gérée modifiée) : laissé tel quel (relancer avec --force pour le sauvegarder et le remplacer)"
     fi
   else
-    run mkdir -p "$(dirname "$2")" && run ln -s "$1" "$2" && ok "$(tilde "$2") → $(tilde "$1")"
+    run mkdir -p "$(dirname "$2")" && place_link "$1" "$2" && ok "$(tilde "$2") → $(tilde "$1")"
   fi
 }
 
-unlink_owned() { if owned "$1"; then run rm "$1" && ok "retiré : $(tilde "$1")"; fi; }
+unlink_owned() { if owned "$1"; then remove_owned "$1" && ok "retiré : $(tilde "$1")"; fi; }
 
 # ───────────────────────────── étapes ─────────────────────────────
 da_path() { # chemin de la DA personnelle active selon DA_MODE
@@ -159,7 +160,7 @@ build_skills() {
     selected_skills >"$BUILD/skills.list"
     rm -rf "$BUILD/skills" && mkdir -p "$BUILD/skills"
     while IFS= read -r _s; do
-      if [ -f "$AGENTS_HOME/skills/$_s/SKILL.md" ]; then ln -s "$AGENTS_HOME/skills/$_s" "$BUILD/skills/$_s"; else warn "skill absente du dépôt : $_s"; fi
+      if [ -f "$AGENTS_HOME/skills/$_s/SKILL.md" ]; then if [ "$(link_mode)" = symlink ]; then ln -s "$AGENTS_HOME/skills/$_s" "$BUILD/skills/$_s"; else cp -R "$AGENTS_HOME/skills/$_s" "$BUILD/skills/$_s"; fi; else warn "skill absente du dépôt : $_s"; fi
     done <"$BUILD/skills.list"
     skip "$(wc -l <"$BUILD/skills.list" | tr -d ' ') skills retenues ($SKILLS)"
   fi
