@@ -32,6 +32,8 @@ Quand l'agent ajoute une ligne ici, il l'annonce et montre la ligne ajoutée.
 
 - Effets « sloppy » : points lumineux, halos, gloss et reflets partout.
 - Pages surchargées : trop de blocs, de couleurs, de badges, d'informations à la fois.
+- Halos animés qui tournent autour d'un élément (ex. bannières « Introducing… » de Raycast).
+- Formes géométriques décoratives 2D / 3D en guise d'illustration (ex. site Teenage Engineering).
 
 <!-- Mini-règles à venir : une puce par goût, formulée « Je n'aime pas … ». -->
 
